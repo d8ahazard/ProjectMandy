@@ -32,7 +32,7 @@ Private test metadata currently names 114 registered weapon entries, including
 distributed. A fresh checkout does not contain those lists, and missing labels
 must remain visibly unresolved rather than guessed.
 
-See [compatibility](docs/compatibility.txt), the [coverage record](docs/mod-set-coverage.json)
+See [known issues](docs/KNOWN_ISSUES.md), [compatibility](docs/compatibility.txt), the [coverage record](docs/mod-set-coverage.json)
 and the [Phase 1 scene checklist](docs/phase1-coverage.json). Those records describe
 bounded tests, not a percentage of the whole game.
 
