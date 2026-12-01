@@ -4,6 +4,8 @@
 
 **Make GTA VI Yours.**
 
+[Source preview v0.1.0-preview.1](https://github.com/d8ahazard/ProjectMandy/releases/tag/v0.1.0-preview.1) · [Demo recipes](marketing/scripts/README.md) · [Contribute](CONTRIBUTING.md)
+
 Start with a trainer. Build something of your own. Project Mandy is a starting
 point for community scripts, character customization, sandbox experiments and new
 mod tools. Its original code stays separate from the game, and renderer/FPS work
