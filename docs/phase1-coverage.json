@@ -1,0 +1,74 @@
+{
+  "phase": 1,
+  "release_ready": false,
+  "policy": "At least eight of ten representative situations pass, including every mandatory situation. This is tested coverage, not a percentage of the whole game.",
+  "required_appearance": [
+    "Mandy face",
+    "Mandy hair",
+    "Mandy body appearance",
+    "Lucia wardrobe retained",
+    "logical Lucia identity retained",
+    "working facial and body animation",
+    "face/hands/hair detail and LOD transitions"
+  ],
+  "situations": [
+    {
+      "id": "intro-lucia",
+      "mandatory": true,
+      "status": "untested"
+    },
+    {
+      "id": "free-roam-interior",
+      "mandatory": true,
+      "status": "partial-bounded-wardrobe",
+      "observation": "Full Mandy face, body, hair and colour passed visually. Seven recognized Mandy garments including underwear were cleared; female native body detail appeared. Reset restored seven garments and removed only the addon body part. The current targeted path binds actual selected engine objects; strict whole-outfit restore remains separate. Individual identity-part application remains disabled because it exhausts the measured 24-owner cap.",
+      "face": "verified-live",
+      "hair": "verified-live-full-preset-and-bounded-clothing",
+      "body": "verified-live-female-detail-narrow-recipe",
+      "lucia_wardrobe_retained": true,
+      "wardrobe_scope": "Original Lucia garments available as Scene metadata after using Mandy; active-persona Owned and registered Catalog browsing work. Exact cross-model fit and save persistence are not inferred from a catalogue result.",
+      "logical_lucia_retained": true
+    },
+    {
+      "id": "free-roam-exterior",
+      "mandatory": false,
+      "status": "partial-appearance-and-wardrobe",
+      "observation": "Full Mandy appearance remained visible outdoors after waypoint and XYZ travel. Clear showed female body detail; Reset restored all seven captured garments without leases. An original Lucia hoodie applied directly after Clear while Mandy face/hair and body detail remained; another Reset restored the outfit. Catalogue bracelet also passed. Story cutscenes and persistence remain unqualified."
+    },
+    {
+      "id": "character-switch-return",
+      "mandatory": false,
+      "status": "untested"
+    },
+    {
+      "id": "dialogue-closeup",
+      "mandatory": false,
+      "status": "untested"
+    },
+    {
+      "id": "mission-cutscene",
+      "mandatory": true,
+      "status": "untested"
+    },
+    {
+      "id": "wardrobe-change",
+      "mandatory": true,
+      "status": "untested"
+    },
+    {
+      "id": "mission-costume",
+      "mandatory": false,
+      "status": "untested"
+    },
+    {
+      "id": "distance-lod",
+      "mandatory": false,
+      "status": "untested"
+    },
+    {
+      "id": "save-reload",
+      "mandatory": false,
+      "status": "untested"
+    }
+  ]
+}

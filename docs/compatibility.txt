@@ -1,0 +1,68 @@
+Project Mandy compatibility - experimental developer source preview
+
+HOST BOUNDARY
+Victory uses the existing VICTORY_LOAD_DLLS mapped-title notification ABI.
+The latest qualified private app was built from fc40a5450cc073f5ba97e5416a63a7064e27ffc6
+(Victory-NVIDIA release base plus separate local renderer fixes), application
+SHA256 865af570a3d3e73aa1a32b2e66c7ed8151e3884909f2db31458d2a4c15790e87.
+That app and all renderer/shader changes remain outside Project Mandy. The
+source preview does not distribute the host, its cache or a runtime profile.
+Other host revisions require ABI/profile checks and actual runtime qualification.
+
+XValkyrie has an optional original adapter header/patch in adapters/xvalkyrie.
+Its runtime remains unqualified. Source compatibility and CPU fixtures do not
+establish working title, ScriptHook or renderer compatibility.
+
+TITLE PROFILE
+The measured Xbox Series executable profile has PE timestamp/build 1794606036.
+Other revisions need new measurements. Mismatching code fingerprints are refused;
+do not bypass those checks to make another revision appear supported.
+
+EXTERNAL DEPENDENCIES AND SETUP
+ScriptHook core, native bindings and runtime metadata remain separately installed
+private inputs. No sample trainer/core implementation is copied or redistributed.
+The optional save adapter uses the external pinned Story Workbench/Save Garage
+lineage with its notices retained. MinHook is external to the source checkout;
+its notice accompanies any corresponding host binary distribution.
+
+The current launcher consumes locally verified checkpoint and launch-plan
+receipts. Some build/runtime helpers still use developer-specific paths. A fresh
+checkout cannot configure a new machine from source alone; see GETTING_STARTED.md.
+
+APPEARANCE AND WARDROBE
+Mandy face/body/hair and clothing controls have bounded live apartment/exterior
+passes while retaining logical Lucia identity. Source31 passed active-player
+selection checks after selected definitions left global residency. Transient
+provider Clear, Restore and Wear completed and released their resources; short
+exact/raised travel and walking retained the selected parts. One earlier exact
+outfit-reset waypoint regression still needs reproduction.
+
+Natural scene-writer restoration, intro and mission cutscene clones, arbitrary
+models, character switches, comprehensive facial/body animation and disk resume
+remain unqualified. Registration is not fit, ownership or availability proof.
+The Phase1 scene checklist remains incomplete and release_ready remains false.
+
+ITEMS, VEHICLES AND TRAVEL
+Selected weapon equip/ammo, armor values, two vehicle spawn/entry cases, waypoint
+and coordinate travel and physical thaw recovery have live checks. A historical
+168-entry give-all traversal confirmed42 new inventory entries plus10 already
+owned;116 stayed unconfirmed. Full any-weapon availability, all-model spawning,
+damage absorption, persistent ownership and save persistence are not established.
+Weapon replacement remains unavailable after its removal transaction failed to
+remove the old item; ordinary UI/profile activation is revoked.
+
+PRIVATE DISPLAY METADATA
+114 weapon entries are named using pinned recovered text and read-only live
+TextStore evidence;48of52 historically inventory-confirmed entries are named.
+Private overlays also contain4465 clothing names and34 armor variants across14
+keys. Recovered text is not distributed. Variant ordinals do not prove colors.
+
+SAVES AND EXTENSIONS
+Save tools inspect/compare/stage private frozen copies. General edited-save
+load/save/reload acceptance remains unqualified; original saves are preserved.
+The launcher currently copies a verified private checkpoint into a new session.
+The source preview includes no checkpoint or receipt.
+
+The development menu command interface and JSONL save worker are documented.
+There is no bundled Lua engine or stable arbitrary-user-script hot loader.
+See mod-set-coverage.json and phase1-coverage.json for precise bounded evidence.

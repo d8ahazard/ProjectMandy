@@ -1,0 +1,36 @@
+Project Mandy release status - 30 November 2026
+
+Project Mandy remains a local development addon. Do not publish a release based
+only on compilation, native-call acceptance, or synthetic tests. The existing
+Phase1 coverage file records the representative scenes that still need testing.
+
+Renderer separation
+Victory owns shader compilation, GPU translation and performance patches. The
+addon is a separately built host DLL plus trainer ASI, with the supported external
+core configured by the user. Native bindings and runtime catalogues are private
+inputs, not files to redistribute. A source-compatible XValkyrie adapter exists;
+its actual runtime remains unqualified.
+
+Chosen appearance candidate
+A successful explicit Mandy apply enables the selected-model/clothes lock. A
+successful explicit wardrobe/Clear/Restore operation updates the desired outfit.
+Observed story changes never replace that choice. The authority is process-local
+and stores no durable native pointers on disk. Fresh player identity is checked
+before restoration; old native ownership must drain before travel/mutations.
+Normal menu/status viewing does not disable cleanup or restoration.
+
+Qualified active-player generations are the first supported target. Scene-ped
+census is passive discovery, not permission to modify clones. Alternate rigs,
+unsupported models, character switches, intro/cutscene clones and restart/save
+resume require further native and visual qualification. No global coverage claim.
+
+Share-readiness work remaining
+Verify chosen clothing and Mandy face/body/hair after teleport, loading, scripted
+costume changes and return from missions. Confirm input/control and animation.
+Test a normal save/load without overwriting original saves. Complete dependency
+redistribution review and an isolated install test before packaging any release.
+Keep diagnostics, game assets, saves, audio and executable data outside source.
+
+The one-hour renderer sprint uses individually revertible source changes and a
+single compiled runtime candidate. Rendered and generated frame rates must be
+reported separately. No performance or release-ready result is implied here.

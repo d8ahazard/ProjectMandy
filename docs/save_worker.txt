@@ -1,0 +1,112 @@
+Project Mandy local save worker
+
+Entry: python tools/save_worker.py
+Protocol: one UTF-8 JSON object per input line; one JSON reply per line.
+The id is echoed. Replies have {id, ok, op, result, error}. Errors are bounded
+structured messages, never tracebacks. Do not give the worker live mutable
+save folders: capture a frozen committed revision first.
+
+Requests:
+  {"id":"1","op":"capabilities"}
+  {"id":"2","op":"inspect","input":"D:/private/frozen/v1/0"}
+  {"id":"3","op":"catalog","input":"D:/private/frozen/v1/0"}
+  {"id":"4","op":"compare","before":"D:/private/a/0","after":"D:/private/b/0","limit":100}
+  {"id":"5","op":"edit","input":"D:/private/frozen/v1/0","output_dir":"D:/private/new-edit-1","edits":{"world":{"health":200}}}
+  {"id":"6","op":"edit_money","input":"D:/private/frozen/v1/0","output_dir":"D:/private/cash-1","owner":"lucia","account":"cash","value":12345}
+  {"id":"7","op":"edit_ammo","input":"D:/private/frozen/v1/0","output_dir":"D:/private/ammo-1","owner":"lucia","ammo_index":0,"value":299}
+
+inspect returns summary_lines suitable for an in-game menu plus the current
+money records, world data, exact input/body hashes, block counts, duplicate
+key count, and reader_errors. catalog also returns ammo and featured statistic
+choices. If the external engine cannot interpret the sample, structural
+inspection still works and its reader error is reported explicitly.
+
+Money rows include character and owner_inventory_id from the actual signed
+InventoryId normalized to uint32, not an array-position guess. bank/savings
+have ownership_scope:shared_account. edit_money (alias money_request) selects
+a unique shared account or the specified character's cash wallet. Unsupported
+capacities are refused rather than silently clamped. A same-value request is
+an exact no-op, including for a legacy above-capacity balance.
+
+catalog.ammo gives each row an ammo_index, ZERO BASED WITHIN THAT OWNER, plus
+the character and owner_inventory_id. edit_ammo resolves that owner/index to
+the original inventory/quantity row and calls the engine's checked writer.
+edit_refill_ammo accepts owner lucia/jason/all and fills only types with a
+known full-load amount; unknown capacities are skipped and reported.
+
+The external writer currently assumes Lucia/Jason occupy inventories 0/1 for
+some statistic mirrors. Inspection joins actual IDs; affected edits explicitly
+refuse reordered or unfamiliar owner layouts rather than changing the wrong
+character. This limitation remains until that upstream writer is generalized.
+
+edit accepts the external engine's world, money, ammo, stats, guns, completion,
+and raw request shapes. Query catalog / the external engine documentation for
+the current record identities; do not invent inventory indices or stat rows.
+Money request rows require their original value and row identity. The engine
+enforces its layout, capacity, ownership, registration and mirror checks.
+
+Output is always a NEW directory outside this repository and outside the
+original save directory. ASAV inputs produce container/0, container/1,
+container/manifest, edit-manifest.json and the external engine's notices.
+Raw JSAV inputs produce container/edited.jsav. The response input_for_reload
+names the staged file. No original save, golden seed or live file is replaced.
+The caller must deliberately deploy a COPY to an isolated launch profile.
+
+The writer supports plaintext Xbox story ASAV v2 (kind 1, class 3) and decoded
+JSAV v3. Encrypted ASAV is explicitly refused. Plain output needs the same
+qualified runtime's plain-save title-patch profile. The bridge checks the
+ASAV header, data/metadata checksums, bounded LZ4, JSAV index and document.
+Our encoder is an original raw LZ4 implementation; no proprietary codec is
+bundled. JSON token bytes are not globally reserialized. 64-bit identifiers
+remain Python exact integers and diagnostic wide numbers are labelled strings.
+Duplicate object members are preserved and ambiguous diagnostic lookups refuse.
+
+Every staged edit currently has runtime_qualified:false and
+requires_reload_validation:true. Structural reconstruction is not proof of
+game acceptance. Our current newly game-written manual/autosave reload failure
+remains unresolved. A no-op export is byte-identical. Private reports and test
+payloads stay under D:/XValkyrie-cache/ProjectMandy, not in Git.
+
+Dependency setup: python tools/setup_save_engine.py
+Default external source: D:/XValkyrie-cache/ProjectMandy/deps/gta-vi-save-tools
+Override with PROJECT_MANDY_SAVE_ENGINE pointing at a checkout of the same pin.
+Pin: 90f54dbe63e001d80c5243e0eadd094b9c9e881d
+Source: https://github.com/Twiggy4K/gta-vi-save-tools
+The worker checks the commit and tracked engine changes before use.
+
+Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage).
+This is a Project Mandy adapter using a modified external Story Workbench
+engine, not the official Save Garage application. Its authors do not make,
+verify or support Project Mandy. GPL-3.0, NOTICE and CREDITS remain with the
+external dependency and are copied beside each staged edit. No upstream game
+artwork, save, account data or extracted catalog is copied into this repo.
+
+Tests: python -m unittest discover -s tests -p test_save_*.py -v
+
+Read-only persistence probe (advanced appearance research):
+  python tools/save_perschar_probe.py --state <owned-session-state.json> --out <new-private-report.json>
+The tool checks the exact process creation/image identity and mapped title
+timestamp, compares the inspected persistence lookup's bytes to the local
+game executable, then mirrors its bounded hash-table lookup using read-only
+process access. Root, bucket and record bytes are checked twice. A stored zero
+outfit is distinguished from an absent key or null record. No native calls,
+remote threads, target allocations, process writes or window input occur.
+Reports remain private. This does not prove actor/appearance identity, and
+the unlocked observation cannot replace the engine's own synchronization.
+
+Read-only save failure probe (advanced save research):
+  python tools/save_failure_probe.py --state <owned-session-state.json> --out <new-private-report.json>
+This reuses the identity/lookup verification above, then pins the save error
+setter, save pump and slot initializer code against small compatibility
+fingerprints. It reads the title's save-error enum, header slot/autosave byte
+and pump pending/index scalars twice, refusing a changing observation. The
+enum is not an HRESULT and may refer to an earlier operation. Only measured
+save-pump branches have explanatory labels; unknown values stay unclassified.
+No process writes or native calls occur. Three synthetic decoder tests cover
+the measured fields, unknown values and malformed observation sizes.
+
+For a future diagnostic launch, the current Victory host already supports
+VICTORY_ASYNC_LOG=1 and VICTORY_ASYNC_LOG_MS=5000. These log async completion
+HRESULTs and callback delays without rebuilding the host. They do not expose
+blocking save API validation errors; a title enum snapshot and an async trace
+provide separate evidence. Diagnostic runs are not performance benchmarks.

@@ -1,0 +1,20 @@
+diff --git a/src/runtime/common/execute.cpp b/src/runtime/common/execute.cpp
+--- a/src/runtime/common/execute.cpp
++++ b/src/runtime/common/execute.cpp
+@@ -4,6 +4,7 @@
+ #include "loader/image.hpp"
+ #include "runtime/common/runtime.hpp"
+ #include "runtime/common/static_tls.hpp"
++#include "project_mandy_host_loader.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
+@@ -654,6 +655,8 @@
+ }
+ DWORD run_guest(const Start &start) {
+     start_static_tls();
++    if (guest)
++        project_mandy_host::load_requested(guest->base, guest->size, guest->path);
+     for (const auto &[entry, base] : start.libraries)
+         attach(reinterpret_cast<std::uint64_t>(entry), base);
+     return reinterpret_cast<DWORD (*)()>(start.entry)();

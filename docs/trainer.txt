@@ -1,0 +1,611 @@
+PROJECT MANDY IN-GAME TRAINER - 0.1 LOCAL PREVIEW
+
+The source in src/trainer is original Project Mandy code. It does not copy the
+external ScriptHook VI sample trainer, core, C++ SDK helpers, native catalogs,
+or game files. host_abi.hpp declares only the documented stable C interface.
+The external ScriptHook VI runtime remains a separately configured dependency.
+
+BUILD AND QUALIFICATION
+  python tools/build_trainer.py
+Artifacts and CPU fixture files default to:
+  D:/XValkyrie-cache/ProjectMandy/trainer
+The helper refuses an output folder inside this repository. It builds with
+MSVC x64 /std:c++20 /W4 /WX /MT /O2 and records source/artifact hashes.
+The model tests cover capability gates, exact entity/vector argument cells,
+wanted-cap restoration, experimental-action refusal, transport parsing,
+numeric bounds, duplicate JSON keys, malformed numbers and nesting limits.
+The actual .asi is also loaded through LoadLibrary behind a synthetic C ABI;
+Windows fibers exercise its real F4 keyboard handling, closed-menu draw
+elision, UI request/reply, and money request/research reply routing.
+These CPU checks do not establish any effect in the actual game or GPU safety.
+The root integration agent records actual gameplay qualification separately.
+
+INSTALL / CONTROLS
+The local launcher supplies an absolute SHVI_HOME and copies project_mandy.asi
+to that home's plugins folder. Do not load the old trainer alongside this one:
+both use F4, and their shared controls and draw output would conflict.
+F4 opens/closes. Up/Down (numpad 8/2) select. Left/Right (4/6) adjust.
+Enter (numpad 5) activates. Backspace/Esc (numpad 0) goes back.
+Numeric selections are not applied until their explicit Apply action is used.
+
+MENU
+Quick use:
+  Character / Use Mandy replaces the visible character with the full preset.
+  Wardrobe / Clear removes recognized garments and enables native body detail.
+  Choose category and item, then Wear. Restore returns the captured outfit.
+  Source selects Scene, Owned or Catalog; choose Load and More to browse.
+  Body filter only filters the list; it does not change the actual actor.
+  Weapons / Give selected or Give all records actual inventory confirmations.
+  Weapons / Check current inventory reads ownership without granting anything.
+  Vehicle / select a model, Spawn, then Enter spawned vehicle.
+  Place a waypoint on the map, close the map/pause, F4 / Teleport / Go to map waypoint.
+  While F4 is open, gameplay wheel, movement and pause inputs are suppressed.
+  With no controller, the launcher selects keyboard captions at startup.
+
+The compact Character page exposes normal Mandy controls; older experimental
+model/rebuild diagnostics below are under Advanced. Wardrobe's nine main rows
+provide category, item, Wear, Clear, Restore, source, body filter, Load and More.
+Hair/identity categories are protected from generic garment changes.
+
+Character / Mandy: select off, observe, or experimental whole-model alias,
+then request the corresponding installed host-hook mode. The startup host
+must have explicitly permitted aliasing. Wardrobe preservation and global
+scene coverage remain labelled NOT VERIFIED. Existing/cached actors may need
+a reload. An accepted mode request does not establish Mandy appearance.
+The experimental "Apply Mandy preset 1" diagnostic saves the current logical
+Lucia outfit, requests the permitted model alias, applies the independently
+identified first Mandy preset and compares the getter's raw uint32 readback.
+This changes clothing; it is not the wardrobe-retaining final replacement.
+"Restore prior Lucia appearance" first disables the alias, then restores the
+saved outfit and verifies readback. It leaves the alias off. A read-only probe
+logs logical character, current outfit and model token. Getter/setter bindings
+were statically measured; actual visual effect requires the live test record.
+The active-player rebuild diagnostic is disabled by default. In the measured
+title, a correctly formed request remained queued while gameplay continued.
+It requires the separate PROJECT_MANDY_MODEL_REBUILD_LAB=1 research setting;
+ordinary experimental mode does not enable it. The full Mandy preset above
+does not depend on this model-rebuild route.
+The research implementation uses the game's REQUEST_MODEL /
+HAS_MODEL_LOADED / SET_PLAYER_MODEL route with full 64-bit model keys and the
+global alias disabled. It requests Lucia first, queues the physical switch,
+waits for actual Lucia model readback, then requests/switches to Mandy and
+waits for actual Mandy model readback. This is a nonblocking script-thread
+state machine with bounded polling and 30-second stage timeouts. It records
+the initial logical character, model, position, heading and health; switching
+may change clothing/inventory, which this diagnostic does not reconstruct.
+Model-readback-confirmed is not visual appearance or wardrobe verification.
+The third model-setter boolean is selectable as mandy.skinflag (0/1) for a
+controlled experiment; its semantic meaning must be traced before assigning
+it a user-facing name. Both switches use the captured value. mandy.skinrestore
+requests only Lucia's physical model. Changing the logical player aborts the
+operation. Streaming requests are released on completion, refusal or timeout.
+The separate "Initialize genuine Mandy reference" action uses the measured
+logical Mandy id 0x03a885e6. It reuses an existing valid persistent reference
+when possible; CREATE is called once only if no reference was present. It
+validates the returned logical identity, issues FORCE_SPAWN once only when no
+physical ped exists, then polls ped existence/type with a 30-second deadline.
+No persistent reference or ped is deleted, released, teleported or assigned
+to the player. Existing Mandy ownership remains with the game. Acquired
+references are retained for the diagnostic session. Reload resets the test.
+Reference/ped readback does not establish appearance or catalog completion.
+
+The model-query diagnostic reports IS_MODEL_VALID, IS_MODEL_A_PED and
+HAS_MODEL_LOADED separately for each full64key, without shortcircuiting.
+Static inspection establishes that IS_MODEL_A_PED tests archetype type6,
+whereas REQUEST_MODEL also has an explicit composite-type5 branch. A false
+direct-ped result is therefore not identified as an argument-width bug and
+does not alone classify every composite player archetype. In the current
+alias-started run, a direct registry probe found Mandy resident as type6 but
+no original Lucia key registered. REQUEST_MODEL's measured path still builds
+a request for a known key when its initial registry lookup is null. The skin
+diagnostic therefore requests the exact measured key first, then requires
+HAS_MODEL_LOADED, IS_MODEL_VALID and IS_MODEL_A_PED before every model setter.
+It never applies this request-first behavior to arbitrary user-supplied keys.
+Failure or timeout prevents the corresponding SET_PLAYER_MODEL call.
+
+Player: restore/set health, invincibility request, keep health full, readback.
+Wanted: clear, cap 0..6, never-wanted toggle, native level/cap readback.
+Weapons: 168 registered entries, Give selected, Equip, Give all, Check current
+inventory, and current/selected weapon ammo controls. Grant uses an original
+typed script adapter and requires
+actual inventory readback. Pistol, rifle and knife grants/equips passed live
+checks. The retained complete traversal visited all 168 registered entries:
+42 new inventory confirmations, 10 already owned, 116 unconfirmed and none
+unattempted. Registration does not prove an item can be granted in this state.
+Known ordinary guns also remain unconfirmed; they are not all unused or
+vehicle-only definitions. All 168 catalogue keys matched their canonical
+native definitions. Native carry-class limits account for 67 unconfirmed
+entries. Another 25 lack a current inventory rule and 12 have no slot in the
+normal inventory grant path; 12 remaining entries need further investigation.
+Give all does not remove existing weapons or force capacity to make room.
+The separate Replace equipped with selected candidate requires fresh native,
+carry-class and runtime-GUID qualification. It removes one exact equipped item
+only within the same restricted carry class, then checks actual absence before
+one selected grant. Failure triggers one best-effort prior-weapon/ammo/equip
+restoration. Ownership, equip and recovery are reported separately; native
+transaction acceptance is not success. This candidate awaits live qualification.
+Check current inventory is a separate read-only audit of the actual player,
+model and logical persona. It reads at most eight keys per callback and needs
+three agreeing later reads per key. A player change stops the audit without
+assigning its results to the new actor. It creates no grant Task, does not
+require experimental mutations, and never relabels an earlier grant ledger.
+The live pre-grant control checked all 168 entries: 10 present, 158 absent,
+zero unsettled. Absence is an ownership observation, not a grant-eligibility
+verdict. Rerun the audit after Give all to check for delayed inventory changes.
+Pistol ammo 100 -> 50 -> 100 passed; a 300 request stayed at 100 and was
+reported unconfirmed. Equip waits for actual current-weapon readback.
+Armor: equip an actual owned vest, refill existing defined armor parts, status,
+and 185 advanced garment variants. Catalogue availability does not mean the
+vest is owned, fits the actor, or provides protection. Visual clothing or an equipped inventory bit
+alone does not prove protective capacity. The live vest and matching native
+armor profile read 150/150; actual damage absorption remains untested.
+Teleport: mark a destination on the title's map, close the map and pause menu,
+then open F4 / Teleport / Go to map waypoint. The current candidate waits for
+ground, acknowledged player freeze and collision, then checks arrival after
+release. Short and long map-waypoint trips passed live landing checks. The
+nonblocking XYZ route also passed collision and settled-position readback;
+scripted scene animation can persist after relocation, so avoid travelling
+during a cutscene when testing ordinary movement.
+Latest correction (source, next-build qualification pending): travel refuses an
+initial game/interaction-owned freeze and waits for physical thaw before arrival
+success. Teleport / Unfreeze player sends one explicit false setter to the
+qualified actual player and requires three false samples spanning500ms. It does
+not move the actor, clear tasks or override player controls. The equivalent
+bounded live recovery was confirmed, followed by actual forward walking.
+
+Weapon replacement is unavailable in the normal mod set. A Source25 removal
+transaction processed without removing the captured old GUID; no replacement
+grant followed. Static native/carry receipts cannot re-enable that action.
+Existing immutable grant, audit and swap diagnostic receipts remain readable.
+Remember/Return and XYZ remain under Coordinates / advanced.
+Vehicle: registered model selector and nonblocking spawn ten metres ahead,
+then Enter spawned vehicle. An exact-model before/after census confirmed that
+Asterope creation succeeded despite a null script result. The new adapter
+correlates the actual pinned Task with its creation callback before obtaining
+a normal entity reference. It never picks a nearby vehicle by proximity.
+Its reference/readback route passed live model/entity/position checks for
+Asterope2 and a bicycle; driver/rider entry also passed. Repair/clean remain
+available. The stable-world census found 327 registered resident vehicle
+models and retained the full64 keys. All 327 can be browsed; only Asterope2
+and the bicycle have live spawn/entry qualification. Loading, exact-model
+and entity checks remain required for each spawn. Persistent ownership and
+garage/save retention are unverified.
+World: clock selection/readback; experimental time scale; restore normal speed.
+Progress/statistics: save inspection and research status; arbitrary story
+relocation and ownership generation are explicitly unavailable.
+Saves/editor: snapshot, inspect, staged health/money/ammo edits, last response,
+and explicit Apply staged edit ON RELOAD. No live file is overwritten here.
+Diagnostics: opt into experimental live actions and read capability/probe state.
+About: version, controls, host separation and release limits.
+
+The label available means the required host native names are bound, not that
+the action has been verified in this title. Missing bindings prevent calls.
+Experimental actions are blocked until enabled in Diagnostics. The host's
+offline/online guard remains authoritative and stops the script when blocked.
+Flight/noclip, weather changes and Phase 2 voice replacement are not implemented
+in this preview; their rows say so rather than offering nonfunctional toggles.
+
+FILE TRANSPORT (PRIVATE RUN DIRECTORY ONLY)
+Both file transports are polled at most twice per second, on the script fiber.
+No natives run on the keyboard callback or on a worker thread. A closed menu
+draws nothing. Hold toggles run at most four times per second; with no hold
+toggles enabled that path makes no native calls.
+
+Write one complete ui_request.json atomically, then wait for the matching
+ui_reply.json id before submitting another request. All UI actions use the
+same feature gates and typed native argument implementation as keyboard input.
+
+Examples:
+  {"id":"test-1","action":"open"}
+  {"id":"test-2","action":"page","value":"saves"}
+  {"id":"test-3","action":"set","value":"save.money","number":12345}
+  {"id":"test-4","action":"activate","value":"save.editmoney"}
+  {"id":"test-5","action":"status"}
+
+Other actions: close, select (row id), up, down, left, right, back.
+activate without a value activates the selected row. A duplicate immediately
+previous request id is refused rather than repeating a toggle or edit.
+ui_status.json is refreshed on explicit UI requests and matching research
+replies, not every frame; request status after keyboard navigation when needed.
+
+Saved editing selections:
+  save.health      1..250, default 200
+  save.owner       0 Lucia / 1 Jason
+  save.account     0 cash / 1 checking / 2 savings
+  save.money       integer target; the save engine still enforces account limits
+  save.ammo_index  catalog record index from the broker's inspection
+  save.ammo        0..9999; the save engine still enforces weapon/layout limits
+
+The trainer writes research_request.json with:
+  {id,op:"snapshot"|"inspect"|"edit_health"|"apply_on_reload",value}
+  {id,op:"edit_money",value,owner:"lucia"|"jason",account:"cash"|"bank"|"savings"}
+  {id,op:"edit_ammo",value,owner:"lucia"|"jason",ammo_index}
+Only one research request may be outstanding. The root-owned local broker
+responds through research_reply.json:
+  {id,ok,result:{summary:["short visible lines",...]},error:null|string}
+A matching reply clears the pending request. Its first summary line appears
+in the menu. "Review last save-worker response" opens a scrolling inspection
+submenu with every summary line, including reported account values. The same
+complete summary is available in ui_status.json.
+
+APPEARANCE HOST CONTRACT
+ProjectMandyHost.dll may export pm_set_appearance_mode(uint32_t), returning
+zero on success, and pm_get_appearance_status(PMStatus*,size), returning
+nonzero on success. PMStatus contains six uint32 values (size, version, mode,
+installed, wardrobe_verified, coverage_verified), then four uint64 counters
+(lucia_requests, mandy_requests, remapped, fallback). These are loaded with
+GetModuleHandle/GetProcAddress; the .asi has no linked host dependency.
+Absence is reported as not installed. Counters are transported as strings
+to avoid loss of integer precision outside the plugin.
+
+SAVE LIMITS
+Staged edits are separate from active game state. Saving/reloading acceptance
+must be verified independently. The current game-written-save reload issue is
+not declared fixed by the menu. Use inspection before editing money; matching
+an arbitrary large number is not an ownership/account mapping. No-op and exact
+save-format checks belong to the separate worker and are not bypassed here.
+
+OPTIONAL SCRIPT-TASK BRIDGE
+The independently declared host ABI now includes append-only 1.6 script calls
+and 1.7 strong task pins. The original trainer still accepts the 160-byte
+base interface; appended pointers are read only when their fields fit the
+host's reported table size. The optional capabilities appear in ui_status.
+No appearance script call is enabled merely because those functions exist.
+
+script_task.hpp owns a returned script Task through the documented pin API.
+It requires a measured game build, program hash, function offset, argument
+cell count and a separately verified completion/result observer before any
+call. It runs and polls only on a script callback and never blocks a frame.
+Completion enters a ready state that retains the task's strong pin, so a
+task-owned prepared outfit is not collected before application. An explicit
+consumer must use or independently retain the result before releasing the pin.
+Consumption refusal retains the lease for retry. Pending and ready states
+have independent bounded timeouts (30 seconds by default, 120 seconds maximum).
+Resource-owning appearance requests use retained drain mode: pending stop or
+deadline prevents application but keeps the Task pinned until a measured
+terminal result can be processed. A late successful result is released once
+before unpinning; canceled/faulted results have no invented payload cleanup.
+Unrecognized type/status retains the pin without guessing a release descriptor.
+An unresolved task may remain pinned until process exit; new requests are
+refused while it drains. No stop action claims native-operation cancellation.
+Failed unpin retains the handle for a script-thread cleanup retry and prevents
+starting another task. The destructor makes no host calls from a loader thread.
+The full-outfit experiment uses only the independently measured closed Task
+profile for the qualified game build. Its metadata pointer, name/handle,
+base Task, generic base and packed layout are checked before reading status.
+States 0..4 remain pending; 5 is success; 6/7 are canceled/faulted. The actual
+completion writer copies a 12-byte outfit descriptor to +0x28 after publishing
+status 5. The observer therefore defers the first successful observation and
+requires two stable copies from later callbacks plus native asset readiness.
+This avoids treating status alone as a payload publication guarantee.
+
+The experimental outfit wrapper is fixed to build 1794606036, program
+48391B87 and entry 1395C. Starting the measured preview also requires a
+private per-launch appearance_qualification.json written by qualify_trainer.py
+after checking the live 32-byte wrapper fingerprint and Task type.
+The receipt matches current PID, GetProcessTimes creation FILETIME (decimal
+string), host game_build, wrapper_sha256, task_type_hash and task_type_address
+(decimal string for this process's live closed Task metadata). A receipt from
+another process or a reused PID is refused. Program/offset cannot be supplied
+through the menu or transport. This remains experimental qualification;
+it does not qualify a public release or prove a visible Mandy replacement.
+
+Preview full Mandy outfit prepares model 95460BFDB3907738 / outfit EFE7506B,
+keeps its Task strongly pinned, checks the exact outfit/ModelName pair
+D7C0CDFFEFE7506B and the measured descriptor kind/owned bits, then waits for
+the named readiness binding. Apply uses the complete 16-byte current Lucia ped,
+two inline descriptor cells and false (immediate application with queued
+fallback). It releases the descriptor exactly once even when apply refuses,
+then releases the Task pin. Ready timeout or explicit stop releases without
+applying. A blocked host retains an acquired descriptor and pin together for
+cleanup; it does not silently unpin a live resource lease. Pending timeout
+drains to a measured terminal state, without applying or claiming cancellation.
+The full-outfit experiment may change wardrobe and has no global-scene claim.
+
+AUTOMATIC QUALIFICATION / REAPPLICATION
+python tools/qualify_trainer.py --state RUN/state.json --exe GAME/game_scarlett_master.exe
+waits up to 600 seconds for the linked native program, using read-only process
+access and the owned run's log. It requires no external SDK. It validates the
+original title fingerprint/mapped identity, fixed wrapper SHA, native base,
+closed Task metadata and stable rereads, then writes the process-bound receipt
+atomically. Failure leaves qualification disabled; changing game/profile data
+is refused. --wait-seconds and --poll-seconds configure bounded waiting.
+The 133-byte selective wrapper at 13AC0 has its own SHA and
+kit_prepare_qualified flag. Matching it proves preparation only. The current
+profile always emits kit_apply_qualified=false and kit_qualified=false because
+the live leaf adapter replaced the selection instead of merging it.
+
+CHOSEN APPEARANCE PERSISTENCE (source27; next-live qualification required)
+Successful Use Mandy now arms preservation of the actual chosen Mandy core AND
+clothes. Successful explicit clothing, Clear, Reset and body-detail choices
+update that desired selection; streamed/story outfits never update it. The
+Character toggle disables/rearms preservation, and status separates current
+observation from the last successful action. The old automatic full39-preset
+watcher stays disabled: it would replace the user's clothes.
+
+At 2Hz a bounded registered-selection read compares semantic key/state/category
+sets. After a stable one-second loss, a fresh actual-player/source proof is
+required before one normal engine recipe may restore the captured selection.
+Travel, appearance operations and queued user mutations prevent a new restore.
+Unrelated menu pages/status reads do not prevent ACK/cleanup. User requests
+supersede stale automatic work; a request refused during cleanup is explicitly
+reported as not queued/applied and does not silently suspend preservation.
+Waypoint/XYZ/Return travel can queue an immutable target until appearance
+ownership drains, then revalidate the actual player before relocating.
+
+Each drift has bounded retry/backoff. A stable match rearms later independent
+scene changes; a continuous story writer is limited to three attempts per
+60-second window. Cancellation never releases an uncertain or actor-owned
+resource by timeout. If an actor disappears after submission, recovery can
+remain held until genuine ownership/identity proof returns; no pointer is
+redirected to a new actor. Existing Reset baselines remain bound to their own
+actual actor; unqualified cross-actor Reset is refused rather than invented.
+
+Coverage is the real logical-Lucia PLAYER_PED_ID, same qualified base model,
+and captured Mandy32 keys/categories with registered actual state variants.
+Other/custom base models, story persona switches, cinematic proxies, cutscene
+clones and prerenders are not automatically mutated or claimed supported.
+PROJECT_MANDY_SCENE_CENSUS=1 enables optional passive SDK discovery (off in normal
+FPS runs); it issues discovery-only per-actor local-selector/marker tickets,
+with complete256-ped/32-candidate bounds and two stable observations. Tickets
+are not write authority or engine lifetime pins. No clone actor is changed.
+
+Desired Source24 authority is process-local host memory. Private diagnostic
+appearance_intent.json contains only model/persona/revision and component IDs,
+no native pointers or assets; it is not loaded as cross-process authority.
+Requires rebuilt host+trainer; no Victory/core/SDK source changes. CPU fixtures
+cover drift, five independent episodes, writer storms, latest-user races,
+menu/cleanup, travel ordering, registration, opaque source and identity guards.
+Actual automatic persistence and front-waist fit need the next controlled live
+run. Existing Source26 full/Clear/rewear qualification remains historical.
+
+SELECTIVE IDENTITY EXPERIMENT - DISABLED
+The separate-leaf route is disabled. The engine allows 24 active appearance
+resource owners per actor and refuses another request when the existing count
+is above 23, before considering replace versus merge mode. One original owner
+plus 23 new identity owners filled this budget. The measured haircolor leaf
+5D788B10 had a valid descriptor but could not be added as another owner. The
+saturated actor also refused the full-outfit reset. Reordering parts cannot
+solve this resource-budget problem.
+
+Use the full Mandy preset on a fresh actor, then bounded clothing changes.
+A full appearance preset groups its parts into one resource owner. The clothing
+controller requires all 27 Mandy identity states, including her separate hair
+colour, and verifies them with the logical outfit selector before and after
+resource release. Clear targets only positively identified currently selected
+clothing; it never deletes owned inventory or strips identity/unclassified
+leaves. Clear now captures the current recognised outfit, clears those garments,
+then prepares the actual body's missing native component. Reset restores that
+captured known outfit and removes only native parts added by this workflow.
+An empty captured outfit is valid; pre-existing native parts remain protected.
+Unknown clothing is retained. The older Restore Scene action still requires
+the four recognised original apartment garments.
+
+Body selection uses the actual logical character, full model and protected
+native body markers, never the browsing filter or inventory owner. Supported
+candidate profiles are Mandy/Lucia with all 27 Mandy identity states and Jason
+with his measured head/upper/lower markers. Jason uses the exact native part
+7D49E472/state339EBDBA, not a guessed male variant. Male visual acceptance is
+pending. Female C4 uses Lucia's source catalogue; Jason uses his own provider.
+Body preparation calls the already measured 13AC0 wrapper with BOOL=true,
+requiring exact FF0F0401, while garments retain FF030401. A required read-only
+host preflight rejects empty/unqualified prepared definitions before any merge.
+Task readiness alone does not demonstrate a usable body component. Clear/Reset
+remain experimental until actual selected-state, cleanup and visual testing.
+
+Latest targeted-path apartment result (30 November): full Mandy applied, Clear
+removed all seven recognised garments and confirmed the contextual female body
+component, preserving hair and protected identity. This old polling build took
+roughly nine minutes. Reset removed the addon body component but its first
+garment failed full native readiness; it did not restore the captured outfit.
+The known full Mandy preset recovered clothing separately. The new bounded
+polling build requires another live test. Male Clear/Reset and save/reload remain
+untested. Older whole-preset results do not qualify the new targeted path.
+
+Clothing has its own process-bound wardrobe_candidate gate, separate from the
+disabled per-leaf identity candidate. It requires the measured preparation
+wrapper, strong Task pins, experimental setting and independent mapped host
+merge/removal fingerprints. A queued request is not completion: the CLI waits
+for the matching immutable wardrobe_gameplay_reply.json. Status and Cancel
+remain available while accepted requests drain. Visual fit, saving/reloading
+and other actors/scenes require separate acceptance.
+
+WEAPONS / VEHICLES / ARMOR CATALOGUES (EXPERIMENTAL)
+The original feature controller reads SHVI_HOME/feature_catalogue.json. No game
+model, weapon list, extracted asset or external trainer implementation is shipped
+in this repository. tools/feature_catalogue.py creates private metadata from a
+registered weapon capture, an explicit full64 vehicle-key list, and positively
+classified armortorso wardrobe metadata. The inspected title registered 168
+weapon keys; the supplied external vehicle metadata has 327 keys. The inspected
+wardrobe metadata contains 185 armor garment variants. Counts describe those
+captures, not ownership or a promise that unloaded content is complete.
+
+Weapons: select a catalogue row, Give Selected, Give All Runtime-valid, or Equip
+Selected Owned. Give All visits the complete loaded weapon catalogue, skips
+already-owned weapons, rejects invalid native keys, and gives one new weapon at
+a time. Each Task is immediately strongly pinned and the actual inventory getter
+must confirm the weapon. Task completion alone is insufficient. The batch stops
+after a bounded budget (at most ten minutes); Cancel stops new requests and drains
+the already-submitted Task without claiming cancellation or reverting grants.
+Completed Tasks whose weapon getter is still false are deferred without blocking
+each following grant for five seconds. After traversal, one bounded five-second
+read-only sweep checks those pending keys in small slices; no grant is repeated.
+The full traversal stops submitting by600000ms; pending Task cleanup may outlast
+that deadline. The final receipt retains every key's attempted/confirmed,
+already-owned, invalid, unconfirmed, Task-failed or unattempted state. A registered
+definition is not automatically a player-grantable weapon; filtered getter
+absence remains unconfirmed rather than proof of successful usable ownership.
+Weapon collections are metadata only here; the bulk grant does not replace the
+loadout with a fixed collection. Save persistence remains unqualified.
+
+Vehicle creation requests the full64 model once, polls streaming readiness, and
+checks validity plus vehicle type after loading. It asks the supported external
+core's optional vehicle wrapper to create it ten metres in front of the player.
+The created Entity16, model and position must match readback before success.
+Model streaming ownership is released once; no player model, position, inventory
+ownership or appearance is rewritten. Enter Last Spawned is a separate action.
+Collision/ground fit and persistent vehicle ownership require actual testing.
+
+The optional canonical vehicle-reference adapter observes the original creation
+callback, correlating its creation ID through the measured native completion map
+and strong-handle table to the caller's exact still-pinned managed Task. The core
+may restore another GC domain before returning its script call. The adapter
+captures the supported build's three registered native heap pointers, checks
+their self-indices and table stability, and requires exactly one of those domains
+to resolve the creation handle to that pinned Task. The restored TLS domain is
+recorded for diagnosis, never assumed to be the creation domain; the later engine
+callback may also use a different thread/VM context. Map
+headers, handle slots, Task type and physical pool generation/model are checked
+again before one original MakeRef call and exact pointer round-trip. It neither
+rewrites a Task result nor chooses a nearby vehicle. If the map is unavailable,
+the previous exact nested-copy correlation may still qualify; otherwise it
+refuses. vehicle_reference.diagnostics exposes bounded counters for callback,
+map, type, physical-stamp and deferred-copy guard failures. Source/ABI fixtures
+are not a claim of successful vehicle gameplay; a fresh live test is required.
+
+Advanced Character includes "Rebuild as Jason (physical diagnostic)". It uses
+the measured full64 Jason model FBF1DAE41545B75D and existing SET_PLAYER_MODEL
+three-cell ABI with flag0, after nonblocking loaded/valid/direct-ped checks. Its
+stream request is released on confirmed model readback, timeout, persona drift
+or disabling experiments. This does not switch Lucia's logical story identity,
+voices, progress or save character. Actual male head/upper/lower selections and
+visible mesh must be checked independently; body policy guards remain unchanged.
+
+Single-weapon creation uses Project Mandy's original23-byte VM adapter with the
+measured closed Task<int> type8C4. It passes nine complete argument cells, appends
+the closed type token in native48391B87 context, calls the measured item native,
+and returns the managed Task. The actual result writer copies four bytes, not
+the maximum capacity suggested by type metadata. The observer defers status5,
+requires stable typed data, and checks inventory afterwards. The optional host
+module first allocates its own RW page; an explicitly enabled fallback accepts
+only a stable zero tail beyond occupied program code/import/type/data bounds.
+It leaves the external vehicle wrapper's final0x1100-byte guard region untouched.
+Existing program instructions and imports are never overwritten. A changed
+installed adapter is refused, not silently repaired. Runtime allocation and
+gameplay acceptance still require the controlled live test.
+
+Host options: PROJECT_MANDY_ITEM_VM_THUNK=1 plus experimental consent enables the
+item bridge; PROJECT_MANDY_ITEM_VM_ZERO_TAIL=1 separately permits its checked tail.
+Vehicle core requires SHVI_EXPERIMENTAL_VEHICLE=1. Per-process qualification is
+generated read-only by tools/qualify_features.py only after normal appearance
+qualification. Its PID/creation, wrapper/type addresses, native names/argument
+counts and mapped function hashes must match the current process. Catalogue
+metadata never authorizes a native call. No external SDK source is needed by
+runtime qualification.
+
+Armor: browsing/equipping a positively classified armor garment is delegated to
+the qualified wardrobe composition backend so identity/unknown layers remain
+protected. Appearance is separate from protective capacity. The six native pools
+can be inspected, but none is labelled/written as armor until a controlled vest
+application establishes the actual pool index for that player model. Fill Armor
+requires that correlation, a real equipped maximum, and setter readback; it never
+creates a fictional maximum. tools/feature_vitals_probe.py mirrors these getters
+read-only for before/after comparisons without invoking the game.
+
+Source29 observation candidate (CPU verified, not live verified)
+--------------------------------------------------------------
+If the old selected-state C ABI returns stable-snapshot refusal4, idle persistence
+may use the existing freshly qualified actual-owner Source24 capture plus one
+fresh registered-state batch. Profile failures never fall through. Actual player
+entity, model, persona, selector and pointer are re-read before and after. Source
+key/resolved-state/category and metadata must agree; no recipe authority or
+invented context is attached to the observation. Status records both reader
+codes, the selected basis and separate source/metadata costs. Two refusals remain
+observation-unavailable. This is a conservative alternative reader, not proof of
+the original refusal cause or of global/cutscene persistence. Mutation and lease
+cleanup guards are unchanged. Source29 requires the next controlled addon restart.
+
+Catalogue naming investigation
+-----------------------------
+Current exact weapon-spec hash matches are internal asset names, not verified
+localized retail labels. Unresolved weapon/clothing labels are not resolved
+names. ITEMDATABASE localization aliases in the current NativeDB are guide-only;
+the inspected value getter returns numeric label values, not display text. The
+actual game text-store binding and wardrobe-to-display-label join remain under
+investigation. No game localization table/assets are bundled with this addon.
+
+Readable catalogue presentation (source29 candidate)
+--------------------------------------------------
+The normal weapon/vehicle/armor and wardrobe menus keep supplied readable names,
+including the46 exact internal weapon-spec name/hash matches in the current
+private catalogue. Internal names are not labelled localized retail names.
+Unresolved hexadecimal labels become Unidentified weapon/body armor/category
+plus the existing catalogue/page ordinal. Raw keys, variant IDs and original
+feature labels remain available in private diagnostic metadata; none of these
+presentation changes grants compatibility, ownership or mutation permission.
+A real metadata name followed by a diagnostic state suffix keeps only its name
+in the menu. Friendly verified category labels remain visible for unidentified
+clothes. Finding the actual game localization text store is still pending;
+these explicit fallbacks do not count as resolved item names. No game name
+catalogue, localization payload or assets are bundled in the repository.
+
+Source31 owned-definition/provider repair (live qualification pending)
+--------------------------------------------------------------------
+A Source30 read-only discriminator proved53 actual selected source/definition
+rows but three missing global Mandy leaf records after the preparation provider
+was released. Owned renderer definitions are now observed separately from global
+catalogue residency. The new host read-only32-byte row contains the exact actual
+Source24 row, verified category kind, and catalogue status absent/valid/invalid.
+Absent metadata is never marked registered. Resident-invalid data is refused by
+the frontend. Actual player identity/generation/pointer are independently bound.
+
+For drift, a dedicated transient Mandy source provider starts before strict
+registered source capture. Its ownership is independent of the normal wardrobe
+provider, so it cannot count itself as an unrelated busy job. On readiness, the
+actual player and every captured source word must still match; strict metadata
+capture and the unchanged native prepare/definition/readiness/enqueue guards then
+run. Provider metadata is retained through recipe apply/readback/caller cleanup
+and released last. Read-only post-release comparison uses actual owned definitions.
+User/travel priority cancels preparation and drains its Task/lease before another
+mutation; changing actors is never handled by retargeting old ownership. No
+indefinite provider lease or clone-write permission is introduced.
+
+Successful explicit choices may snapshot the real host-owned selection even
+when global metadata has been evicted. This is read-only desired authority; the
+future constructor still requires resident metadata after provider preparation.
+Source31 needs a new ProjectMandyHost.dll exporting pm_observe_owned_appearance,
+and a new trainer build. Title/core/SDK source changes are not required. Do not
+reuse the Source27 host for this candidate. Live teleport/reload restoration,
+explicit clothing updates and final lease cleanup must be checked at the next
+root-controlled restart; CPU tests do not establish global scene coverage.
+
+Source31 explicit wardrobe preflight
+----------------------------------
+While Mandy preservation is enabled, typed Preview/Apply/Clear/Reset/SceneRestore
+requests prepare a separate transient Mandy provider before the original strict
+wardrobe backend. The accepted request owns a copied WardrobeRequest plus actual
+key/state/category choices, independent of mutable menu indices. Provider readiness
+rechecks the same player and all actual source words; metadata/ownership choices
+are revalidated before dispatch. The normal backend keeps every original guard.
+The provider stays through its existing job cleanup and successful intent capture,
+then releases last, followed by two current owned-definition comparisons. Pending
+provider status cannot reuse a previous successful wardrobe result. If desired
+capture fails after a real apply, preservation remains suspended and the partial
+result is reported honestly. Travel cannot start while this ownership is pending.
+A newer click cancels/drains the older preflight; during cleanup it is explicitly
+refused rather than silently accepted/dropped. The user must retry after that
+reported refusal. A general coalescing queue for repeated clicks is not claimed.
+Standalone advanced body/armor actions are outside this wardrobe preflight; the
+ordinary Clear/Reset workflow's body cleanup is included. Scene clones/custom
+models remain unqualified. Live direct Wear/Clear/Reset after catalog eviction
+must be checked on Source31 before declaring this repair runtime-verified.
+
+An existing host-owned exact Reset recovery can use this provider preflight even
+when its current partial appearance lacks core parts or is empty. This exception
+only loads metadata: actual role/generation/source stability and the original
+host recovery token remain mandatory. Ordinary empty Clear/Wear is refused.
+
+Source31 limited live acceptance
+--------------------------------
+Full host/trainer/native fixture builds passed. In one apartment checkpoint,
+actual-player observation remained valid after three Mandy catalog records were
+evicted. Clear, Restore outfit and Wear selected item all completed with provider
+and recipe resources released. The selected appearance grew from53 to54 parts
+when a catalog bracelet was worn. Exact-origin and raised-Z travel completed
+collision/thaw checks; backward walking changed position and all54 choices stayed
+unchanged. Natural story outfit rewrites, clones, story switches and disk resume
+remain unqualified. The old reset-trigger waypoint had no retained coordinates.
+The numeric setter currently refuses fractional XYZ input; reading/saving current
+positions preserves fractional coordinates. This limitation needs follow-up.
+Private catalog labels now include114 named weapon entries and4465 clothing
+items, plus34 named armor variants. They grant no ownership or fit authority.

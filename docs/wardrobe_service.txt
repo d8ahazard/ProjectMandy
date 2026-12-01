@@ -1,0 +1,112 @@
+Project Mandy wardrobe metadata service (read-only)
+
+Entry: python tools/wardrobe_worker.py
+The launcher starts tools/wardrobe_broker.py for its exact owned process. Menu
+requests use SHVI_HOME/wardrobe_request.json and wardrobe_reply.json; file paths
+come only from the session's frozen wardrobe-context.json, never menu input.
+The Capture scene action runs the qualified read-only selected-kit probe for
+that session and binds the resulting snapshot to its PID and creation identity.
+Scene browsing then uses that capture; initial historical evidence is labelled
+as historical and does not imply a current scene capture.
+One JSON request/reply per stdin/stdout line; --request JSON also works.
+Requests: {id,op,source,body,category?,offset:0,limit:50,...}
+op: catalog | scene_snapshot | capabilities
+source: scene | owned | full_compatible_catalog
+body: current | female | male
+Current includes unknown-body rows for browsing. Female/Male include only the
+matching body classification or Any; excluded unknown rows are reported, and
+zero filtered rows never establish that the source catalogue is empty.
+Inputs: scene_input (selected-kit report), catalog_inputs (up to eight private
+reports), save_input (frozen ASAV/JSAV checkpoint), owner (lucia or jason).
+Scene inputs can additionally require expected_pid and expected_creation.
+scene_origin describes the caller-qualified captured scene. It is not inferred
+from a filename or from the current Mandy appearance. scene_snapshot writes a
+NEW private output_dir/scene.json; it never restores or overwrites a live file.
+
+Replies: {id,ok,result,error}. result contains status, summary[], categories[],
+items[], caps and pagination{offset,limit,total_items,has_more}. catalog_id stays
+stable across pagination/category filtering for the same source/body/inputs;
+scene_snapshot_id identifies a created private capture. Pages default to 50
+records and reject limits above 50, with at most 256 category records. Replies
+shrink the effective pagination step if needed to stay under the 64 KiB normal
+transport budget. Identifiers and wide inventory GUIDs are
+strings. Category kind is clothing, identity or unknown.
+Runtime kit rows expose key and kit as the same exact 32-bit hex string, with
+state as a 32-bit hex string or null when unresolved. Owned inventory rows do
+not expose runtime kit/state unless that mapping is independently established.
+Optional private ownership_mapping reports may add runtime_key/runtime_state,
+runtime_category and mapping PID/creation only for an exact matching save SHA,
+owner/GUID, named leaf hash, positive clothing category and measured selected
+state. This annotation does not change compatibility or mutation capabilities.
+Identity and unknown categories must not be edited. Unknown compatibility is false, never implied
+by catalogue owner index, gender filter, selected-state evidence or ownership.
+
+Scene catalogues describe the supplied historical snapshot. Save ownership
+comes only from positive quantities in the exact selected character wardrobe
+sublist ($0x9098d12e, identified by the external engine's player/wardrobe reader);
+inventory presence and garment label interpretation are separate evidence.
+Unknown inventory rows remain visible as unclassified, browse-only records.
+No equality between an inventory item hash and a runtime kit hash is assumed.
+Optional recovered item names are read as data from the externally pinned GPL
+save-engine dependency; their confirmed/likely grade and provenance are kept.
+Its license/NOTICE remain external. No table or game payload is bundled here.
+fr1/mr1 asset-name body hints do not establish runtime target compatibility.
+
+FullCompatibleCatalog is the UI source name, not a claim that a full-game
+catalogue is present. Frozen graph/model-outfit inputs yield a partial catalogue.
+Only an actually empty parsed owner inventory can return verified_empty; an
+unavailable source or an empty filtered result does not report fake success.
+All preview/apply/remove/restore/preserve_identity capabilities remain false.
+The UI can stage All/None for known clothing categories; an actual merging,
+identity-preserving gameplay backend must be qualified separately before edits.
+
+Tests: python -m unittest discover -s tests -p test_wardrobe_service.py -v
+All fixtures are synthetic. Runtime reports, saves, labels and snapshots stay
+outside this repository under D:/XValkyrie-cache/ProjectMandy.
+
+Registered-catalog export: tools/wardrobe_catalog_export.py requires an exact
+state.json and matching linked-program appearance_qualification.json. It uses
+QUERY_INFORMATION | VM_READ only, never executes title code, and rechecks the
+whole occupied leaf index, records, states and observed tag values before
+publishing private shards (at most eight, each below 16 MiB). The manifest's
+catalog_inputs can be supplied to this service. Registered content does not
+establish that unloaded game content was enumerated. States include actual
+inherited state IDs with source ancestry; no default state is fabricated.
+Female/Male/Any classifications use nearest unambiguous native pedtype values.
+Unknown or duplicate property semantics stay Unknown. Physical cross-model fit,
+ownership and mutation qualification remain independent. The exporter never
+requests content or acquires resource handles. Its process handle closes on all
+paths. Synthetic registry tests cover inheritance, missing parents, cycles,
+invalid indexes, changed snapshots and excessive counts.
+
+Owned catalog candidates: tools/wardrobe_owned_export.py takes --state,
+--qualification, --save (frozen checkpoint), and --out (new private directory).
+Its default mode emits ownership_catalog_candidates, an explicitly experimental
+same-key projection from saved wardrobe items to registered native leaves and
+their exact inherited state lists. The service binds saved ownership to the
+checkpoint SHA, inventory and GUID; each catalog variant receives a distinct
+GUID+state ID and runtime_candidate_* fields. It NEVER fabricates a verified
+runtime mapping. Variant ownership, saved selected state and physical fit remain
+unverified. Only positively classified clothing becomes a candidate; identity
+and unknown categories stay protected. Mutation additionally requires existing
+experimental consent and fresh process-bound actual host key/state/category
+validation. No default state is guessed and no native code executes in export.
+Explicit --native-item-map-research retains a separate native ItemId-registry
+query. A populated live registry had no matches for saved wardrobe hashes, so
+that identifier class is not used as an inventory conversion in normal mode.
+Runtime descriptors, saves and labels remain private.
+
+Automatic session refresh: launch tools/wardrobe_owned_broker.py --state
+RUN/state.json --config RUN/wardrobe-context.json as a hidden helper. It waits
+for the exact process's linked-program qualification, then runs the read-only
+owned exporter with the context's frozen save_input. Loading/unstable metadata
+is retried within twelve export attempts and a thirty-minute overall wait.
+Only validated current-process reports replace the two ownership-item inputs;
+the six base inputs, latest scene capture and owner settings are preserved.
+Two identical snapshots finish refresh; a bounded partial result remains
+explicit. RUN/wardrobe-owned-status.json records progress and counts. No global
+profile or original checkpoint is modified. The request broker reloads this
+RUN-private context for each request. Both writers share an OS file lock, and
+scene publication merges only scene fields so it cannot erase fresh mappings.
+Synthetic tests cover loading retry, stale PID/creation/title, changed inputs,
+process exit, fresh request propagation and concurrent scene/ownership merges.

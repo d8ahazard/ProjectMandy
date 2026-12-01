@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">Project Mandy</title>
+  <desc id="desc">An original geometric M with a rising pink accent.</desc>
+  <rect width="128" height="128" rx="28" fill="#19152e"/>
+  <path d="M25 91V37h15l24 28 24-28h15v54H86V63L64 88 42 63v28Z" fill="#f4ecff"/>
+  <path d="m82 23 22 0 0 5-22 0Zm12 10 10 0 0 5-10 0Z" fill="#ff679d"/>
+</svg>

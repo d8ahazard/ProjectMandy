@@ -1,0 +1,58 @@
+{
+  "scope": "Local Project Mandy trainer validation; not global scene coverage",
+  "release_ready": false,
+  "female_clear": "verified: seven garments, visible native body detail, protected hair and identity retained",
+  "female_reset": "verified: seven captured garments restored and addon body layer removed; caller leases released",
+  "wear_after_reset": "verified: new catalogue bracelet",
+  "scene_clothing_after_model_change": "verified: original Lucia hoodie worn on Mandy without replacing her hair",
+  "wear_directly_after_clear": "verified: original Lucia hoodie worn over Clear body detail; subsequent Reset restored seven garments, removed addon body detail, and released leases",
+  "male_body_clear_reset": "verified on a genuine existing Jason NPC: four garments cleared, native body selections exposed, all 37 original selections and both covered body resolutions restored with resources released; actual Jason player and male anatomy framing remain unqualified",
+  "original_native_restore": "host-owned actor/session-bound snapshot preserves all original 24-byte rows, including opaque trailing bytes; actual source and selected body resolutions checked after native restore",
+  "appearance_lifetime": "Source31 active-player apartment live pass:53chosenparts survive3evicted global leaf definitions; transient-provider Clear49/Reset53/Wear54 complete; short exact/raised travel and backward walking retain all54 choices with no held resources. Natural scene writer restoration, cutscene clones/story switches and disk resume remain unqualified.",
+  "wardrobe_catalogue": "88478 matching state records, paginated; classification does not establish fit",
+  "owned_clothing": "active-persona routing: 38 Python checks and Lucia live catalogue loaded; Jason story runtime remains unqualified",
+  "weapons": {
+    "registered_entries_visited": 168,
+    "new_inventory_confirmations": 42,
+    "already_owned": 10,
+    "unconfirmed": 116,
+    "unattempted": 0,
+    "task_pins_released": true,
+    "selected_pistol_and_ammo": "verified equip and100-to50-to100;300 request stayed100 and was reported unconfirmed",
+    "current_inventory_audit": "verified pre-grant actual-Lucia control: 168 keys,10 present,158 absent,0 unsettled;three agreeing reads per key;zero grant Tasks",
+    "audit_scope": "Current Entity/model/logical-persona binding;actor drift refuses;separate immutable prior grant ledger;absence is not grant eligibility",
+    "canonical_definition_audit": "all168 registered keys exactly match canonical definition keys;no alias mismatch found",
+    "remaining_limit": "Any-weapon grant is not achieved:ordinary guns remain unconfirmed;capacity/eligibility cause unresolved;no automatic removal,drop or capacity writes"
+  },
+  "armor": "verified vest and actual150/150 native armor values; damage absorption untested",
+  "vehicles": {
+    "resident_models_enumerated": 327,
+    "live_models_tested": [
+      "asterope2",
+      "lombike"
+    ],
+    "catalogue_scope": "327 registered resident models observed in stable world;all browsable,not all live spawn-tested",
+    "spawn_and_entry": "verified exact pinned-Task callback correlation and entity/model/position readback",
+    "persistent_ownership": "unqualified"
+  },
+  "travel": "live physical-freeze recovery succeeded with one false setter and three false reads over500ms, then walking confirmed; source fixes refuse initial game-owned freeze and require thaw acknowledgement before arrival success; permanent menu integration awaits next build/live validation",
+  "weapon_replacement": "unsupported and revoked for normal UI/profiles: Source25 removal transaction processed empty while old GUID remained; no replacement grant followed; historical receipts preserved",
+  "input": "paired live wheel,movement and pause suppression with F4 open;actual-DLL F4/fiber fixtures pass;closed menu draws no trainer UI",
+  "prompts": "keyboard captions verified with no controller;caption selection is independent of input-device routing;physical hotplug untested",
+  "main_profile": "1440p Series X DLAA and NVIDIA frame generation; on/status0 observed, FPS gain not inferred",
+  "save_persistence": "unqualified; original saves preserved and fresh private checkpoint copied per launch",
+  "appearance_persistence_source": {
+    "enabled_after": "successful explicit Mandy action",
+    "desired_updates": "successful explicit clothing/Clear/Reset/body choices only",
+    "observations_never_update_intent": true,
+    "scope": "active logical Lucia, same base model, captured Mandy32 key/category set and registered variants",
+    "scene_census": "optional diagnostic only; no clone writes or despawn-lifetime authority",
+    "runtime_validation": "Source31 full host/trainer/native fixture built and live tested. Actor-owned observation reports3nonresident leaves separately. Clear/Reset/Wear each commits successful explicit intent then releases provider last. Exact-origin and raised-Z travel thawed, walking moved the player, all54 desired key/state/category selections remained equal. Earlier reset-trigger waypoint coordinates were not retained, so that exact regression remains unverified."
+  },
+  "item_display_names": {
+    "weapons": "114 registered entries named from pinned recovered text and read-only live TextStore;48of52historically inventory-confirmed entries named. Remaining keys honestly unresolved.",
+    "clothing": "4465 verified live item names across26categories in private trusted metadata overlay; catalogue and owned joins preserve all permissions; state colors remain unverified.",
+    "armor": "34 named variants covering14keys; variant ordinal does not imply a proven color.",
+    "runtime_ui": "New session catalogue shows Bangle Set; actual wear completed on Mandy. Private game text is external to source and not redistributed."
+  }
+}

@@ -1,0 +1,14 @@
+Project Mandy is an independent, unofficial addon. It is not Victory,
+XValkyrie, ScriptHook VI, Save Garage, or a game publisher's product.
+
+Authored Project Mandy source is GPL-3.0-or-later. External dependencies retain
+their own licenses. ScriptHook VI remains separately installed; its sample
+trainer/core code is not copied or redistributed in this repository.
+
+The optional GPL save-engine adapter is based on Save Garage by NotHGM
+(https://github.com/NotHGM/save-garage), through the local-file Story Workbench
+edition (https://github.com/Twiggy4K/gta-vi-save-tools). Keep their LICENSE,
+NOTICE and attribution with any corresponding redistributed derivative.
+Our adapter and branding are modifications, not an official Save Garage
+release or endorsement. Dependencies and game-derived inputs remain outside
+the source repository. No third-party game artwork is included.

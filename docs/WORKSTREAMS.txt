@@ -1,0 +1,45 @@
+Project Mandy workstreams and release boundaries
+
+1. Complete Lucia-to-Mandy appearance, retaining Lucia wardrobe and story
+   behavior. Signature feature; independent of rendering/FPS maintenance.
+2. Comprehensive F4 trainer and save editor. Test all feasible operations;
+   document missing, experimental and untested features.
+
+Phase 1 is a real visual release when most representative situations work.
+It is not held for every optional trainer feature, but a whole-model alias
+test is not automatically wardrobe-preserving global replacement.
+The scene matrix is phase1-coverage.json. Never infer coverage from a valid
+model key, lookup count or shader resource.
+
+Phase 2 is the user's AudioLab voice conversion/replacement. It uses local
+inputs and ships no recordings, voice datasets or cloned voice assets.
+
+Victory-NVIDIA remains the FPS/rendering baseline and updates independently.
+Project Mandy uses host adapters; do not merge feature logic into a renderer.
+Keep the current known-working app/portable intact during addon experiments.
+
+All work is local. Repository name for a later approved GitHub launch is
+ProjectMandy. No remote publishing is currently authorized.
+
+CURRENT INTEGRATION TARGET (30 November)
+One local mod set with these gameplay acceptance checks:
+  - Clear all positively identified clothing and add missing native body parts;
+    Reset and wearing clothes restore the expected outfit for Lucia/Mandy/Jason.
+  - Browse registered wardrobe items, owned inventory and scene clothing through
+    compact menus. Change clothes while preserving current hair/body/identity.
+    Use one composite appearance owner for repeated wardrobe changes.
+  - Browse the actual registered weapon catalogue, grant/equip selected weapons,
+    and implement armor from measured native/inventory behavior.
+  - Browse available vehicles, load the selected model, and spawn it in front
+    of the player with runtime entity/model readback.
+  - Place a waypoint on the game map, then travel there from F4 after collision
+    and ground checks; retain a return position and release streaming focus.
+  - Isolate F4 keyboard input from gameplay, including held keys and closing
+    key releases. Keep common character/wardrobe pages concise.
+  - Select Victory's existing keyboard prompt hook when no controller is
+    detected. Preserve explicit bindings and record unsupported prompt cases.
+
+CPU fixtures, native selected-state checks, visible gameplay, repeated actions
+and save/reload are separate evidence. Source or compilation alone is not a
+working feature. The full mod-set target remains incomplete until the live
+checks pass; record remaining limitations rather than treating them as passes.
