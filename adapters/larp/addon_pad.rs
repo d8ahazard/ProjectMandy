@@ -1,0 +1,243 @@
+//! Optional atomics-only addon pad routing, after SDL/XInput normalization.
+//! Never loads an addon or calls a title native. Missing/stale addon fails open.
+
+use std::time::{Duration, Instant};
+
+const PADS: usize = 4;
+// GameInput's normalized digital bits, not XInput wButtons values. Deliberately
+// excludes Menu/View, D-pad, triggers and all analog axes.
+const ALLOWED: u32 = 0x4 | 0x8 | 0x10 | 0x20 | 0x400 | 0x800 | 0x1000 | 0x2000;
+type Callback = unsafe extern "C" fn(u32, *const u32, *mut u32, u32) -> i32;
+
+#[derive(Default)]
+struct Lookup {
+    callback: Option<Callback>,
+    next: Option<Instant>,
+}
+impl Lookup {
+    fn resolve(
+        &mut self,
+        now: Instant,
+        find: impl FnOnce() -> Option<Callback>,
+    ) -> Option<Callback> {
+        if self.callback.is_some() {
+            return self.callback;
+        }
+        if self.next.is_some_and(|at| now < at) {
+            return None;
+        }
+        self.next = Some(now + Duration::from_secs(1));
+        self.callback = find();
+        self.callback
+    }
+}
+
+/// Runtime overlays/preload retain priority. Still notify the addon when UI
+/// owns input, so its mode and held-button latches drain without stealing keys.
+pub(super) fn masks(raw: [u32; PADS], ui_owned: bool) -> [u32; PADS] {
+    route(raw, ui_owned, callback())
+}
+
+fn route(raw: [u32; PADS], ui_owned: bool, callback: Option<Callback>) -> [u32; PADS] {
+    let Some(callback) = callback else {
+        return [0; PADS];
+    };
+    let mut output = [0x91a2b3c4, 0, 0, 0, 0, 0x5e6f7081];
+    // SAFETY: only the fixed, pinned original addon export is accepted. It may
+    // read four raw button words and write four masks; flags1 means UI-owned.
+    // Its implementation is atomics-only, usable from this host polling thread.
+    let status = unsafe {
+        callback(
+            PADS as u32,
+            raw.as_ptr(),
+            output.as_mut_ptr().add(1),
+            u32::from(ui_owned),
+        )
+    };
+    if ui_owned || status != 0 || output[0] != 0x91a2b3c4 || output[5] != 0x5e6f7081 {
+        return [0; PADS];
+    }
+    std::array::from_fn(|slot| output[slot + 1] & raw[slot] & ALLOWED)
+}
+
+#[cfg(windows)]
+fn callback() -> Option<Callback> {
+    use std::{ffi::c_void, sync::Mutex};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut *mut c_void) -> i32;
+        fn GetProcAddress(
+            module: *mut c_void,
+            name: *const u8,
+        ) -> Option<unsafe extern "system" fn()>;
+        fn FreeLibrary(module: *mut c_void) -> i32;
+    }
+    static LOOKUP: Mutex<Lookup> = Mutex::new(Lookup {
+        callback: None,
+        next: None,
+    });
+    let mut cache = LOOKUP.lock().unwrap_or_else(|e| e.into_inner());
+    cache.resolve(Instant::now(), || {
+        let name: Vec<u16> = "project_mandy.asi\0".encode_utf16().collect();
+        let mut module = std::ptr::null_mut();
+        // SAFETY: fixed already-loaded module name; acquires one temporary
+        // reference. In particular this is not LoadLibrary or a path from input.
+        if unsafe { GetModuleHandleExW(0, name.as_ptr(), &mut module) } == 0 {
+            return None;
+        }
+        // SAFETY: module is referenced across lookup and the optional pin.
+        let found =
+            unsafe { GetProcAddress(module, c"pm_trainer_gamepad_input_v1".as_ptr().cast()) };
+        let result = found.and_then(|function| {
+            let mut pinned = std::ptr::null_mut();
+            // SAFETY: PIN only after finding the versioned export in this
+            // referenced module. Cached executable code cannot later unload.
+            if unsafe { GetModuleHandleExW(1, name.as_ptr(), &mut pinned) } == 0 || pinned != module
+            {
+                return None;
+            }
+            // SAFETY: exact optional C ABI declared above; exported original
+            // addon code, with the module now pinned for process lifetime.
+            Some(unsafe { std::mem::transmute::<unsafe extern "system" fn(), Callback>(function) })
+        });
+        // SAFETY: releases only our temporary reference; successful PIN remains.
+        unsafe {
+            FreeLibrary(module);
+        }
+        result
+    })
+}
+
+#[cfg(not(windows))]
+fn callback() -> Option<Callback> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    static UI_CALLS: AtomicU32 = AtomicU32::new(0);
+    unsafe extern "C" fn consume_all(count: u32, _: *const u32, out: *mut u32, flags: u32) -> i32 {
+        assert_eq!(count, 4);
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        assert!(flags <= 1);
+        for i in 0..4 {
+            unsafe {
+                *out.add(i) = u32::MAX;
+            }
+        }
+        0
+    }
+    unsafe extern "C" fn inactive(_: u32, _: *const u32, out: *mut u32, _: u32) -> i32 {
+        for i in 0..4 {
+            unsafe {
+                *out.add(i) = u32::MAX;
+            }
+        }
+        -1
+    }
+    unsafe extern "C" fn menu_owned(count: u32, _: *const u32, out: *mut u32, flags: u32) -> i32 {
+        assert_eq!(count, 4);
+        assert_eq!(flags, 1);
+        UI_CALLS.fetch_add(1, Ordering::Relaxed);
+        for i in 0..4 {
+            unsafe {
+                *out.add(i) = u32::MAX;
+            }
+        }
+        0
+    }
+    unsafe extern "C" fn chord(_: u32, raw: *const u32, out: *mut u32, _: u32) -> i32 {
+        for i in 0..4 {
+            unsafe {
+                *out.add(i) = if *raw.add(i) & 0x3000 == 0x3000 {
+                    0x3000
+                } else {
+                    0
+                };
+            }
+        }
+        0
+    }
+    unsafe extern "C" fn overrun(_: u32, _: *const u32, out: *mut u32, _: u32) -> i32 {
+        // Fifth word is an intentionally allocated adjacent canary, not OOB.
+        unsafe {
+            *out.add(4) = 0;
+        }
+        0
+    }
+    #[test]
+    fn absent_and_inactive_addons_preserve_every_button() {
+        assert_eq!(route([u32::MAX; 4], false, None), [0; 4]);
+        assert_eq!(route([u32::MAX; 4], false, Some(inactive)), [0; 4]);
+    }
+    #[test]
+    fn only_explicit_normalized_bits_of_each_actual_slot_can_be_consumed() {
+        let raw = [u32::MAX, 0x4 | 0x2, 0x400 | 0x80, 0];
+        assert_eq!(
+            route(raw, false, Some(consume_all)),
+            [ALLOWED, 0x4, 0x400, 0]
+        );
+        assert_eq!(ALLOWED & (0x1 | 0x2 | 0x40 | 0x80 | 0x100 | 0x200), 0);
+    }
+    #[test]
+    fn ui_owns_input_but_addon_receives_drain_notification() {
+        let before = UI_CALLS.load(Ordering::Relaxed);
+        assert_eq!(route([u32::MAX; 4], true, Some(menu_owned)), [0; 4]);
+        assert_eq!(UI_CALLS.load(Ordering::Relaxed), before + 1);
+    }
+    #[test]
+    fn chord_never_combines_two_different_controllers() {
+        assert_eq!(route([0x1000, 0x2000, 0, 0], false, Some(chord)), [0; 4]);
+        assert_eq!(
+            route([0, 0x3000, 0, 0], false, Some(chord)),
+            [0, 0x3000, 0, 0]
+        );
+    }
+    #[test]
+    fn malformed_output_fails_open() {
+        assert_eq!(route([u32::MAX; 4], false, Some(overrun)), [0; 4]);
+    }
+    #[test]
+    fn absent_symbol_is_retried_at_most_once_a_second_then_pinned_callback_is_reused() {
+        let mut cache = Lookup::default();
+        let now = Instant::now();
+        let mut calls = 0;
+        assert!(
+            cache
+                .resolve(now, || {
+                    calls += 1;
+                    None
+                })
+                .is_none()
+        );
+        assert!(
+            cache
+                .resolve(now + Duration::from_millis(999), || {
+                    calls += 1;
+                    None
+                })
+                .is_none()
+        );
+        assert_eq!(calls, 1);
+        assert!(
+            cache
+                .resolve(now + Duration::from_secs(1), || {
+                    calls += 1;
+                    Some(chord)
+                })
+                .is_some()
+        );
+        assert!(
+            cache
+                .resolve(now + Duration::from_secs(50), || {
+                    calls += 1;
+                    None
+                })
+                .is_some()
+        );
+        assert_eq!(calls, 2);
+    }
+}

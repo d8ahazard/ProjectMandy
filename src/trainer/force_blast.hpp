@@ -1,0 +1,182 @@
+// Original bounded ability controller. Velocity is a request, never effect proof.
+#pragma once
+#include "sandbox_motion.hpp"
+#include "ped_physics_preparation.hpp"
+#include <set>
+#include <chrono>
+#include <functional>
+#include <vector>
+#include <deque>
+namespace mandy {
+inline constexpr std::array<unsigned,3> force_blast_sample_capacities{512,512,256};
+struct ForceBlastConfig {float radius{60.f},half_angle{85.f},speed{45.f},lift{10.f};unsigned maximum_targets{24};};
+struct ForceBlastSample {std::vector<Entity> entities;std::size_t population{};bool available{},truncated{};std::string reason;};
+// A coarse point rejects work only; it never supplies mutation authority.
+struct ForceBlastPosition {bool supported{};std::optional<Vec3> position;};
+struct ForceBlastOutcome {Entity entity{};std::uint64_t model{};std::string state,reason;Vec3 position_before{};bool position_before_observed{};};
+struct ForceBlastResult {
+    std::size_t population{},sampled{},discovered{},considered{},eligible{},attempted{},submitted{},not_submitted{},unknown{},skipped{},unattempted{};
+    std::size_t coarse_observed{},coarse_rejected{},fully_inspected{},budget_yields{};
+    bool truncated{},target_limit{},complete{},cancelled{};std::vector<ForceBlastOutcome> outcomes;
+    std::string message{"No force blast requested"};
+};
+class ForceBlastPort {
+public:
+    virtual ~ForceBlastPort()=default;
+    virtual std::string blocked()const=0;
+    virtual std::optional<SandboxSubject> current()=0;
+    virtual std::optional<SandboxView> view()=0;
+    // Global pool sample only; not an engine nearby-entity broadphase.
+    virtual ForceBlastSample sample(unsigned kind,unsigned capacity)=0;
+    virtual ForceBlastPosition coarse_position(Entity){return {};}
+    virtual std::optional<SandboxSubject> inspect(Entity)=0;
+    virtual bool permitted(const SandboxSubject&)=0;
+    virtual PhysicsPreparationResult prepare(const SandboxSubject&,std::uint64_t,std::uint64_t){return {PhysicsPreparationState::Ready,{}};}
+    virtual SandboxSubmission submit(const SandboxSubject&,Vec3)=0;
+    virtual std::string reason()const{return {};}
+};
+class ForceBlastController {
+public:
+    using WorkClock=std::function<std::uint64_t()>;
+    explicit ForceBlastController(ForceBlastPort& port,WorkClock work_clock={}):port_(port),work_clock_(std::move(work_clock)){
+        if(!work_clock_)work_clock_=[](){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());};
+    }
+    bool active()const{return active_;}
+    const ForceBlastResult& result()const{return result_;}
+    SandboxResult begin(std::uint64_t now,ForceBlastConfig config={}){
+        try{return begin_impl(now,config);}
+        catch(...){result_.message="Force blast preparation failed; no automatic retry";return {false,result_.message};}
+    }
+private:
+    SandboxResult begin_impl(std::uint64_t now,ForceBlastConfig config){
+        if(active_)return {false,"A force blast is already being processed"};
+        if(now<cooldown_until_)return {false,"Force blast is cooling down"};
+        if(!valid(config))return {false,"Force blast settings are outside supported bounds"};
+        if(const auto why=port_.blocked();!why.empty())return {false,why};
+        const auto actor=port_.current();const auto view=port_.view();
+        if(!actor||!actor->entity||!actor->model||!actor->process||actor->frozen||actor->collision_disabled||!sandbox_position(actor->position)||!view||!sandbox_position(view->position)||!sandbox_finite(view->rotation)||!std::isfinite(view->fov)||view->fov<1||view->fov>179)return {false,"Player must be on foot with a qualified current camera"};
+        actor_=*actor;config_=config;direction_=sandbox_forward(view->rotation);cooldown_until_=now+1500;deadline_=now+3000;
+        result_={};candidates_.clear();next_=0;pending_.clear();if(++correlation_==0)++correlation_;
+        std::array<ForceBlastSample,3> samples;
+        for(unsigned kind=0;kind<3;++kind){
+            const auto capacity=force_blast_sample_capacities[kind];
+            try{samples[kind]=port_.sample(kind,capacity);}catch(...){samples[kind].reason="World sample failed";}
+            if(samples[kind].entities.size()>capacity){samples[kind].entities.clear();samples[kind].available=false;}
+            const auto& sample=samples[kind];
+            if(!sample.available){result_.truncated=true;continue;}
+            result_.population+=sample.population;result_.sampled+=sample.entities.size();result_.truncated|=sample.truncated;
+        }
+        std::set<std::pair<std::uint64_t,std::uint64_t>> seen;
+        for(unsigned index=0;index<force_blast_sample_capacities[0];++index)for(unsigned kind=0;kind<3;++kind){
+            const auto& sample=samples[kind];if(!sample.available||index>=sample.entities.size())continue;
+            const auto e=sample.entities[index];if(!e||!seen.emplace(e.lo,e.hi).second){++result_.skipped;continue;}candidates_.push_back(e);
+        }
+        result_.discovered=candidates_.size();active_=true;result_.message="Force blast scanning a bounded forward sample";
+        if(candidates_.empty())finish("No referenced candidates in the bounded sample");
+        return {true,result_.message};
+    }
+public:
+    void cancel(){if(active_){result_.cancelled=true;finish("Force blast cancelled; submitted requests were not repeated");}}
+    void advance(std::uint64_t now){
+        try{advance_impl(now);}
+        catch(...){
+            // Native observation failure must not escape the owning tick and
+            // silently resume at the next pool entry. Previously submitted
+            // velocities remain accounted for; no candidate is resent.
+            if(active_){if(observing_)skip(observing_,0,"Observation failed before velocity submission");result_.cancelled=true;finish("Force blast observation failed; remaining requests were cancelled without retry");}
+        }
+    }
+private:
+    void advance_impl(std::uint64_t now){
+        observing_={};
+        if(!active_)return;
+        if(now>=deadline_){result_.truncated=true;finish("Force blast scan deadline reached; remaining candidates were not attempted");return;}
+        if(const auto why=port_.blocked();!why.empty()){result_.cancelled=true;finish(why+"; remaining candidates were not attempted");return;}
+        const auto actor=port_.current();if(!actor||!same(*actor,actor_)){result_.cancelled=true;finish("Player changed; remaining blast requests were cancelled");return;}
+        const auto work_started=work_clock_();unsigned scanned=0,inspected=0,writes=0,new_preparations=0;
+        std::size_t pending_polls=pending_.size();bool pending_turn=true;
+        // Calls cannot be preempted: yield BETWEEN candidates after 4 ms, while
+        // retaining hard limits of 64 coarse reads, 16 full checks and 3 impulses.
+        // At most 3 new preparation calls may request normal NPC knockout per tick;
+        // queued polls retain their original deadline and never block discovery.
+        while(scanned<64&&inspected<16&&writes<3){
+            const bool can_discover=next_<candidates_.size()&&pending_.size()<24&&new_preparations<3;
+            if(!pending_polls&&!can_discover)break;
+            if(scanned&&work_clock_()-work_started>=4000){++result_.budget_yields;break;}
+            ++scanned;
+            const bool resumed=pending_polls&&(pending_turn||!can_discover);pending_turn=!resumed;
+            std::optional<PendingPreparation> pending;
+            if(resumed){pending=pending_.front();pending_.pop_front();--pending_polls;}
+            const auto e=resumed?pending->subject.entity:candidates_[next_++];if(!resumed)++result_.considered;
+            if(resumed&&now>=pending->deadline){skip(e,pending->subject.model,"NPC physics preparation timed out; no task clearing or retry was issued");continue;}
+            if(sandbox_same(e,actor_.entity)){skip(e,0,"player");continue;}
+            observing_=e;
+            if(!resumed){
+                const auto coarse=port_.coarse_position(e);
+                if(coarse.supported){
+                    ++result_.coarse_observed;
+                    if(!coarse.position||!in_cone(*coarse.position)){++result_.coarse_rejected;skip(e,0,"outside cone or unavailable (position-only prefilter)");continue;}
+                }
+            }
+            ++inspected;++result_.fully_inspected;
+            // Fresh full inspection and all final eligibility checks remain
+            // mandatory even when the earlier coarse point was inside.
+            const auto subject=port_.inspect(e);
+            if(resumed&&(!subject||!same(*subject,pending->subject))){skip(e,subject?subject->model:0,"prepared NPC identity changed; no impulse sent");continue;}
+            if(!subject||subject->process!=actor_.process||!subject->model||!in_cone(subject->position)){skip(e,subject?subject->model:0,"outside cone or unavailable");continue;}
+            if(subject->frozen){skip(e,subject->model,"entity is frozen");continue;}
+            if(subject->collision_disabled){skip(e,subject->model,"entity collision is disabled");continue;}
+            if(!port_.permitted(*subject)){auto why=port_.reason();skip(e,subject->model,why.empty()?"not eligible dynamic local physics":std::move(why));continue;}
+            if(!resumed)++new_preparations;
+            const auto preparation=port_.prepare(*subject,now,correlation_);
+            if(preparation.state==PhysicsPreparationState::Pending){
+                pending_.push_back(resumed?*pending:PendingPreparation{*subject,now+1000});
+                observing_={};result_.message="Force blast preparing bounded NPC targets while scanning other candidates";continue;
+            }
+            if(preparation.state==PhysicsPreparationState::Refused){skip(e,subject->model,preparation.message);continue;}
+            if(preparation.state==PhysicsPreparationState::Unknown){++result_.unknown;result_.outcomes.push_back({e,subject->model,"preparation-unknown",preparation.message});finish("NPC task outcome uncertain; blast stopped without retry");return;}
+            const auto at_submission=port_.current();
+            if(!at_submission||!same(*at_submission,actor_)){result_.cancelled=true;finish("Player changed before submission; remaining requests were cancelled");return;}
+            observing_={};++result_.eligible;++result_.attempted;++writes;
+            auto outcome=SandboxSubmission::Unknown;try{outcome=port_.submit(*subject,velocity(subject->position));}catch(...){}
+            switch(outcome){
+            case SandboxSubmission::NotSubmitted:++result_.not_submitted;result_.outcomes.push_back({e,subject->model,"not-submitted","Last preflight refused; no impulse submitted"});break;
+            case SandboxSubmission::Submitted:++result_.submitted;result_.outcomes.push_back({e,subject->model,"submitted","One impulse requested; physical effect unverified",subject->position,true});break;
+            case SandboxSubmission::Unknown:++result_.unknown;result_.outcomes.push_back({e,subject->model,"unknown","One request outcome uncertain; no retry"});finish("Force blast stopped after an uncertain request; no retry");return;
+            }
+            if(result_.attempted>=config_.maximum_targets){result_.target_limit=next_<candidates_.size()||!pending_.empty();result_.truncated|=result_.target_limit;finish("Force blast finished at its target limit");return;}
+        }
+        if(next_>=candidates_.size()&&pending_.empty())finish("Force blast sample finished; submitted impulses are not effect proof");
+    }
+private:
+    ForceBlastPort& port_;WorkClock work_clock_;ForceBlastConfig config_;ForceBlastResult result_;SandboxSubject actor_{};Vec3 direction_{};Entity observing_{};
+    struct PendingPreparation {SandboxSubject subject;std::uint64_t deadline;};
+    std::deque<PendingPreparation> pending_;
+    std::vector<Entity> candidates_;std::size_t next_{};bool active_{};std::uint64_t deadline_{},cooldown_until_{},correlation_{};
+    static bool same(const SandboxSubject&a,const SandboxSubject&b){return sandbox_same(a.entity,b.entity)&&a.model==b.model&&a.process==b.process;}
+    static bool valid(const ForceBlastConfig&c){return std::isfinite(c.radius)&&c.radius>=2&&c.radius<=60&&std::isfinite(c.half_angle)&&c.half_angle>=10&&c.half_angle<=90&&std::isfinite(c.speed)&&c.speed>=1&&c.speed<=50&&std::isfinite(c.lift)&&c.lift>=0&&c.lift<=12&&c.maximum_targets>=1&&c.maximum_targets<=24;}
+    bool in_cone(Vec3 p)const{
+        if(!sandbox_position(p))return false;const Vec3 delta{p.x-actor_.position.x,p.y-actor_.position.y,p.z-actor_.position.z};
+        const float distance=std::sqrt(sandbox_distance(p,actor_.position));if(distance<1.5f||distance>config_.radius)return false;
+        return (delta.x*direction_.x+delta.y*direction_.y+delta.z*direction_.z)/distance>=std::cos(config_.half_angle*.0174532925199433f);
+    }
+    Vec3 velocity(Vec3 position)const{
+        // Shockwave travels outward from the player for EACH target, instead
+        // of moving every body in parallel. Mass scaling remains in the
+        // existing qualified impulse adapter; no mass/force flags change.
+        float dx=position.x-actor_.position.x,dy=position.y-actor_.position.y;
+        float horizontal=std::sqrt(dx*dx+dy*dy);
+        if(horizontal<.001f){dx=direction_.x;dy=direction_.y;horizontal=std::sqrt(dx*dx+dy*dy);}
+        if(horizontal<.001f){dx=0;dy=1;horizontal=1;}
+        Vec3 value{dx/horizontal*config_.speed,dy/horizontal*config_.speed,config_.lift};
+        const auto magnitude=std::sqrt(value.x*value.x+value.y*value.y+value.z*value.z);
+        if(magnitude>50){const auto scale=50/magnitude;value={value.x*scale,value.y*scale,value.z*scale};}return value;
+    }
+    void skip(Entity e,std::uint64_t model,std::string why){observing_={};++result_.skipped;result_.outcomes.push_back({e,model,"skipped",std::move(why)});}
+    void finish(std::string message){
+        result_.unattempted=candidates_.size()-next_+pending_.size();
+        for(const auto& pending:pending_)result_.outcomes.push_back({pending.subject.entity,pending.subject.model,"preparation-stopped","No impulse sent; normal knockout requested; engine recovery not yet observed"});
+        pending_.clear();active_=false;result_.complete=result_.unattempted==0&&!result_.unknown&&!result_.cancelled&&!result_.truncated;result_.message=std::move(message);
+    }
+};
+}

@@ -1,0 +1,24 @@
+/build/
+/dist/
+/private/
+/vendor/
+/.worktrees/
+__pycache__/
+*.pyc
+*.exe
+*.dll
+*.asi
+*.pdb
+*.log
+*.png
+*.wav
+*.mp3
+*.rpf
+*.jsav
+*.asav
+*.zip
+SARC*
+
+# Promotional captures stay local until separately approved.
+/marketing/screenshots/*
+!/marketing/screenshots/.gitkeep

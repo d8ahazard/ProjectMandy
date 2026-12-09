@@ -1,0 +1,1931 @@
+{
+  "schema": "ProjectMandy.PublicSourceReview",
+  "version": 1,
+  "scope": "Experimental source framework and original adapter tooling; external runtime, core, local game, bindings and catalogs are not distributed",
+  "files": [
+    {
+      "source": "distribution/public.gitattributes",
+      "path": ".gitattributes"
+    },
+    {
+      "source": ".github/ISSUE_TEMPLATE/bug_report.yml",
+      "path": ".github/ISSUE_TEMPLATE/bug_report.yml"
+    },
+    {
+      "source": ".github/ISSUE_TEMPLATE/config.yml",
+      "path": ".github/ISSUE_TEMPLATE/config.yml"
+    },
+    {
+      "source": ".github/ISSUE_TEMPLATE/feature_request.yml",
+      "path": ".github/ISSUE_TEMPLATE/feature_request.yml"
+    },
+    {
+      "source": ".gitignore",
+      "path": ".gitignore"
+    },
+    {
+      "source": "CONTRIBUTING.md",
+      "path": "CONTRIBUTING.md"
+    },
+    {
+      "source": "LICENSE",
+      "path": "LICENSE"
+    },
+    {
+      "source": "NOTICE.txt",
+      "path": "NOTICE.txt"
+    },
+    {
+      "source": "README.md",
+      "path": "README.md"
+    },
+    {
+      "source": "README.txt",
+      "path": "README.txt"
+    },
+    {
+      "source": "adapters/larp/Cargo.lock",
+      "path": "adapters/larp/Cargo.lock"
+    },
+    {
+      "source": "adapters/larp/Cargo.toml",
+      "path": "adapters/larp/Cargo.toml"
+    },
+    {
+      "source": "adapters/larp/README.md",
+      "path": "adapters/larp/README.md"
+    },
+    {
+      "source": "runtime/engines/larp/crates/larp-hle/src/modules/gameinput/addon_pad.rs",
+      "path": "adapters/larp/addon_pad.rs"
+    },
+    {
+      "source": "adapters/larp/lib.rs",
+      "path": "adapters/larp/lib.rs"
+    },
+    {
+      "source": "runtime/engines/larp/crates/larp-hle/src/modules/gameinput/mod_capture.rs",
+      "path": "adapters/larp/mod_capture.rs"
+    },
+    {
+      "source": "runtime/engines/larp/apps/larp/src/projectmandy_host.rs",
+      "path": "adapters/larp/projectmandy_host.rs"
+    },
+    {
+      "source": "assets/BRANDING.md",
+      "path": "assets/BRANDING.md"
+    },
+    {
+      "source": "assets/project-mandy-mark.svg",
+      "path": "assets/project-mandy-mark.svg"
+    },
+    {
+      "source": "assets/projectmandy-banner.png",
+      "path": "assets/projectmandy-banner.png"
+    },
+    {
+      "source": "distribution/public-runtime.Cargo.toml",
+      "path": "distribution/public-runtime.Cargo.toml"
+    },
+    {
+      "source": "distribution/public-source-files.json",
+      "path": "distribution/public-source-files.json"
+    },
+    {
+      "source": "distribution/public.gitattributes",
+      "path": "distribution/public.gitattributes"
+    },
+    {
+      "source": "docs/AIR_DASH.md",
+      "path": "docs/AIR_DASH.md"
+    },
+    {
+      "source": "docs/AIR_STEERING.md",
+      "path": "docs/AIR_STEERING.md"
+    },
+    {
+      "source": "docs/ANIMAL_BROWSER_REVIEW.md",
+      "path": "docs/ANIMAL_BROWSER_REVIEW.md"
+    },
+    {
+      "source": "docs/FEATURE_STATUS.md",
+      "path": "docs/FEATURE_STATUS.md"
+    },
+    {
+      "source": "docs/FORCE_BLAST.md",
+      "path": "docs/FORCE_BLAST.md"
+    },
+    {
+      "source": "docs/GETTING_STARTED.md",
+      "path": "docs/GETTING_STARTED.md"
+    },
+    {
+      "source": "docs/KNOWN_ISSUES.md",
+      "path": "docs/KNOWN_ISSUES.md"
+    },
+    {
+      "source": "docs/LIVE_TEST_TOOLS.md",
+      "path": "docs/LIVE_TEST_TOOLS.md"
+    },
+    {
+      "source": "docs/LOCAL_MODEL_QUALIFICATION.md",
+      "path": "docs/LOCAL_MODEL_QUALIFICATION.md"
+    },
+    {
+      "source": "docs/NAMED_PLAYER_MODELS.md",
+      "path": "docs/NAMED_PLAYER_MODELS.md"
+    },
+    {
+      "source": "docs/NATIVE_BINDING_PREPARATION.md",
+      "path": "docs/NATIVE_BINDING_PREPARATION.md"
+    },
+    {
+      "source": "docs/PED_MODEL_CATALOG.md",
+      "path": "docs/PED_MODEL_CATALOG.md"
+    },
+    {
+      "source": "docs/PLAYER_MODEL_TRANSFORM.md",
+      "path": "docs/PLAYER_MODEL_TRANSFORM.md"
+    },
+    {
+      "source": "docs/PORTABLE.md",
+      "path": "docs/PORTABLE.md"
+    },
+    {
+      "source": "docs/PUBLIC_PORTABLE_PACKAGE.md",
+      "path": "docs/PUBLIC_PORTABLE_PACKAGE.md"
+    },
+    {
+      "source": "docs/SANDBOX_CONTROLS.md",
+      "path": "docs/SANDBOX_CONTROLS.md"
+    },
+    {
+      "source": "docs/SANDBOX_OBSERVATION.md",
+      "path": "docs/SANDBOX_OBSERVATION.md"
+    },
+    {
+      "source": "docs/SAVE_CONTAINER_SIZE_CONTRACT.md",
+      "path": "docs/SAVE_CONTAINER_SIZE_CONTRACT.md"
+    },
+    {
+      "source": "docs/TELEKINESIS.md",
+      "path": "docs/TELEKINESIS.md"
+    },
+    {
+      "source": "docs/TELEKINESIS_TARGETING.md",
+      "path": "docs/TELEKINESIS_TARGETING.md"
+    },
+    {
+      "source": "docs/TRAINER_MENU_ORGANIZATION.md",
+      "path": "docs/TRAINER_MENU_ORGANIZATION.md"
+    },
+    {
+      "source": "docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md",
+      "path": "docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md"
+    },
+    {
+      "source": "docs/TRANSLATED_SHADER_POLICY.md",
+      "path": "docs/TRANSLATED_SHADER_POLICY.md"
+    },
+    {
+      "source": "docs/VEHICLE_HOP_AND_VITALS.md",
+      "path": "docs/VEHICLE_HOP_AND_VITALS.md"
+    },
+    {
+      "source": "launcher/Cargo.lock",
+      "path": "launcher/Cargo.lock"
+    },
+    {
+      "source": "launcher/Cargo.toml",
+      "path": "launcher/Cargo.toml"
+    },
+    {
+      "source": "launcher/build.rs",
+      "path": "launcher/build.rs"
+    },
+    {
+      "source": "launcher/rust-toolchain.toml",
+      "path": "launcher/rust-toolchain.toml"
+    },
+    {
+      "source": "launcher/src/control.rs",
+      "path": "launcher/src/control.rs"
+    },
+    {
+      "source": "launcher/src/main.rs",
+      "path": "launcher/src/main.rs"
+    },
+    {
+      "source": "launcher/src/portable.rs",
+      "path": "launcher/src/portable.rs"
+    },
+    {
+      "source": "licenses/scripthook-vi/LICENSE",
+      "path": "licenses/scripthook-vi/LICENSE"
+    },
+    {
+      "source": "marketing/scripts/README.md",
+      "path": "marketing/scripts/README.md"
+    },
+    {
+      "source": "marketing/scripts/caption_capture.py",
+      "path": "marketing/scripts/caption_capture.py"
+    },
+    {
+      "source": "marketing/scripts/demo_session.py",
+      "path": "marketing/scripts/demo_session.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/__init__.py",
+      "path": "python/projectmandy_catalog/__init__.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/cached_text.py",
+      "path": "python/projectmandy_catalog/cached_text.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/garments.py",
+      "path": "python/projectmandy_catalog/garments.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/itemdb.py",
+      "path": "python/projectmandy_catalog/itemdb.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/model_names.py",
+      "path": "python/projectmandy_catalog/model_names.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/ped_models.py",
+      "path": "python/projectmandy_catalog/ped_models.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/ped_names.py",
+      "path": "python/projectmandy_catalog/ped_names.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/pedtype.py",
+      "path": "python/projectmandy_catalog/pedtype.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/prepared_names.py",
+      "path": "python/projectmandy_catalog/prepared_names.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/text_table.py",
+      "path": "python/projectmandy_catalog/text_table.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/vehicles.py",
+      "path": "python/projectmandy_catalog/vehicles.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/weapons.py",
+      "path": "python/projectmandy_catalog/weapons.py"
+    },
+    {
+      "source": "python/projectmandy_paths.py",
+      "path": "python/projectmandy_paths.py"
+    },
+    {
+      "source": "python/projectmandy_save/__init__.py",
+      "path": "python/projectmandy_save/__init__.py"
+    },
+    {
+      "source": "python/projectmandy_save/codec.py",
+      "path": "python/projectmandy_save/codec.py"
+    },
+    {
+      "source": "python/projectmandy_save/discovery.py",
+      "path": "python/projectmandy_save/discovery.py"
+    },
+    {
+      "source": "python/projectmandy_save/worker.py",
+      "path": "python/projectmandy_save/worker.py"
+    },
+    {
+      "source": "python/projectmandy_wardrobe/__init__.py",
+      "path": "python/projectmandy_wardrobe/__init__.py"
+    },
+    {
+      "source": "python/projectmandy_wardrobe/index.py",
+      "path": "python/projectmandy_wardrobe/index.py"
+    },
+    {
+      "source": "python/projectmandy_wardrobe/installation.py",
+      "path": "python/projectmandy_wardrobe/installation.py"
+    },
+    {
+      "source": "python/projectmandy_wardrobe/paths.py",
+      "path": "python/projectmandy_wardrobe/paths.py"
+    },
+    {
+      "source": "python/projectmandy_wardrobe/registry.py",
+      "path": "python/projectmandy_wardrobe/registry.py"
+    },
+    {
+      "source": "python/projectmandy_wardrobe/service.py",
+      "path": "python/projectmandy_wardrobe/service.py"
+    },
+    {
+      "source": "runtime/.victory-root",
+      "path": "runtime/.victory-root"
+    },
+    {
+      "source": "distribution/public-runtime.Cargo.toml",
+      "path": "runtime/Cargo.toml"
+    },
+    {
+      "source": "runtime/LICENSE",
+      "path": "runtime/LICENSE"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher.rs",
+      "path": "runtime/apps/victory/src/launcher.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/artwork.rs",
+      "path": "runtime/apps/victory/src/launcher/artwork.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/artwork_layout.rs",
+      "path": "runtime/apps/victory/src/launcher/artwork_layout.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/control_paint.rs",
+      "path": "runtime/apps/victory/src/launcher/control_paint.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/graphics_catalog.rs",
+      "path": "runtime/apps/victory/src/launcher/graphics_catalog.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/hardware.rs",
+      "path": "runtime/apps/victory/src/launcher/hardware.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/inspection.rs",
+      "path": "runtime/apps/victory/src/launcher/inspection.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/preparation_progress.rs",
+      "path": "runtime/apps/victory/src/launcher/preparation_progress.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/presets.rs",
+      "path": "runtime/apps/victory/src/launcher/presets.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/profile_bridge.py",
+      "path": "runtime/apps/victory/src/launcher/profile_bridge.py"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/save_import.rs",
+      "path": "runtime/apps/victory/src/launcher/save_import.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/saved_config.rs",
+      "path": "runtime/apps/victory/src/launcher/saved_config.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/settings_choices.rs",
+      "path": "runtime/apps/victory/src/launcher/settings_choices.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/settings_model.rs",
+      "path": "runtime/apps/victory/src/launcher/settings_model.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/tab_strip.rs",
+      "path": "runtime/apps/victory/src/launcher/tab_strip.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/test_profile_bridge.py",
+      "path": "runtime/apps/victory/src/launcher/test_profile_bridge.py"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/ui_panels.rs",
+      "path": "runtime/apps/victory/src/launcher/ui_panels.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/window_layout.rs",
+      "path": "runtime/apps/victory/src/launcher/window_layout.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/Cargo.toml",
+      "path": "runtime/crates/victory-core/Cargo.toml"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/config.rs",
+      "path": "runtime/crates/victory-core/src/config.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/fs.rs",
+      "path": "runtime/crates/victory-core/src/fs.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/lib.rs",
+      "path": "runtime/crates/victory-core/src/lib.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/logging.rs",
+      "path": "runtime/crates/victory-core/src/logging.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/pad.rs",
+      "path": "runtime/crates/victory-core/src/pad.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/pipeline_journal.rs",
+      "path": "runtime/crates/victory-core/src/pipeline_journal.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/policy.rs",
+      "path": "runtime/crates/victory-core/src/policy.rs"
+    },
+    {
+      "source": "runtime/crates/victory-core/src/symbols.rs",
+      "path": "runtime/crates/victory-core/src/symbols.rs"
+    },
+    {
+      "source": "runtime/victory.example.toml",
+      "path": "runtime/victory.example.toml"
+    },
+    {
+      "source": "src/appearance/appearance.cpp",
+      "path": "src/appearance/appearance.cpp"
+    },
+    {
+      "source": "src/appearance/appearance.hpp",
+      "path": "src/appearance/appearance.hpp"
+    },
+    {
+      "source": "src/appearance/appearance_intent.hpp",
+      "path": "src/appearance/appearance_intent.hpp"
+    },
+    {
+      "source": "src/appearance/clothing_leaf.hpp",
+      "path": "src/appearance/clothing_leaf.hpp"
+    },
+    {
+      "source": "src/appearance/clothing_leaf_bridge.cpp",
+      "path": "src/appearance/clothing_leaf_bridge.cpp"
+    },
+    {
+      "source": "src/appearance/clothing_leaf_bridge.hpp",
+      "path": "src/appearance/clothing_leaf_bridge.hpp"
+    },
+    {
+      "source": "src/appearance/clothing_leaf_native.cpp",
+      "path": "src/appearance/clothing_leaf_native.cpp"
+    },
+    {
+      "source": "src/appearance/clothing_leaf_native.hpp",
+      "path": "src/appearance/clothing_leaf_native.hpp"
+    },
+    {
+      "source": "src/appearance/clothing_remove.hpp",
+      "path": "src/appearance/clothing_remove.hpp"
+    },
+    {
+      "source": "src/appearance/clothing_remove_bridge.cpp",
+      "path": "src/appearance/clothing_remove_bridge.cpp"
+    },
+    {
+      "source": "src/appearance/clothing_remove_bridge.hpp",
+      "path": "src/appearance/clothing_remove_bridge.hpp"
+    },
+    {
+      "source": "src/appearance/composition_bridge.cpp",
+      "path": "src/appearance/composition_bridge.cpp"
+    },
+    {
+      "source": "src/appearance/composition_bridge.hpp",
+      "path": "src/appearance/composition_bridge.hpp"
+    },
+    {
+      "source": "src/appearance/jason_body_resolution.hpp",
+      "path": "src/appearance/jason_body_resolution.hpp"
+    },
+    {
+      "source": "src/appearance/mandy_identity_policy.hpp",
+      "path": "src/appearance/mandy_identity_policy.hpp"
+    },
+    {
+      "source": "src/appearance/persona_snapshot.hpp",
+      "path": "src/appearance/persona_snapshot.hpp"
+    },
+    {
+      "source": "src/appearance/recipe_bridge.cpp",
+      "path": "src/appearance/recipe_bridge.cpp"
+    },
+    {
+      "source": "src/appearance/recipe_bridge.hpp",
+      "path": "src/appearance/recipe_bridge.hpp"
+    },
+    {
+      "source": "src/appearance/replacement_identity.hpp",
+      "path": "src/appearance/replacement_identity.hpp"
+    },
+    {
+      "source": "src/appearance/selection_snapshot.hpp",
+      "path": "src/appearance/selection_snapshot.hpp"
+    },
+    {
+      "source": "src/appearance/session_baseline.hpp",
+      "path": "src/appearance/session_baseline.hpp"
+    },
+    {
+      "source": "src/appearance/source_provenance.hpp",
+      "path": "src/appearance/source_provenance.hpp"
+    },
+    {
+      "source": "src/appearance/targeted_provenance.hpp",
+      "path": "src/appearance/targeted_provenance.hpp"
+    },
+    {
+      "source": "src/appearance/tls_lock_profile.hpp",
+      "path": "src/appearance/tls_lock_profile.hpp"
+    },
+    {
+      "source": "src/appearance/transient.cpp",
+      "path": "src/appearance/transient.cpp"
+    },
+    {
+      "source": "src/appearance/transient.hpp",
+      "path": "src/appearance/transient.hpp"
+    },
+    {
+      "source": "src/appearance/wardrobe_bridge.cpp",
+      "path": "src/appearance/wardrobe_bridge.cpp"
+    },
+    {
+      "source": "src/appearance/wardrobe_bridge.hpp",
+      "path": "src/appearance/wardrobe_bridge.hpp"
+    },
+    {
+      "source": "src/features/item_thunk_host.cpp",
+      "path": "src/features/item_thunk_host.cpp"
+    },
+    {
+      "source": "src/features/item_thunk_host.hpp",
+      "path": "src/features/item_thunk_host.hpp"
+    },
+    {
+      "source": "src/features/spawn_controller.hpp",
+      "path": "src/features/spawn_controller.hpp"
+    },
+    {
+      "source": "src/features/spawn_host_adapter.hpp",
+      "path": "src/features/spawn_host_adapter.hpp"
+    },
+    {
+      "source": "src/features/thunk_arena_policy.hpp",
+      "path": "src/features/thunk_arena_policy.hpp"
+    },
+    {
+      "source": "src/features/vehicle_reference_host.cpp",
+      "path": "src/features/vehicle_reference_host.cpp"
+    },
+    {
+      "source": "src/features/vehicle_reference_host.hpp",
+      "path": "src/features/vehicle_reference_host.hpp"
+    },
+    {
+      "source": "src/features/vehicle_reference_model.hpp",
+      "path": "src/features/vehicle_reference_model.hpp"
+    },
+    {
+      "source": "src/features/vehicle_reference_status.hpp",
+      "path": "src/features/vehicle_reference_status.hpp"
+    },
+    {
+      "source": "src/features/vehicle_task_lookup.hpp",
+      "path": "src/features/vehicle_task_lookup.hpp"
+    },
+    {
+      "source": "src/host/host.cpp",
+      "path": "src/host/host.cpp"
+    },
+    {
+      "source": "src/trainer/CMakeLists.txt",
+      "path": "src/trainer/CMakeLists.txt"
+    },
+    {
+      "source": "src/trainer/actor_target.hpp",
+      "path": "src/trainer/actor_target.hpp"
+    },
+    {
+      "source": "src/trainer/air_dash.hpp",
+      "path": "src/trainer/air_dash.hpp"
+    },
+    {
+      "source": "src/trainer/air_steering.hpp",
+      "path": "src/trainer/air_steering.hpp"
+    },
+    {
+      "source": "src/trainer/animal_loadout.hpp",
+      "path": "src/trainer/animal_loadout.hpp"
+    },
+    {
+      "source": "src/trainer/appearance_context.hpp",
+      "path": "src/trainer/appearance_context.hpp"
+    },
+    {
+      "source": "src/trainer/appearance_persistence.hpp",
+      "path": "src/trainer/appearance_persistence.hpp"
+    },
+    {
+      "source": "src/trainer/appearance_qualification.hpp",
+      "path": "src/trainer/appearance_qualification.hpp"
+    },
+    {
+      "source": "src/trainer/appearance_watch.hpp",
+      "path": "src/trainer/appearance_watch.hpp"
+    },
+    {
+      "source": "src/trainer/armor_profile.hpp",
+      "path": "src/trainer/armor_profile.hpp"
+    },
+    {
+      "source": "src/trainer/armor_runtime.hpp",
+      "path": "src/trainer/armor_runtime.hpp"
+    },
+    {
+      "source": "src/trainer/benchmark_scene.hpp",
+      "path": "src/trainer/benchmark_scene.hpp"
+    },
+    {
+      "source": "src/trainer/body_detail.hpp",
+      "path": "src/trainer/body_detail.hpp"
+    },
+    {
+      "source": "src/trainer/camera_target_probe.hpp",
+      "path": "src/trainer/camera_target_probe.hpp"
+    },
+    {
+      "source": "src/trainer/catalogue_features.hpp",
+      "path": "src/trainer/catalogue_features.hpp"
+    },
+    {
+      "source": "src/trainer/clothing_leaf_controller.hpp",
+      "path": "src/trainer/clothing_leaf_controller.hpp"
+    },
+    {
+      "source": "src/trainer/clothing_leaf_port.hpp",
+      "path": "src/trainer/clothing_leaf_port.hpp"
+    },
+    {
+      "source": "src/trainer/composition.hpp",
+      "path": "src/trainer/composition.hpp"
+    },
+    {
+      "source": "src/trainer/composition_assets.hpp",
+      "path": "src/trainer/composition_assets.hpp"
+    },
+    {
+      "source": "src/trainer/composition_port.hpp",
+      "path": "src/trainer/composition_port.hpp"
+    },
+    {
+      "source": "src/trainer/composition_session.hpp",
+      "path": "src/trainer/composition_session.hpp"
+    },
+    {
+      "source": "src/trainer/diagnostic_action_lease.hpp",
+      "path": "src/trainer/diagnostic_action_lease.hpp"
+    },
+    {
+      "source": "src/trainer/display_names.hpp",
+      "path": "src/trainer/display_names.hpp"
+    },
+    {
+      "source": "src/trainer/feature_catalogue.hpp",
+      "path": "src/trainer/feature_catalogue.hpp"
+    },
+    {
+      "source": "src/trainer/feature_job_gate.hpp",
+      "path": "src/trainer/feature_job_gate.hpp"
+    },
+    {
+      "source": "src/trainer/feature_qualification.hpp",
+      "path": "src/trainer/feature_qualification.hpp"
+    },
+    {
+      "source": "src/trainer/force_blast.hpp",
+      "path": "src/trainer/force_blast.hpp"
+    },
+    {
+      "source": "src/trainer/force_blast_native.hpp",
+      "path": "src/trainer/force_blast_native.hpp"
+    },
+    {
+      "source": "src/trainer/frontend_cancel.hpp",
+      "path": "src/trainer/frontend_cancel.hpp"
+    },
+    {
+      "source": "src/trainer/gameplay_controls_hud.hpp",
+      "path": "src/trainer/gameplay_controls_hud.hpp"
+    },
+    {
+      "source": "src/trainer/garment_catalog.hpp",
+      "path": "src/trainer/garment_catalog.hpp"
+    },
+    {
+      "source": "src/trainer/garment_controller.hpp",
+      "path": "src/trainer/garment_controller.hpp"
+    },
+    {
+      "source": "src/trainer/host_abi.hpp",
+      "path": "src/trainer/host_abi.hpp"
+    },
+    {
+      "source": "src/trainer/input_capture_lease.hpp",
+      "path": "src/trainer/input_capture_lease.hpp"
+    },
+    {
+      "source": "src/trainer/item_thunk.hpp",
+      "path": "src/trainer/item_thunk.hpp"
+    },
+    {
+      "source": "src/trainer/json.hpp",
+      "path": "src/trainer/json.hpp"
+    },
+    {
+      "source": "src/trainer/location_bookmarks.hpp",
+      "path": "src/trainer/location_bookmarks.hpp"
+    },
+    {
+      "source": "src/trainer/mandy_composition.hpp",
+      "path": "src/trainer/mandy_composition.hpp"
+    },
+    {
+      "source": "src/trainer/mandy_keep_clothes_watch.hpp",
+      "path": "src/trainer/mandy_keep_clothes_watch.hpp"
+    },
+    {
+      "source": "src/trainer/measured_task.hpp",
+      "path": "src/trainer/measured_task.hpp"
+    },
+    {
+      "source": "src/trainer/menu_input.hpp",
+      "path": "src/trainer/menu_input.hpp"
+    },
+    {
+      "source": "src/trainer/menu_layout.hpp",
+      "path": "src/trainer/menu_layout.hpp"
+    },
+    {
+      "source": "src/trainer/menu_navigation.hpp",
+      "path": "src/trainer/menu_navigation.hpp"
+    },
+    {
+      "source": "src/trainer/menu_presentation.hpp",
+      "path": "src/trainer/menu_presentation.hpp"
+    },
+    {
+      "source": "src/trainer/native_gameplay_prompts.hpp",
+      "path": "src/trainer/native_gameplay_prompts.hpp"
+    },
+    {
+      "source": "src/trainer/native_menu_command.hpp",
+      "path": "src/trainer/native_menu_command.hpp"
+    },
+    {
+      "source": "src/trainer/native_menu_view.hpp",
+      "path": "src/trainer/native_menu_view.hpp"
+    },
+    {
+      "source": "src/trainer/native_subject_profile.hpp",
+      "path": "src/trainer/native_subject_profile.hpp"
+    },
+    {
+      "source": "src/trainer/native_trainer_input.hpp",
+      "path": "src/trainer/native_trainer_input.hpp"
+    },
+    {
+      "source": "src/trainer/navigation.hpp",
+      "path": "src/trainer/navigation.hpp"
+    },
+    {
+      "source": "src/trainer/npc_wardrobe.hpp",
+      "path": "src/trainer/npc_wardrobe.hpp"
+    },
+    {
+      "source": "src/trainer/original_wardrobe.hpp",
+      "path": "src/trainer/original_wardrobe.hpp"
+    },
+    {
+      "source": "src/trainer/outfit_descriptor.hpp",
+      "path": "src/trainer/outfit_descriptor.hpp"
+    },
+    {
+      "source": "src/trainer/outfit_preview.hpp",
+      "path": "src/trainer/outfit_preview.hpp"
+    },
+    {
+      "source": "src/trainer/owned_armor.hpp",
+      "path": "src/trainer/owned_armor.hpp"
+    },
+    {
+      "source": "src/trainer/ped_detach_preparation.hpp",
+      "path": "src/trainer/ped_detach_preparation.hpp"
+    },
+    {
+      "source": "src/trainer/ped_physics_preparation.hpp",
+      "path": "src/trainer/ped_physics_preparation.hpp"
+    },
+    {
+      "source": "src/trainer/phase_timing.hpp",
+      "path": "src/trainer/phase_timing.hpp"
+    },
+    {
+      "source": "src/trainer/physics_impulse.hpp",
+      "path": "src/trainer/physics_impulse.hpp"
+    },
+    {
+      "source": "src/trainer/player_transform.hpp",
+      "path": "src/trainer/player_transform.hpp"
+    },
+    {
+      "source": "src/trainer/player_wardrobe.hpp",
+      "path": "src/trainer/player_wardrobe.hpp"
+    },
+    {
+      "source": "src/trainer/plugin.cpp",
+      "path": "src/trainer/plugin.cpp"
+    },
+    {
+      "source": "src/trainer/power_session.hpp",
+      "path": "src/trainer/power_session.hpp"
+    },
+    {
+      "source": "src/trainer/prepared_wardrobe_input.hpp",
+      "path": "src/trainer/prepared_wardrobe_input.hpp"
+    },
+    {
+      "source": "src/trainer/prop_activation.hpp",
+      "path": "src/trainer/prop_activation.hpp"
+    },
+    {
+      "source": "src/trainer/qualification_cache.hpp",
+      "path": "src/trainer/qualification_cache.hpp"
+    },
+    {
+      "source": "src/trainer/replacement_composition.hpp",
+      "path": "src/trainer/replacement_composition.hpp"
+    },
+    {
+      "source": "src/trainer/replacement_profile.hpp",
+      "path": "src/trainer/replacement_profile.hpp"
+    },
+    {
+      "source": "src/trainer/reply_outbox.hpp",
+      "path": "src/trainer/reply_outbox.hpp"
+    },
+    {
+      "source": "src/trainer/runtime_status.hpp",
+      "path": "src/trainer/runtime_status.hpp"
+    },
+    {
+      "source": "src/trainer/sandbox_motion.hpp",
+      "path": "src/trainer/sandbox_motion.hpp"
+    },
+    {
+      "source": "src/trainer/sandbox_native.hpp",
+      "path": "src/trainer/sandbox_native.hpp"
+    },
+    {
+      "source": "src/trainer/sandbox_observation.hpp",
+      "path": "src/trainer/sandbox_observation.hpp"
+    },
+    {
+      "source": "src/trainer/sandbox_test_target.hpp",
+      "path": "src/trainer/sandbox_test_target.hpp"
+    },
+    {
+      "source": "src/trainer/scene_actor_census.hpp",
+      "path": "src/trainer/scene_actor_census.hpp"
+    },
+    {
+      "source": "src/trainer/script_owner_lookup.hpp",
+      "path": "src/trainer/script_owner_lookup.hpp"
+    },
+    {
+      "source": "src/trainer/script_task.hpp",
+      "path": "src/trainer/script_task.hpp"
+    },
+    {
+      "source": "src/trainer/selective_preview.hpp",
+      "path": "src/trainer/selective_preview.hpp"
+    },
+    {
+      "source": "src/trainer/super_jump.hpp",
+      "path": "src/trainer/super_jump.hpp"
+    },
+    {
+      "source": "src/trainer/targeted_clothing.hpp",
+      "path": "src/trainer/targeted_clothing.hpp"
+    },
+    {
+      "source": "src/trainer/telekinesis_limits.hpp",
+      "path": "src/trainer/telekinesis_limits.hpp"
+    },
+    {
+      "source": "src/trainer/trainer_cheats.hpp",
+      "path": "src/trainer/trainer_cheats.hpp"
+    },
+    {
+      "source": "src/trainer/trainer_model.hpp",
+      "path": "src/trainer/trainer_model.hpp"
+    },
+    {
+      "source": "src/trainer/trainer_native_requests.hpp",
+      "path": "src/trainer/trainer_native_requests.hpp"
+    },
+    {
+      "source": "src/trainer/trainer_stats.hpp",
+      "path": "src/trainer/trainer_stats.hpp"
+    },
+    {
+      "source": "src/trainer/user_models.hpp",
+      "path": "src/trainer/user_models.hpp"
+    },
+    {
+      "source": "src/trainer/vehicle_hop.hpp",
+      "path": "src/trainer/vehicle_hop.hpp"
+    },
+    {
+      "source": "src/trainer/wardrobe_flow.hpp",
+      "path": "src/trainer/wardrobe_flow.hpp"
+    },
+    {
+      "source": "src/trainer/wardrobe_model.hpp",
+      "path": "src/trainer/wardrobe_model.hpp"
+    },
+    {
+      "source": "src/trainer/wardrobe_ownership.hpp",
+      "path": "src/trainer/wardrobe_ownership.hpp"
+    },
+    {
+      "source": "src/trainer/wardrobe_recovery.hpp",
+      "path": "src/trainer/wardrobe_recovery.hpp"
+    },
+    {
+      "source": "src/trainer/wardrobe_source_preflight.hpp",
+      "path": "src/trainer/wardrobe_source_preflight.hpp"
+    },
+    {
+      "source": "src/trainer/weapon_swap.hpp",
+      "path": "src/trainer/weapon_swap.hpp"
+    },
+    {
+      "source": "src/trainer/world_vehicle_controls.hpp",
+      "path": "src/trainer/world_vehicle_controls.hpp"
+    },
+    {
+      "source": "tests/appearance_active_probe_test.py",
+      "path": "tests/appearance_active_probe_test.py"
+    },
+    {
+      "source": "tests/appearance_clothing_leaf_tests.cpp",
+      "path": "tests/appearance_clothing_leaf_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_clothing_remove_tests.cpp",
+      "path": "tests/appearance_clothing_remove_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_composition_native.cpp",
+      "path": "tests/appearance_composition_native.cpp"
+    },
+    {
+      "source": "tests/appearance_composition_tests.cpp",
+      "path": "tests/appearance_composition_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_keep_clothes_watch_tests.cpp",
+      "path": "tests/appearance_keep_clothes_watch_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_live_probe_test.py",
+      "path": "tests/appearance_live_probe_test.py"
+    },
+    {
+      "source": "tests/appearance_mandy_composition_tests.cpp",
+      "path": "tests/appearance_mandy_composition_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_native.cpp",
+      "path": "tests/appearance_native.cpp"
+    },
+    {
+      "source": "tests/appearance_recipe_native.cpp",
+      "path": "tests/appearance_recipe_native.cpp"
+    },
+    {
+      "source": "tests/appearance_session_baseline_tests.cpp",
+      "path": "tests/appearance_session_baseline_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_source_provenance_tests.cpp",
+      "path": "tests/appearance_source_provenance_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_tls_lock_profile_tests.cpp",
+      "path": "tests/appearance_tls_lock_profile_tests.cpp"
+    },
+    {
+      "source": "tests/appearance_transient_native.cpp",
+      "path": "tests/appearance_transient_native.cpp"
+    },
+    {
+      "source": "tests/appearance_wardrobe_native.cpp",
+      "path": "tests/appearance_wardrobe_native.cpp"
+    },
+    {
+      "source": "tests/gameplay_controls_hud_tests.cpp",
+      "path": "tests/gameplay_controls_hud_tests.cpp"
+    },
+    {
+      "source": "tests/ped_detach_preparation_tests.cpp",
+      "path": "tests/ped_detach_preparation_tests.cpp"
+    },
+    {
+      "source": "tests/ped_physics_preparation_tests.cpp",
+      "path": "tests/ped_physics_preparation_tests.cpp"
+    },
+    {
+      "source": "tests/physics_impulse_tests.cpp",
+      "path": "tests/physics_impulse_tests.cpp"
+    },
+    {
+      "source": "tests/player_transform_tests.cpp",
+      "path": "tests/player_transform_tests.cpp"
+    },
+    {
+      "source": "tests/prop_activation_tests.cpp",
+      "path": "tests/prop_activation_tests.cpp"
+    },
+    {
+      "source": "tests/scene_actor_census_tests.cpp",
+      "path": "tests/scene_actor_census_tests.cpp"
+    },
+    {
+      "source": "tests/script_owner_lookup_tests.cpp",
+      "path": "tests/script_owner_lookup_tests.cpp"
+    },
+    {
+      "source": "tests/scripthook_core_contract_tests.cpp",
+      "path": "tests/scripthook_core_contract_tests.cpp"
+    },
+    {
+      "source": "tests/spawn_controller_tests.cpp",
+      "path": "tests/spawn_controller_tests.cpp"
+    },
+    {
+      "source": "tests/test_animal_loadout_qualification.py",
+      "path": "tests/test_animal_loadout_qualification.py"
+    },
+    {
+      "source": "tests/test_atomic_status_write.py",
+      "path": "tests/test_atomic_status_write.py"
+    },
+    {
+      "source": "tests/test_benchmark_reference.py",
+      "path": "tests/test_benchmark_reference.py"
+    },
+    {
+      "source": "tests/test_cached_qualification_catalog.py",
+      "path": "tests/test_cached_qualification_catalog.py"
+    },
+    {
+      "source": "tests/test_catalog_cached_text.py",
+      "path": "tests/test_catalog_cached_text.py"
+    },
+    {
+      "source": "tests/test_catalog_generation_resume.py",
+      "path": "tests/test_catalog_generation_resume.py"
+    },
+    {
+      "source": "tests/test_catalog_preparation.py",
+      "path": "tests/test_catalog_preparation.py"
+    },
+    {
+      "source": "tests/test_catalog_text_table.py",
+      "path": "tests/test_catalog_text_table.py"
+    },
+    {
+      "source": "tests/test_clothing_audit.py",
+      "path": "tests/test_clothing_audit.py"
+    },
+    {
+      "source": "tests/test_clothing_names_export.py",
+      "path": "tests/test_clothing_names_export.py"
+    },
+    {
+      "source": "tests/test_clothing_names_probe.py",
+      "path": "tests/test_clothing_names_probe.py"
+    },
+    {
+      "source": "tests/test_demo_session.py",
+      "path": "tests/test_demo_session.py"
+    },
+    {
+      "source": "tests/test_input_profile.py",
+      "path": "tests/test_input_profile.py"
+    },
+    {
+      "source": "tests/test_installation_catalog.py",
+      "path": "tests/test_installation_catalog.py"
+    },
+    {
+      "source": "tests/test_installation_garments.py",
+      "path": "tests/test_installation_garments.py"
+    },
+    {
+      "source": "tests/test_installation_itemdb.py",
+      "path": "tests/test_installation_itemdb.py"
+    },
+    {
+      "source": "tests/test_installation_mapping.py",
+      "path": "tests/test_installation_mapping.py"
+    },
+    {
+      "source": "tests/test_installation_vehicles.py",
+      "path": "tests/test_installation_vehicles.py"
+    },
+    {
+      "source": "tests/test_installation_weapons.py",
+      "path": "tests/test_installation_weapons.py"
+    },
+    {
+      "source": "tests/test_installed_model_names.py",
+      "path": "tests/test_installed_model_names.py"
+    },
+    {
+      "source": "tests/test_installed_weapon_names.py",
+      "path": "tests/test_installed_weapon_names.py"
+    },
+    {
+      "source": "tests/test_larp_launch_settings.py",
+      "path": "tests/test_larp_launch_settings.py"
+    },
+    {
+      "source": "tests/test_launch_environment.py",
+      "path": "tests/test_launch_environment.py"
+    },
+    {
+      "source": "tests/test_launcher_control.py",
+      "path": "tests/test_launcher_control.py"
+    },
+    {
+      "source": "tests/test_launcher_role.py",
+      "path": "tests/test_launcher_role.py"
+    },
+    {
+      "source": "tests/test_licensed_native_binding_preparation.py",
+      "path": "tests/test_licensed_native_binding_preparation.py"
+    },
+    {
+      "source": "tests/test_menu_gameplay.py",
+      "path": "tests/test_menu_gameplay.py"
+    },
+    {
+      "source": "tests/test_metadata_preparation.py",
+      "path": "tests/test_metadata_preparation.py"
+    },
+    {
+      "source": "tests/test_native_binding_preparation.py",
+      "path": "tests/test_native_binding_preparation.py"
+    },
+    {
+      "source": "tests/test_navigation_qualification.py",
+      "path": "tests/test_navigation_qualification.py"
+    },
+    {
+      "source": "tests/test_ped_detach_qualification.py",
+      "path": "tests/test_ped_detach_qualification.py"
+    },
+    {
+      "source": "tests/test_ped_models.py",
+      "path": "tests/test_ped_models.py"
+    },
+    {
+      "source": "tests/test_ped_names.py",
+      "path": "tests/test_ped_names.py"
+    },
+    {
+      "source": "tests/test_pedtype_policy.py",
+      "path": "tests/test_pedtype_policy.py"
+    },
+    {
+      "source": "tests/test_physics_impulse_qualification.py",
+      "path": "tests/test_physics_impulse_qualification.py"
+    },
+    {
+      "source": "tests/test_player_transform_qualification.py",
+      "path": "tests/test_player_transform_qualification.py"
+    },
+    {
+      "source": "tests/test_pm_addon_qualification.py",
+      "path": "tests/test_pm_addon_qualification.py"
+    },
+    {
+      "source": "tests/test_pm_larp_backend.py",
+      "path": "tests/test_pm_larp_backend.py"
+    },
+    {
+      "source": "tests/test_portable.py",
+      "path": "tests/test_portable.py"
+    },
+    {
+      "source": "tests/test_portable_catalog_paths.py",
+      "path": "tests/test_portable_catalog_paths.py"
+    },
+    {
+      "source": "tests/test_portable_defaults.py",
+      "path": "tests/test_portable_defaults.py"
+    },
+    {
+      "source": "tests/test_portable_qualification_config.py",
+      "path": "tests/test_portable_qualification_config.py"
+    },
+    {
+      "source": "tests/test_portable_state_paths.py",
+      "path": "tests/test_portable_state_paths.py"
+    },
+    {
+      "source": "tests/test_preload_cache_environment.py",
+      "path": "tests/test_preload_cache_environment.py"
+    },
+    {
+      "source": "tests/test_prepared_addon_metadata.py",
+      "path": "tests/test_prepared_addon_metadata.py"
+    },
+    {
+      "source": "tests/test_prepared_feature_binding.py",
+      "path": "tests/test_prepared_feature_binding.py"
+    },
+    {
+      "source": "tests/test_prepared_names.py",
+      "path": "tests/test_prepared_names.py"
+    },
+    {
+      "source": "tests/test_private_output_root.py",
+      "path": "tests/test_private_output_root.py"
+    },
+    {
+      "source": "tests/test_public_source.py",
+      "path": "tests/test_public_source.py"
+    },
+    {
+      "source": "tests/test_qualification_catalog.py",
+      "path": "tests/test_qualification_catalog.py"
+    },
+    {
+      "source": "tests/test_replacement_defaults.py",
+      "path": "tests/test_replacement_defaults.py"
+    },
+    {
+      "source": "tests/test_runtime.py",
+      "path": "tests/test_runtime.py"
+    },
+    {
+      "source": "tests/test_sandbox_qualification.py",
+      "path": "tests/test_sandbox_qualification.py"
+    },
+    {
+      "source": "tests/test_save_codec.py",
+      "path": "tests/test_save_codec.py"
+    },
+    {
+      "source": "tests/test_save_discovery.py",
+      "path": "tests/test_save_discovery.py"
+    },
+    {
+      "source": "tests/test_shvi_home.py",
+      "path": "tests/test_shvi_home.py"
+    },
+    {
+      "source": "tests/test_source_package.py",
+      "path": "tests/test_source_package.py"
+    },
+    {
+      "source": "tests/test_spawn_qualification.py",
+      "path": "tests/test_spawn_qualification.py"
+    },
+    {
+      "source": "tests/test_trainer_catalog_index.py",
+      "path": "tests/test_trainer_catalog_index.py"
+    },
+    {
+      "source": "tests/test_ui_preferences.py",
+      "path": "tests/test_ui_preferences.py"
+    },
+    {
+      "source": "tests/test_vehicle_controls_qualification.py",
+      "path": "tests/test_vehicle_controls_qualification.py"
+    },
+    {
+      "source": "tests/test_vehicle_hop_qualification.py",
+      "path": "tests/test_vehicle_hop_qualification.py"
+    },
+    {
+      "source": "tests/test_wardrobe_broker.py",
+      "path": "tests/test_wardrobe_broker.py"
+    },
+    {
+      "source": "tests/test_wardrobe_catalog_coverage.py",
+      "path": "tests/test_wardrobe_catalog_coverage.py"
+    },
+    {
+      "source": "tests/test_wardrobe_installation.py",
+      "path": "tests/test_wardrobe_installation.py"
+    },
+    {
+      "source": "tests/test_wardrobe_names.py",
+      "path": "tests/test_wardrobe_names.py"
+    },
+    {
+      "source": "tests/test_wardrobe_owned_broker.py",
+      "path": "tests/test_wardrobe_owned_broker.py"
+    },
+    {
+      "source": "tests/test_wardrobe_profile.py",
+      "path": "tests/test_wardrobe_profile.py"
+    },
+    {
+      "source": "tests/test_wardrobe_registry.py",
+      "path": "tests/test_wardrobe_registry.py"
+    },
+    {
+      "source": "tests/test_wardrobe_service.py",
+      "path": "tests/test_wardrobe_service.py"
+    },
+    {
+      "source": "tests/test_weapon_audit.py",
+      "path": "tests/test_weapon_audit.py"
+    },
+    {
+      "source": "tests/test_weapon_names_probe.py",
+      "path": "tests/test_weapon_names_probe.py"
+    },
+    {
+      "source": "tests/test_weapon_qualification.py",
+      "path": "tests/test_weapon_qualification.py"
+    },
+    {
+      "source": "tests/trainer_actor_target_tests.cpp",
+      "path": "tests/trainer_actor_target_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_air_dash_tests.cpp",
+      "path": "tests/trainer_air_dash_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_air_steering_tests.cpp",
+      "path": "tests/trainer_air_steering_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_animal_loadout_tests.cpp",
+      "path": "tests/trainer_animal_loadout_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_appearance_persistence_tests.cpp",
+      "path": "tests/trainer_appearance_persistence_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_armor_profile_tests.cpp",
+      "path": "tests/trainer_armor_profile_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_cheats_tests.cpp",
+      "path": "tests/trainer_cheats_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_diagnostic_action_lease_tests.cpp",
+      "path": "tests/trainer_diagnostic_action_lease_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_display_names_tests.cpp",
+      "path": "tests/trainer_display_names_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_dynamic_native_tests.cpp",
+      "path": "tests/trainer_dynamic_native_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_feature_job_gate_tests.cpp",
+      "path": "tests/trainer_feature_job_gate_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_feature_tests.cpp",
+      "path": "tests/trainer_feature_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_feature_tools_tests.py",
+      "path": "tests/trainer_feature_tools_tests.py"
+    },
+    {
+      "source": "tests/trainer_force_blast_tests.cpp",
+      "path": "tests/trainer_force_blast_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_frontend_cancel_tests.cpp",
+      "path": "tests/trainer_frontend_cancel_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_garment_tests.cpp",
+      "path": "tests/trainer_garment_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_input_capture_tests.cpp",
+      "path": "tests/trainer_input_capture_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_input_tests.cpp",
+      "path": "tests/trainer_input_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_inventory_definition_tests.py",
+      "path": "tests/trainer_inventory_definition_tests.py"
+    },
+    {
+      "source": "tests/trainer_item_host_tests.cpp",
+      "path": "tests/trainer_item_host_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_leaf_baseline_tests.cpp",
+      "path": "tests/trainer_leaf_baseline_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_menu_navigation_tests.cpp",
+      "path": "tests/trainer_menu_navigation_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_menu_presentation_tests.cpp",
+      "path": "tests/trainer_menu_presentation_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_model_tests.cpp",
+      "path": "tests/trainer_model_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_native_input_tests.cpp",
+      "path": "tests/trainer_native_input_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_native_menu_command_tests.cpp",
+      "path": "tests/trainer_native_menu_command_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_native_menu_tree_tests.cpp",
+      "path": "tests/trainer_native_menu_tree_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_native_menu_view_tests.cpp",
+      "path": "tests/trainer_native_menu_view_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_native_request_tests.cpp",
+      "path": "tests/trainer_native_request_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_native_target_tests.cpp",
+      "path": "tests/trainer_native_target_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_navigation_tests.cpp",
+      "path": "tests/trainer_navigation_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_npc_wardrobe_tests.cpp",
+      "path": "tests/trainer_npc_wardrobe_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_original_wardrobe_tests.cpp",
+      "path": "tests/trainer_original_wardrobe_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_owned_armor_tests.cpp",
+      "path": "tests/trainer_owned_armor_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_plugin_fixture.cpp",
+      "path": "tests/trainer_plugin_fixture.cpp"
+    },
+    {
+      "source": "tests/trainer_power_session_tests.cpp",
+      "path": "tests/trainer_power_session_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_prepared_wardrobe_tests.cpp",
+      "path": "tests/trainer_prepared_wardrobe_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_qualification_tests.py",
+      "path": "tests/trainer_qualification_tests.py"
+    },
+    {
+      "source": "tests/trainer_replacement_identity_tests.cpp",
+      "path": "tests/trainer_replacement_identity_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_sandbox_observation_tests.cpp",
+      "path": "tests/trainer_sandbox_observation_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_sandbox_test_target_tests.cpp",
+      "path": "tests/trainer_sandbox_test_target_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_sandbox_tests.cpp",
+      "path": "tests/trainer_sandbox_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_search_tests.cpp",
+      "path": "tests/trainer_search_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_selective_tests.cpp",
+      "path": "tests/trainer_selective_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_stats_tests.cpp",
+      "path": "tests/trainer_stats_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_super_jump_tests.cpp",
+      "path": "tests/trainer_super_jump_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_vehicle_hop_tests.cpp",
+      "path": "tests/trainer_vehicle_hop_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_vehicle_registry_tests.py",
+      "path": "tests/trainer_vehicle_registry_tests.py"
+    },
+    {
+      "source": "tests/trainer_vehicle_service_model_tests.cpp",
+      "path": "tests/trainer_vehicle_service_model_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_wardrobe_flow_tests.cpp",
+      "path": "tests/trainer_wardrobe_flow_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_wardrobe_source_preflight_tests.cpp",
+      "path": "tests/trainer_wardrobe_source_preflight_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_wardrobe_tests.cpp",
+      "path": "tests/trainer_wardrobe_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_weapon_swap_tests.cpp",
+      "path": "tests/trainer_weapon_swap_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_world_vehicle_tests.cpp",
+      "path": "tests/trainer_world_vehicle_tests.cpp"
+    },
+    {
+      "source": "tests/vehicle_reference_tests.cpp",
+      "path": "tests/vehicle_reference_tests.cpp"
+    },
+    {
+      "source": "tests/wardrobe_lifecycle_tests.cpp",
+      "path": "tests/wardrobe_lifecycle_tests.cpp"
+    },
+    {
+      "source": "tools/animal_loadout_qualification.py",
+      "path": "tools/animal_loadout_qualification.py"
+    },
+    {
+      "source": "tools/appearance_active_probe.py",
+      "path": "tools/appearance_active_probe.py"
+    },
+    {
+      "source": "tools/appearance_live_probe.py",
+      "path": "tools/appearance_live_probe.py"
+    },
+    {
+      "source": "tools/benchmark_qualification.py",
+      "path": "tools/benchmark_qualification.py"
+    },
+    {
+      "source": "tools/benchmark_reference.py",
+      "path": "tools/benchmark_reference.py"
+    },
+    {
+      "source": "tools/build_catalog_reader.py",
+      "path": "tools/build_catalog_reader.py"
+    },
+    {
+      "source": "tools/build_host.py",
+      "path": "tools/build_host.py"
+    },
+    {
+      "source": "tools/build_launcher.py",
+      "path": "tools/build_launcher.py"
+    },
+    {
+      "source": "tools/build_ped_model_browser.py",
+      "path": "tools/build_ped_model_browser.py"
+    },
+    {
+      "source": "tools/build_portable.py",
+      "path": "tools/build_portable.py"
+    },
+    {
+      "source": "tools/build_trainer.py",
+      "path": "tools/build_trainer.py"
+    },
+    {
+      "source": "tools/cached_qualification_catalog.py",
+      "path": "tools/cached_qualification_catalog.py"
+    },
+    {
+      "source": "tools/catalog_preparation.py",
+      "path": "tools/catalog_preparation.py"
+    },
+    {
+      "source": "tools/catalog_reader/Cargo.lock",
+      "path": "tools/catalog_reader/Cargo.lock"
+    },
+    {
+      "source": "tools/catalog_reader/Cargo.toml",
+      "path": "tools/catalog_reader/Cargo.toml"
+    },
+    {
+      "source": "tools/catalog_reader/LICENSE.forge9",
+      "path": "tools/catalog_reader/LICENSE.forge9"
+    },
+    {
+      "source": "tools/catalog_reader/LICENSE.sixng",
+      "path": "tools/catalog_reader/LICENSE.sixng"
+    },
+    {
+      "source": "tools/catalog_reader/NOTICE.md",
+      "path": "tools/catalog_reader/NOTICE.md"
+    },
+    {
+      "source": "tools/catalog_reader/src/main.rs",
+      "path": "tools/catalog_reader/src/main.rs"
+    },
+    {
+      "source": "tools/catalog_reader/src/meta7a.rs",
+      "path": "tools/catalog_reader/src/meta7a.rs"
+    },
+    {
+      "source": "tools/catalog_reader/src/pso.rs",
+      "path": "tools/catalog_reader/src/pso.rs"
+    },
+    {
+      "source": "tools/catalog_reader/src/resource.rs",
+      "path": "tools/catalog_reader/src/resource.rs"
+    },
+    {
+      "source": "tools/catalog_reader/src/rpf9/crypto.rs",
+      "path": "tools/catalog_reader/src/rpf9/crypto.rs"
+    },
+    {
+      "source": "tools/catalog_reader/src/rpf9/entry.rs",
+      "path": "tools/catalog_reader/src/rpf9/entry.rs"
+    },
+    {
+      "source": "tools/catalog_reader/src/rpf9/header.rs",
+      "path": "tools/catalog_reader/src/rpf9/header.rs"
+    },
+    {
+      "source": "tools/catalog_reader/src/rpf9/reader.rs",
+      "path": "tools/catalog_reader/src/rpf9/reader.rs"
+    },
+    {
+      "source": "tools/check_integration.py",
+      "path": "tools/check_integration.py"
+    },
+    {
+      "source": "tools/clothing_audit.py",
+      "path": "tools/clothing_audit.py"
+    },
+    {
+      "source": "tools/clothing_names_export.py",
+      "path": "tools/clothing_names_export.py"
+    },
+    {
+      "source": "tools/clothing_names_probe.py",
+      "path": "tools/clothing_names_probe.py"
+    },
+    {
+      "source": "tools/feature_catalogue.py",
+      "path": "tools/feature_catalogue.py"
+    },
+    {
+      "source": "tools/feature_inventory_definitions.py",
+      "path": "tools/feature_inventory_definitions.py"
+    },
+    {
+      "source": "tools/feature_vehicle_registry.py",
+      "path": "tools/feature_vehicle_registry.py"
+    },
+    {
+      "source": "tools/input_profile.py",
+      "path": "tools/input_profile.py"
+    },
+    {
+      "source": "tools/installation_catalog.py",
+      "path": "tools/installation_catalog.py"
+    },
+    {
+      "source": "tools/installation_mapping.py",
+      "path": "tools/installation_mapping.py"
+    },
+    {
+      "source": "tools/installed_weapon_names.py",
+      "path": "tools/installed_weapon_names.py"
+    },
+    {
+      "source": "tools/larp_launch_settings.py",
+      "path": "tools/larp_launch_settings.py"
+    },
+    {
+      "source": "tools/larp_release_registry.py",
+      "path": "tools/larp_release_registry.py"
+    },
+    {
+      "source": "tools/larp_settings_catalog.json",
+      "path": "tools/larp_settings_catalog.json"
+    },
+    {
+      "source": "tools/launcher_control.py",
+      "path": "tools/launcher_control.py"
+    },
+    {
+      "source": "tools/menu.py",
+      "path": "tools/menu.py"
+    },
+    {
+      "source": "tools/metadata_preparation.py",
+      "path": "tools/metadata_preparation.py"
+    },
+    {
+      "source": "tools/native_binding_preparation.py",
+      "path": "tools/native_binding_preparation.py"
+    },
+    {
+      "source": "tools/navigation_qualification.py",
+      "path": "tools/navigation_qualification.py"
+    },
+    {
+      "source": "tools/package_source.py",
+      "path": "tools/package_source.py"
+    },
+    {
+      "source": "tools/ped_detach_qualification.py",
+      "path": "tools/ped_detach_qualification.py"
+    },
+    {
+      "source": "tools/ped_model_metadata.py",
+      "path": "tools/ped_model_metadata.py"
+    },
+    {
+      "source": "tools/ped_physics_preparation_qualification.py",
+      "path": "tools/ped_physics_preparation_qualification.py"
+    },
+    {
+      "source": "tools/physics_impulse_qualification.py",
+      "path": "tools/physics_impulse_qualification.py"
+    },
+    {
+      "source": "tools/player_transform_qualification.py",
+      "path": "tools/player_transform_qualification.py"
+    },
+    {
+      "source": "tools/pm_addon_qualification.py",
+      "path": "tools/pm_addon_qualification.py"
+    },
+    {
+      "source": "tools/pm_larp_addon.py",
+      "path": "tools/pm_larp_addon.py"
+    },
+    {
+      "source": "tools/pm_larp_backend.py",
+      "path": "tools/pm_larp_backend.py"
+    },
+    {
+      "source": "tools/pm_runtime.py",
+      "path": "tools/pm_runtime.py"
+    },
+    {
+      "source": "tools/portable_launch.py",
+      "path": "tools/portable_launch.py"
+    },
+    {
+      "source": "tools/project_mandy.py",
+      "path": "tools/project_mandy.py"
+    },
+    {
+      "source": "tools/prop_activation_qualification.py",
+      "path": "tools/prop_activation_qualification.py"
+    },
+    {
+      "source": "tools/public_source.py",
+      "path": "tools/public_source.py"
+    },
+    {
+      "source": "tools/qualify_features.py",
+      "path": "tools/qualify_features.py"
+    },
+    {
+      "source": "tools/qualify_trainer.py",
+      "path": "tools/qualify_trainer.py"
+    },
+    {
+      "source": "tools/reload_edit.py",
+      "path": "tools/reload_edit.py"
+    },
+    {
+      "source": "tools/research_broker.py",
+      "path": "tools/research_broker.py"
+    },
+    {
+      "source": "tools/sandbox_qualification.py",
+      "path": "tools/sandbox_qualification.py"
+    },
+    {
+      "source": "tools/save_worker.py",
+      "path": "tools/save_worker.py"
+    },
+    {
+      "source": "tools/savegarage_import.py",
+      "path": "tools/savegarage_import.py"
+    },
+    {
+      "source": "tools/setup_save_engine.py",
+      "path": "tools/setup_save_engine.py"
+    },
+    {
+      "source": "tools/shvi_home.py",
+      "path": "tools/shvi_home.py"
+    },
+    {
+      "source": "tools/spawn_qualification.py",
+      "path": "tools/spawn_qualification.py"
+    },
+    {
+      "source": "tools/start_feature_qualifier.py",
+      "path": "tools/start_feature_qualifier.py"
+    },
+    {
+      "source": "tools/trainer_cheat_qualification.py",
+      "path": "tools/trainer_cheat_qualification.py"
+    },
+    {
+      "source": "tools/ui_preferences.py",
+      "path": "tools/ui_preferences.py"
+    },
+    {
+      "source": "tools/vehicle_controls_qualification.py",
+      "path": "tools/vehicle_controls_qualification.py"
+    },
+    {
+      "source": "tools/vehicle_hop_qualification.py",
+      "path": "tools/vehicle_hop_qualification.py"
+    },
+    {
+      "source": "tools/wardrobe_broker.py",
+      "path": "tools/wardrobe_broker.py"
+    },
+    {
+      "source": "tools/wardrobe_catalog_export.py",
+      "path": "tools/wardrobe_catalog_export.py"
+    },
+    {
+      "source": "tools/wardrobe_owned_broker.py",
+      "path": "tools/wardrobe_owned_broker.py"
+    },
+    {
+      "source": "tools/wardrobe_owned_export.py",
+      "path": "tools/wardrobe_owned_export.py"
+    },
+    {
+      "source": "tools/weapon_audit.py",
+      "path": "tools/weapon_audit.py"
+    },
+    {
+      "source": "tools/weapon_names_probe.py",
+      "path": "tools/weapon_names_probe.py"
+    },
+    {
+      "source": "tools/weapon_qualification.py",
+      "path": "tools/weapon_qualification.py"
+    },
+    {
+      "source": "tools/weapon_swap_qualification.py",
+      "path": "tools/weapon_swap_qualification.py"
+    }
+  ]
+}

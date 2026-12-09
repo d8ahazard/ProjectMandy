@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a focused trainer or addon-framework improvement.
+title: "[Feature]: "
+labels: []
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: What should the player or developer be able to do?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Concrete example
+      description: Starting situation, action and visible result. Explain how it fits the existing Character, Clothing, Weapons, Vehicle or Travel controls.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Known evidence or constraints
+      description: Public source references or sanitized findings only. Do not attach game data, recovered text, native catalogues or private runtime files.

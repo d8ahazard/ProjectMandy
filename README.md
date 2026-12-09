@@ -1,0 +1,92 @@
+![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
+
+# ProjectMandy 1.3.0
+
+**Make it yours.** A single-player trainer, launcher and modding framework built from individual research, original controllers and attributed integrations with other projects.
+
+[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0) Ã‚Â· [Feature status](docs/FEATURE_STATUS.md) Ã‚Â· [Known issues](docs/KNOWN_ISSUES.md) Ã‚Â· [Contribute](CONTRIBUTING.md)
+
+## Download and play
+
+1. Extract the portable ZIP. Keep **ProjectMandy.exe** beside **Data**.
+2. Open ProjectMandy.exe and choose your own supported game installation.
+3. Pick the recommended settings, run **Preload**, then **Launch**.
+
+No CMD launcher or separate Python installation is needed. The LARP backend and trainer are included. The release version follows its LARP baseline: **v1.3.0**, with additional reviewed upstream fixes recorded in the source manifest. This is a ProjectMandy derivative build, not an official LARP binary.
+
+The first v1.3.0 preload can take tens of minutes: upstream changed shader-cache identity. Keep the cache; subsequent starts reuse compatible results. Performance depends on hardware, settings and scene. There is no promised native FPS.
+
+## Requirements
+
+- Windows 10/11 x64, a Direct3D 12-capable GPU and a supported local installation. The current adapter validates one executable profile; other titles and builds are not automatically compatible.
+- Enough RAM, VRAM and free disk space for that installation and its generated shader/pipeline caches. There is no verified universal minimum or guaranteed FPS.
+- Internet for the first pinned, licensed native-metadata download. A validated cached copy can be reused.
+- Your own installation and saves. Neither is supplied. Back up saves before experimenting with model changes or imports.
+
+## Things to try
+
+- **Telekinesis:** equip powers, grab NPCs/vehicles/objects, adjust distance, pull, throw, drop and send a bounded force blast. Grab reach is capped at 500 m and still depends on streamed collision. Walls block targeting; water surfaces are excluded from grab rays.
+- **Models and animals:** Mandy/Vicki appearance options for Lucia, searchable playable models, animal families and favorites. Model behavior varies; some forms lack compatible attacks or animations. Known incompatible models remain unavailable with reasons.
+- **Vehicles:** spawn available models, enter them, repair, upright, stop, boost and hop. Vehicle ownership and persistence are separate from spawning.
+- **Wardrobe and loadout:** categorized clothing, verified variants, clear/restore, weapon selection, ammunition and armor tools. Metadata presence does not prove physical fit or equip compatibility.
+- **Character and world:** health, invincibility, stamina/ammo controls, wanted level, time, supported weather controls, super jump, air dash and camera/movement tools.
+- **Travel:** map-waypoint and coordinate travel, remembered places and cleanup of owned freeze/focus state.
+- **SaveGarage:** discover and import supported decoded exports with staging and backups. Your saves stay local; general story-progress editing and Xbox cloud access are not promised.
+
+F4 opens/closes the standalone menu. F2 equips/holsters telekinesis; O grabs/drops, U throws/blasts, N pulls and Page Up/Down adjusts distance. Controller mappings and contextual hints appear in the trainer. One shared action model backs menu, hotkeys and typed automation.
+
+Read the feature matrix for tested versus experimental behavior. A successful native call, catalog entry or compiler check is not proof that every scenario works. Animal handoff is not a guarantee of preserved story identity, wanted behavior or mission compatibility. This is for single-player use.
+
+## Menu and controls
+
+**Character · Wardrobe · Weapons & Armor · Vehicles · Teleport · World · Tools.** Ordinary actions are grouped first; diagnostics and research controls stay under Advanced. The native Settings-page experiment has been retired: F4 is the trainer.
+
+| Key | Action |
+| --- | --- |
+| F4 | Open or close the trainer |
+| Arrow keys | Navigate or adjust a selection |
+| Enter | Select or apply |
+| Backspace / Escape | Back or close |
+| F2 | Equip or holster powers |
+| O / U / N | Grab/drop · throw/blast · pull |
+| Page Up / Page Down | Adjust held-target distance |
+
+Use the current contextual hints for controller bindings and model-specific actions. Some animals do not support normal human controls. A blocked or pending operation is reported rather than silently repeated.
+
+## Preparation and troubleshooting
+
+Preload prepares shader/pipeline caches and installation metadata as separate reported stages. Launch reuses valid results; menu opening does not scan archives. First-time compilation can be lengthy, and newly encountered pipelines may still require compilation. Preserve compatible caches rather than clearing them after every run.
+
+If setup fails, use the launcher's reported log/error and [known issues](docs/KNOWN_ISSUES.md). Missing local definitions, unsupported executable identities and unresolved item mappings need their actual dependency resolved. Do not download somebody else's private binding tables or overwrite saves to bypass an error. Native and measured frame-generation output are distinct; requested 2× generation is not a measured FPS claim.
+
+## How setup gets its information
+
+**No game executable, assets, saves, extracted item/localization catalogs, private profiles or warm pipeline cache are bundled.** Original tools read the user's installation and registered runtime metadata to create local indexes. Those indexes, settings, caches and logs normally live under `%LOCALAPPDATA%/ProjectMandy`; the storage root can be changed.
+
+Not all information is discovered live on every menu open. Preparation builds reusable metadata before ordinary browsing; session checks establish current actor/process eligibility. Unresolved names or mappings remain explicit rather than being invented.
+
+ScriptHook VI provides the host ABI and native-call foundation. Setup fetches its pinned, **CC-BY-4.0 licensed NativeDB definitions**, retains attribution, and verifies handler identities against the local executable before staging them. These are external interoperability definitions, not a claim that we independently recovered every native or derive every semantic name from the game at runtime. Process-bound gameplay qualification remains separate.
+
+SaveGarage integration covers local exported saves; it does not ship someone else's save or connect to an Xbox account. The optional deeper save editor has its own dependency and qualification limits.
+
+## Release contents and source
+
+The portable has **one entry point, ProjectMandy.exe, beside Data/**. Its backend, addon, private Python runtime, component notices, versions and hashes are included. Mutable data defaults to `%LOCALAPPDATA%/ProjectMandy`; `PROJECTMANDY_DATA_DIR` selects another single storage root.
+
+The release includes a framework source ZIP and a matching runtime/core corresponding-source ZIP, plus checksums. This repository is the reviewed framework snapshot, not our private development history or generated user data. Source-only users build the components listed in the [build guide](docs/GETTING_STARTED.md); they still need compatible external dependencies.
+
+The public portable uses translated shaders without the private replacement pack. That is an explicit packaging choice; performance and visual parity with development configurations are not promised. See the [shader policy](docs/TRANSLATED_SHADER_POLICY.md).
+
+## Independent project, shared foundations
+
+ProjectMandy has its own launcher, trainer/action architecture, ownership cleanup, local preparation, automation and release process. It combines original research with reviewed merges and adaptations from LARP/VIctory-family work, ScriptHook VI, SaveGarage lineage and archive/metadata readers. We do not claim those developers' work as our invention or imply endorsement.
+
+See [NOTICE.txt](NOTICE.txt), component notices in the portable, and the matching corresponding-source archive attached to the release. This repository is the reviewed addon/framework source; the companion source archive accounts for the modified runtime and bundled GPL components. Existing development history remains preserved locally. Small build-specific interoperability identifiers and fingerprints remain code contracts; this is not a universal or clean-room implementation.
+
+Authored ProjectMandy code is GPL-3.0-or-later. Third-party components retain their terms, including separately licensed GPU/system runtimes.
+
+## Build and extend
+
+[Setup/build guide](docs/GETTING_STARTED.md) Ã‚Â· [Public packaging](docs/PUBLIC_PORTABLE_PACKAGE.md) Ã‚Â· [Native setup](docs/NATIVE_BINDING_PREPARATION.md) Ã‚Â· [Typed demos](marketing/scripts/README.md)
+
+Contribute clearer names and controls, original scripts, adapter work, bug fixes or reproducible reports. Nonprogrammers can help with documentation and creative ideas. Please exclude game files, native/catalog dumps, private logs and saves from public issues.

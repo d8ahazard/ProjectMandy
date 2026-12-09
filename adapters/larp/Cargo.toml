@@ -1,0 +1,15 @@
+[package]
+name = "projectmandy-larp-adapter-contracts"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+tracing = "0.1.44"

@@ -1,0 +1,75 @@
+Project Mandy is an independent, unofficial addon. It is not Victory,
+XValkyrie, ScriptHook VI, Save Garage, or a game publisher's product.
+
+Authored Project Mandy source is GPL-3.0-or-later. External dependencies retain
+their own licenses. The qualified ScriptHook VI runtime remains an external component of this
+source-framework export; it is not replaced by imports of its source contracts.
+The pinned snapshot below has a root GPLv3 license and declares its source
+GPL-3.0-or-later. Generated NativeDB/crossmap data remain outside this project;
+that source license does not clear unrelated external binaries.
+
+Narrow GPL-3.0-or-later adaptations from modpapi/scripthook-vi
+(https://github.com/modpapi/scripthook-vi), source snapshot
+bfb9a3e3b48bc6299fcce8296d1768f9ef941de9, Copyright (C) 2026 the ScriptHook VI
+contributors, include the zero-tail wrapper recovery contract from
+24ec5efba1aa851570850d976cf1e25def8ac0df and the append-only SDK ABI declarations
+in sdk/include/shvi/shvi.h (contexts/tasks from d8ee14a, owner ticks from
+ef2041e). Original ProjectMandy adapters retain additional fingerprint,
+full-page stability, ownership and cleanup checks. The trainer lane also
+adapts the MoveTo/9-slot bookmark policy from samples/trainer/trainer.hpp and
+the original ModelKeyOf hashing/parser from trainer_models.hpp; no generated
+model/name tables are included. Exact adaptation paths and validation live in
+our patch records. The applicable GPL text is licenses/scripthook-vi/LICENSE.
+No upstream generated native tables, NativeDB data, assets, crossmaps, or
+recovered dictionaries are copied by these imports.
+
+The optional GPL save-engine adapter is based on Save Garage by NotHGM
+(https://github.com/NotHGM/save-garage), through the local-file Story Workbench
+edition by Twiggy4K, revision 90f54dbe63e001d80c5243e0eadd094b9c9e881d. Keep their LICENSE,
+NOTICE and attribution with any corresponding redistributed derivative.
+Our adapter and branding are modifications, not an official Save Garage
+release or endorsement. Dependencies and game-derived inputs remain outside
+the source repository. No third-party game artwork is included.
+
+The separate installation catalog reader adapts nineforge0/forge9 revision
+4381033b41de3bcddb2ef2c267ceaa14a5ccf5e6 under MIT and the typed metadata readers
+from holdmysocks/SixNG revision ba3b9baa8ec77f3b08d9298f1b41e3992f925d48 under
+GPL-3.0-only. The combined reader is GPL-3.0-only. Its exact notices and license
+texts are retained under tools/catalog_reader/. Recovered dictionaries, keys,
+catalogs and game fixtures are excluded; reader inputs come from the local
+installation.
+
+The source-framework export includes only the standalone launcher's shared
+Win32 frontend and the victory-core configuration/plumbing dependency, not a
+renderer, engine or game. These GPL-3.0-or-later files retain their original
+VIctory/ReVictory contributor attribution and source identities under
+runtime/apps/victory/src/launcher* and runtime/crates/victory-core. The exported
+minimal workspace descriptor is an original packaging adaptation. Launcher
+settings descriptions and choice definitions are derived from LARP's GPL source
+settings interface (original source SHA256 recorded in the generated files),
+not extracted game localization or a recovered game item catalog. LARP and
+ReVictory contributors retain their copyright; no endorsement is implied.
+
+The narrow LARP runtime adapters exported under adapters/larp are original
+ProjectMandy GPL-3.0-or-later startup/input-boundary modules. Their canonical
+source paths and hashes are recorded in the source export receipt. They do not
+include the external LARP engine, and integrating them does not replace that
+engine's licenses or establish compatibility of an unmodified stock executable.
+
+The local native-binding preparation helper tools/native_binding_preparation.py
+adapts the narrow HandlerId/LongNativeIdGuard decoder from
+the vi_script.h engine profile in the pinned ScriptHook VI GPL-3.0-or-later source
+snapshot identified above. PE handling, source-contract collection, cache
+publication and receipt validation are original ProjectMandy code. Embedded
+handler IDs are read only from the user installation; no NativeDB is bundled.
+
+The explicit licensed-scripthook-db-v1 setup policy downloads ScriptHook VI
+NativeDB interoperability metadata from its pinned public nativedb/db source
+at the snapshot identified above, under Creative Commons Attribution 4.0
+International (CC-BY-4.0). Semantic names come from that external database, not
+from ProjectMandy deriving every name from game bytes. Setup caches the unchanged
+metadata, its license and attribution outside the application, validates local
+handler identities, and retains original confidence and denied-entry markings.
+No database payload is embedded in this source or portable application.
+Source: https://github.com/modpapi/scripthook-vi/tree/bfb9a3e3b48bc6299fcce8296d1768f9ef941de9/nativedb/db
+License: https://creativecommons.org/licenses/by/4.0/

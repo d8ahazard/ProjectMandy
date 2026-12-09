@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a reproducible Project Mandy problem without private game data.
+title: "[Bug]: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: "This is a developer source preview. Ordinary SFW UI screenshots are welcome when they explain the problem; crop personal details. Do not attach game files, saves, recovered catalogues/text, native bindings, private profiles/logs or audio. Describe a sanitized reproduction."
+  - type: input
+    id: revision
+    attributes:
+      label: Project Mandy revision
+      description: Source commit or preview version.
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Host and title profile
+      description: Host name/revision and measured title build identifier. Do not paste installation paths or a full profile.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps and scene
+      description: Starting scene, exact menu actions, expected behavior and actual behavior. Mention whether an async operation was still active.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Checks and limits
+      description: Repeatability, resource/cleanup status if known, and whether restarting changes the result. Distinguish visual observations from native readback.

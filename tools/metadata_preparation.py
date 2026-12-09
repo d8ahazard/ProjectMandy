@@ -1,0 +1,175 @@
+"""Root-owned preload handoff for read-only, pre-gameplay metadata snapshots.
+
+An exported acknowledgement means stable snapshot acquisition only. It does not
+assert catalog completeness, ownership, application authority or physical fit.
+The root launcher owns child creation, waiting and termination; this module
+never launches a process, calls target functions or writes target memory.
+"""
+from __future__ import annotations
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+import time
+
+from pm_runtime import REPO, identity, private_path, read_json, sha256, write_json
+
+SCHEMA = 'ProjectMandy.MetadataPreparation'
+LAYOUT_GUARDS = (
+    (0x3084a70,1088,'aa2a18efdbc03de64834ba294e8e5ee03d8aa22275e90ae8ab4e7f2964524c97'),
+    (0x14739b0,210,'b3b1a4ab690c8f4065eca6e2448fe722e4c952dc733f7c718654e8551000f299'),
+    (0x3e97600,794,'4545dadfdde3a2b62a6c4cd772888fb0d8af4eec3bf4b0684d4a5310e1a5a843'))
+
+
+def _check_layout(reader,title):
+    for rva,size,digest in LAYOUT_GUARDS:
+        if hashlib.sha256(reader.read(title+rva,size)).hexdigest()!=digest:
+            raise ValueError('Mapped preparation metadata layout differs from the qualified title')
+
+
+def _marker(value, pid, nonce, states):
+    return (isinstance(value, dict) and value.get('schema') == SCHEMA and
+        value.get('version') == 1 and type(value.get('pid')) is int and
+        value['pid'] == pid and value.get('nonce') == nonce and value.get('state') in states)
+
+
+def wait_ready(receipt, jobdir, nonce, *, timeout=180, alive=identity, clock=time.monotonic, sleep=time.sleep):
+    """Only the exact root-owned process can participate in this handoff."""
+    if not re.fullmatch(r'[0-9a-f]{32}', nonce): raise ValueError('Invalid metadata preparation nonce')
+    jobdir = private_path(jobdir)
+    if not jobdir.is_dir() or jobdir.is_symlink(): raise ValueError('Existing private preparation directory required')
+    if receipt.get('mode') not in ('preload','metadata') or not receipt.get('identity'):
+        raise ValueError('Metadata preparation requires a root-owned metadata bootstrap or explicit preload diagnostic receipt')
+    if not isinstance(timeout,(int,float))or not 0<timeout<=180:raise ValueError('Metadata preparation deadline must be bounded to180 seconds')
+    deadline = clock()+timeout
+    while clock() < deadline:
+        if alive(receipt['pid']) != receipt['identity']:
+            raise ValueError('Owned preparation process identity changed or exited')
+        marker = jobdir/'ready.json'
+        if marker.is_file():
+            if marker.is_symlink() or marker.stat().st_size > 4096: raise ValueError('Invalid preparation marker extent')
+            value = read_json(marker)
+            if not _marker(value, receipt['pid'], nonce, {'ready'}): raise ValueError('Preparation marker does not match owned process/nonce')
+            return deadline
+        sleep(0.1)
+    raise TimeoutError('Preload metadata readiness marker did not arrive before its deadline')
+
+
+def _mapped_title(reader, process, run_directory, jobdir, executable):
+    import appearance_live_probe as live
+    size, tails = live.profile(executable)
+    # The mapper is manually loaded. Accept bases only from this owned launch's
+    # console and then verify PE identity and independent original code tails.
+    console = bytearray()
+    for name in ('stdout.log', 'stderr.log', 'console.log'):
+        path = run_directory/name
+        if path.is_file() and not path.is_symlink():
+            with path.open('rb') as stream: console.extend(stream.read(4 << 20))
+    acquisition = jobdir/'acquisition'; acquisition.mkdir(exist_ok=True)
+    (acquisition/'console.log').write_bytes(console)
+    return live.find_title(reader, process, acquisition/'state.private.json', size, tails)
+
+
+def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=None, timeout=180,emit=None,locale="en-US"):
+    """Acquire exact ItemDB and leaf metadata during the runtime's preload hold.
+
+    `receipt` is the unchanged root-owned metadata-bootstrap launch receipt.
+    Explicit preload diagnostic receipts remain accepted to reproduce startup
+    failures; ordinary gameplay receipts are always refused.
+    No live trainer qualification is required or borrowed. Static outputs carry
+    no PID, address, creation time, resource handle or mutation authority.
+    """
+    sys.path.insert(0, str(REPO/'python'))
+    import appearance_live_probe as live
+    from projectmandy_catalog.itemdb import collect as collect_items, MetadataNotReady
+    from projectmandy_catalog.pedtype import collect_policy, PolicyNotReady
+    from projectmandy_catalog.cached_text import collect as collect_text_controls
+    from projectmandy_wardrobe.registry import collect as collect_leaves
+    from weapon_names_probe import check_profiles
+    from weapon_names_probe import primary_label_keys,collect_weapon_display_names
+    from projectmandy_catalog.prepared_names import weapon_display_snapshot
+    from qualify_features import registered_weapons,registered_weapon_groups,original_spans
+    import feature_vehicle_registry
+    from trainer_cheat_qualification import WEAPON_GROUP_SPANS
+    jobdir=private_path(jobdir); game_executable=Path(game_executable).resolve()
+    run_directory=private_path(run_directory or receipt.get('run_directory') or jobdir/'preload')
+    deadline=wait_ready(receipt,jobdir,nonce,timeout=timeout)
+    ack=dict(schema=SCHEMA,version=1,pid=receipt['pid'],nonce=nonce)
+    process=None
+    try:
+        if sha256(game_executable) != live.TITLE_SHA256: raise ValueError('Installation title differs from supported metadata layout')
+        process=live.Process(receipt)
+        def read(address,count):
+            if time.monotonic() >= deadline: raise TimeoutError('Preparation snapshot deadline reached')
+            return process.read(address,count)
+        reader=live.BudgetReader(read,512 << 20,2097152)
+        title=_mapped_title(reader,process,run_directory,jobdir,game_executable)
+        owned_image=Path(receipt['identity']['image']).resolve()
+        modules=[(base,size)for base,size,path in process.modules()if Path(path).resolve()==owned_image]
+        if len(modules)!=1:raise ValueError('Preparation runtime module identity is not unique')
+        runtime_module=modules[0]
+        check_profiles(reader,title,runtime_module);_check_layout(reader,title)
+        if emit:emit('LARP_PROGRESS Catalogs: waiting for installed metadata registration.',flush=True)
+        while True:
+            try:
+                pedtype_policy=dict(collect_policy(reader,title), title_sha256=live.TITLE_SHA256)
+                root=reader.read(title+live.LEAF_ROOT,8)
+                if not live.u64(root): raise MetadataNotReady('Leaf metadata is not registered during this preload hold')
+                bucket=live.Bucket(reader,live.u64(root),88)
+                if bucket.groups is None or not bucket.records:
+                    raise MetadataNotReady('Leaf metadata buckets are not registered during this preload hold')
+                items=collect_items(reader,title,timeout=min(30,max(.1,deadline-time.monotonic())),byte_limit=128 << 20,call_limit=524288)
+                if not items.get('counts',{}).get('appearance_definitions'):
+                    raise MetadataNotReady('Appearance definitions are not registered during this preload hold')
+                leaves=collect_leaves(reader,bucket,pedtype_policy=pedtype_policy)
+                if not leaves: raise MetadataNotReady('Leaf metadata registry is empty during preload hold')
+                if reader.read(title+live.LEAF_ROOT,8)!=root: raise ValueError('Leaf metadata generation changed')
+                break
+            except (MetadataNotReady, PolicyNotReady):
+                if time.monotonic()+.5>=deadline: raise
+                process.verify();time.sleep(.5)
+        if emit:emit(f'LARP_PROGRESS Catalogs: {len(leaves):,} appearance definitions and {items["counts"]["label_definitions"]:,} item labels registered.',flush=True)
+        controls=collect_text_controls(reader,title)
+        for name,rva,_,length,digest in list(WEAPON_GROUP_SPANS)+original_spans(game_executable,bindings={},extras=[('weapon-registry',0x81790,285)]):
+            if hashlib.sha256(reader.read(title+rva,length)).hexdigest()!=digest:
+                raise ValueError('Mapped weapon metadata accessors differ from the qualified title')
+        keys=registered_weapons(reader,title);groups=registered_weapon_groups(reader,title,keys)
+        label_keys,label_scope=primary_label_keys(reader,title,set(keys))
+        anchors={int(row['key'],0):row['text']for row in controls.get('controls',[])[:8]}
+        names=collect_weapon_display_names(reader,title,set(keys),locale,runtime_module=runtime_module,anchors=anchors)
+        display_names=weapon_display_snapshot(names,set(keys),locale=locale,title_sha256=live.TITLE_SHA256)
+        weapon_report=dict(schema='ProjectMandy.RegisteredWeapons',version=1,complete=True,read_only=True,no_native_calls=True,
+            title_sha256=live.TITLE_SHA256,display_names=display_names,items=[dict(row,primary_label_key=f'0x{label_keys[int(row["key"],0)]:08x}')for row in groups],label_scope=label_scope)
+        feature_vehicle_registry.validate_profile(reader,title)
+        census=feature_vehicle_registry.census(reader,title)
+        vehicle_report=dict(schema='ProjectMandy.RegisteredVehicles',version=1,registered_complete=True,
+            resident_only=True,installation_complete=False,read_only=True,no_native_calls=True,
+            title_sha256=live.TITLE_SHA256,items=[dict(model_key=row['key'],stored_key=row['stored_key'],model_type=row['model_type'])for row in census['rows']],
+            statistics=census['statistics'])
+        if emit:emit(f'LARP_PROGRESS Catalogs: {len(groups):,} weapons and {len(vehicle_report["items"]):,} resident vehicle models inspected; resolving names and categories.',flush=True)
+        from ped_model_metadata import collect as collect_ped_models
+        ped_models=collect_ped_models(reader,title)
+        if collect_policy(reader,title) != {key:value for key,value in pedtype_policy.items() if key != 'title_sha256'}:
+            raise ValueError('Pedtype policy changed before static publication')
+        check_profiles(reader,title,runtime_module);_check_layout(reader,title);process.verify()
+        if identity(receipt['pid']) != receipt['identity']: raise ValueError('Preparation identity changed before static publication')
+        item_path=jobdir/'item-definitions.private.json';leaf_path=jobdir/'registered-leaves.private.json'
+        write_json(item_path,dict(items,title_sha256=live.TITLE_SHA256))
+        write_json(leaf_path,dict(schema='ProjectMandy.RegisteredLeaves',version=1,title_sha256=live.TITLE_SHA256,
+            read_only=True,no_native_calls=True,complete=True,items=leaves))
+        text_path=jobdir/'text-controls.private.json';write_json(text_path,dict(controls,title_sha256=live.TITLE_SHA256))
+        weapon_path=jobdir/'registered-weapons.private.json';write_json(weapon_path,weapon_report)
+        vehicle_path=jobdir/'registered-vehicles.private.json';write_json(vehicle_path,vehicle_report)
+        model_path=jobdir/'registered-ped-models.private.json';write_json(model_path,ped_models)
+        policy_path=jobdir/'pedtype-policy.private.json';write_json(policy_path,pedtype_policy)
+        write_json(jobdir/'ack.json',dict(ack,state='exported'))
+        return dict(state='exported',item_definitions=str(item_path),registered_leaves=str(leaf_path),
+            pedtype_policy=str(policy_path),text_controls=str(text_path),registered_weapons=str(weapon_path),registered_vehicles=str(vehicle_path),registered_ped_models=str(model_path),
+            title_sha256=live.TITLE_SHA256)
+    except BaseException as error:
+        write_json(jobdir/'failure.private.json',dict(state='failed',reason=str(error),read_only=True))
+        write_json(jobdir/'ack.json',dict(ack,state='failed'))
+        raise
+    finally:
+        if process is not None:process.close()
