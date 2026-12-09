@@ -61,6 +61,8 @@ class RoleTests(unittest.TestCase):
             manifest=folder/'Data/portable-manifest.json';value={'schema':'ProjectMandy.PrivatePortable','version':2,'frontend':{'path':'ProjectMandy.exe','sha256':runtime.sha256(image)}};manifest.write_text(json.dumps(value))
             found=dict(self.identity,image=str(image))
             with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()]):self.assertIsNone(runtime._blocking_title(42,'ProjectMandy.exe'))
+            value['schema']='ProjectMandy.Portable';manifest.write_text(json.dumps(value))
+            with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()]):self.assertIsNone(runtime._blocking_title(42,'ProjectMandy.exe'))
             with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window('ProjectMandy')]):self.assertIsNotNone(runtime._blocking_title(42,'ProjectMandy.exe'))
             value['frontend']['sha256']='0'*64;manifest.write_text(json.dumps(value))
             with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows')as windows:

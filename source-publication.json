@@ -1765,9 +1765,9 @@
       "source": "tests/test_launcher_control.py"
     },
     {
-      "bytes": 10145,
+      "bytes": 10436,
       "path": "tests/test_launcher_role.py",
-      "sha256": "f19213edfee1beebff1a60e3d82a778f15a86528e7b7586d94d804eff534f4dc",
+      "sha256": "91db9caaed7e09bc8be34803d5dc7805c6fd1b80828ec3c714b7ac1ba381e690",
       "source": "tests/test_launcher_role.py"
     },
     {
@@ -2719,9 +2719,9 @@
       "source": "tools/pm_larp_backend.py"
     },
     {
-      "bytes": 13774,
+      "bytes": 13802,
       "path": "tools/pm_runtime.py",
-      "sha256": "8b9a251603c4a8921839f67debdf8d98a5cc54fc3bc9b69555cdcfcb82833515",
+      "sha256": "ce0bf78586152e38330f8521fe144ba2ff759decaa4844bc0b1bada104f5356b",
       "source": "tools/pm_runtime.py"
     },
     {
@@ -2891,7 +2891,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "54463dac2ba829896f0ebcd77e5035445fd5ac4e",
+  "source_commit": "b664bce64f7b9db4c4066d9ad232740284aaddc5",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

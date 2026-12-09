@@ -187,7 +187,7 @@ def _blocking_title(pid,executable):
             image=Path(found['image']);manifest=image.parent/'Data/portable-manifest.json'
             if manifest.is_file() and 0<manifest.stat().st_size<=4*1024*1024:
                 value=read_json(manifest);row=value.get('frontend',{})
-                portable=(value.get('schema')=='ProjectMandy.PrivatePortable' and value.get('version')==2
+                portable=(value.get('schema') in ('ProjectMandy.PrivatePortable','ProjectMandy.Portable') and value.get('version')==2
                     and row.get('path')=='ProjectMandy.exe' and row.get('sha256')==sha256(image))
         except (OSError,ValueError,TypeError):pass
     if (matched and (executable.lower()=='victory.exe' or portable) and native_launcher_ui(pid,found)):
