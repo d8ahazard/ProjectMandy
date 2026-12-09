@@ -4,7 +4,7 @@
 
 **Make it yours.** A single-player trainer, launcher and modding framework built from individual research, original controllers and attributed integrations with other projects.
 
-[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0) Ã‚Â· [Feature status](docs/FEATURE_STATUS.md) Ã‚Â· [Known issues](docs/KNOWN_ISSUES.md) Ã‚Â· [Contribute](CONTRIBUTING.md)
+[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
@@ -43,13 +43,23 @@ Read the feature matrix for tested versus experimental behavior. A successful na
 
 | Key | Action |
 | --- | --- |
-| F4 | Open or close the trainer |
+| F1 | No fixed ProjectMandy shortcut in this build |
+| F2 | Equip or holster powers |
+| F3 / F9 | Cycle performance panel: hidden, compact, detailed; includes native FPS and measured FG output |
+| F4 | Open or close the standalone trainer |
+| F5 | Toggle the keyboard/mouse on-foot input override; useful when automatic driving controls misdetect your state |
+| F6 | Release or capture the mouse cursor |
+| F7 | Toggle first-person view on the supported executable profile |
+| F8 | Cycle vehicle-camera auto-centering: automatic, off, on; requires the active vehicle-camera hook |
+| F10 | Open or close backend graphics/performance/controls settings; this is separate from the F4 trainer |
+| F11 / F12 | No fixed ProjectMandy shortcuts in this build |
 | Arrow keys | Navigate or adjust a selection |
 | Enter | Select or apply |
 | Backspace / Escape | Back or close |
-| F2 | Equip or holster powers |
 | O / U / N | Grab/drop · throw/blast · pull |
 | Page Up / Page Down | Adjust held-target distance |
+
+F5/F6/F8 are keyboard/mouse backend controls, not cheats. Custom key bindings and other software can override keys. Diagnostic developer builds may repurpose F7/F8 for capture/recording; the portable is the ordinary release build.
 
 Use the current contextual hints for controller bindings and model-specific actions. Some animals do not support normal human controls. A blocked or pending operation is reported rather than silently repeated.
 
@@ -87,6 +97,6 @@ Authored ProjectMandy code is GPL-3.0-or-later. Third-party components retain th
 
 ## Build and extend
 
-[Setup/build guide](docs/GETTING_STARTED.md) Ã‚Â· [Public packaging](docs/PUBLIC_PORTABLE_PACKAGE.md) Ã‚Â· [Native setup](docs/NATIVE_BINDING_PREPARATION.md) Ã‚Â· [Typed demos](marketing/scripts/README.md)
+[Setup/build guide](docs/GETTING_STARTED.md) | [Public packaging](docs/PUBLIC_PORTABLE_PACKAGE.md) | [Native setup](docs/NATIVE_BINDING_PREPARATION.md) | [Typed demos](marketing/scripts/README.md)
 
 Contribute clearer names and controls, original scripts, adapter work, bug fixes or reproducible reports. Nonprogrammers can help with documentation and creative ideas. Please exclude game files, native/catalog dumps, private logs and saves from public issues.
