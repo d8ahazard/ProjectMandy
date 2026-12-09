@@ -246,6 +246,10 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
         if public:template['catalog_mode']='prepared'
     template['native_trainer']=False
     template['native_ui_trace']=False;template['native_submenu_prototype']=False
+    if public:
+        template['auto_start']=False
+        template['preload_pipeline_diagnostics']=False
+        template['skin_trace']=False
     write(output/'profile-template.json',template)
     config={'game_directory':'','state_root':'','cache_directory':'','data_directory':'',
             'enable_addon':True,'native_bindings':'','replacement_profile':'','catalog_mode':template.get('catalog_mode','installation')}

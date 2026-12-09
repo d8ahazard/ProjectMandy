@@ -19,7 +19,7 @@ MARKER = 'source-publication.json'
 MAX_FILE = 1024 * 1024
 MAX_TOTAL = 24 * 1024 * 1024
 # Explicitly reviewed AI-generated branding, never arbitrary binary payloads.
-BRANDING_ASSETS = {'assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b'}
+BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'b517b7d52709df654bfcbbf710d89f79caa5b6f1b1128202013cde8a3a9860c9','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b'}
 ROOT_FILES = {'README.md','README.txt','CONTRIBUTING.md','LICENSE','NOTICE.txt','.gitignore','.gitattributes'}
 DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md','docs/PLAYER_MODEL_TRANSFORM.md','docs/PED_MODEL_CATALOG.md','docs/PORTABLE.md',
         'docs/NATIVE_BINDING_PREPARATION.md','docs/TRANSLATED_SHADER_POLICY.md','docs/PUBLIC_PORTABLE_PACKAGE.md',
@@ -97,7 +97,8 @@ def read_source(root,name,*,source=False):
     if path.is_symlink()or not path.is_file()or not path.resolve().is_relative_to(root):raise PackageError('Public source must be a regular contained file: '+name)
     raw=path.read_bytes()
     if name in BRANDING_ASSETS:
-        if len(raw)>4*1024*1024 or not raw.startswith(b'\x89PNG\r\n\x1a\n') or digest(raw)!=BRANDING_ASSETS[name]:
+        valid_header=raw.startswith(b'\x00\x00\x01\x00') if name.endswith('.ico') else raw.startswith(b'\x89PNG\r\n\x1a\n')
+        if len(raw)>4*1024*1024 or not valid_header or digest(raw)!=BRANDING_ASSETS[name]:
             raise PackageError('Branding image differs from the reviewed original: '+name)
         return raw
     if len(raw)>MAX_FILE or b'\0'in raw:raise PackageError('Binary or oversized public source: '+name)

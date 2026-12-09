@@ -173,7 +173,11 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True):
     boundary=package_root(root)
     if game==boundary or boundary in game.parents:raise ValueError('Game installation must stay outside the portable package')
     if not (game/'game_scarlett_master.exe').is_file():raise ValueError('Choose the installed game folder in ProjectMandy')
-    key=manifest['runtime_sha256'][:16]+('-translated-only' if resolve_shader_policy(manifest)=='translated-only' else '')
+    # Cache formats and entry identities are checked by LARP itself: translated
+    # source/settings, PSO description, adapter and driver. An EXE hash here
+    # discarded all of those reusable entries after every launcher/runtime fix.
+    # Keep shader policies separate; explicit user paths still take precedence.
+    key='larp-cache-v1'+('-translated-only' if resolve_shader_policy(manifest)=='translated-only' else '')
     cache=external(config.get('cache_directory') or state/'runtime-cache'/key,root)
     data=external(config.get('data_directory') or state/'game-data',root)
     if cache==data or cache in data.parents or data in cache.parents:raise ValueError('Cache and saved game data must be separate')
@@ -307,6 +311,15 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True):
         profile['projectmandy_addon']={'version':1,'enabled':True,'session':str(addon),'home':str(home),'payloads':payloads,'environment':environment}
     else:
         profile['launcher_settings']=dict(profile['launcher_settings'],character='off')
+    if manifest.get('schema')=='ProjectMandy.Portable':
+        profile['auto_start']=False
+        profile['preload_pipeline_diagnostics']=False
+        profile['skin_trace']=False
+        if isinstance(profile.get('projectmandy_addon'),dict):
+            profile['projectmandy_addon']['environment'].update(PROJECTMANDY_PUBLIC_RELEASE='1',
+                PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE='0',PROJECT_MANDY_NPC_WARDROBE_LAB='0',
+                PROJECT_MANDY_MODEL_REBUILD_LAB='0',PROJECT_MANDY_SCENE_CENSUS='0',
+                SHVI_MODEL_LOOKUP_TRACE='0',SHVI_MODEL_IDENTITY_PROBE='0')
     if manifest['version']==2:
         from larp_launch_settings import ensure_settings
         ensure_settings(profile)

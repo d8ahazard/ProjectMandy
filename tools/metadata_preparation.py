@@ -30,7 +30,7 @@ def _check_layout(reader,title):
 
 def _marker(value, pid, nonce, states):
     return (isinstance(value, dict) and value.get('schema') == SCHEMA and
-        value.get('version') == 1 and type(value.get('pid')) is int and
+        type(value.get('version')) is int and value['version'] == 1 and type(value.get('pid')) is int and
         value['pid'] == pid and value.get('nonce') == nonce and value.get('state') in states)
 
 
@@ -39,7 +39,8 @@ def wait_ready(receipt, jobdir, nonce, *, timeout=180, alive=identity, clock=tim
     if not re.fullmatch(r'[0-9a-f]{32}', nonce): raise ValueError('Invalid metadata preparation nonce')
     jobdir = private_path(jobdir)
     if not jobdir.is_dir() or jobdir.is_symlink(): raise ValueError('Existing private preparation directory required')
-    if receipt.get('mode') not in ('preload','metadata') or not receipt.get('identity'):
+    persistent=receipt.get('persistent_preparation') is True
+    if (receipt.get('mode') not in ('preload','metadata') and not (receipt.get('mode')=='play' and persistent)) or not receipt.get('identity'):
         raise ValueError('Metadata preparation requires a root-owned metadata bootstrap or explicit preload diagnostic receipt')
     if not isinstance(timeout,(int,float))or not 0<timeout<=180:raise ValueError('Metadata preparation deadline must be bounded to180 seconds')
     deadline = clock()+timeout
@@ -54,6 +55,42 @@ def wait_ready(receipt, jobdir, nonce, *, timeout=180, alive=identity, clock=tim
             return deadline
         sleep(0.1)
     raise TimeoutError('Preload metadata readiness marker did not arrive before its deadline')
+
+
+def wait_prepared(receipt,jobdir,nonce,*,timeout=30,alive=identity,clock=time.monotonic,sleep=time.sleep):
+    """The native side must consume exported ack before it accepts continuation."""
+    if receipt.get('persistent_preparation') is not True or not receipt.get('identity'):raise ValueError('Persistent preparation receipt required')
+    if not re.fullmatch(r'[0-9a-f]{32}',nonce) or not 0<timeout<=180:raise ValueError('Invalid bounded continuation handoff')
+    directory=private_path(jobdir)
+    if directory.is_symlink() or not directory.is_dir():raise ValueError('Invalid preparation directory')
+    deadline=clock()+timeout
+    while clock()<deadline:
+        if alive(receipt['pid'])!=receipt['identity']:raise ValueError('Owned preparation process identity changed or exited')
+        path=directory/'prepared.json'
+        if path.is_file():
+            if path.is_symlink() or path.stat().st_size>4096 or not _marker(read_json(path),receipt['pid'],nonce,{'exported'}):
+                raise ValueError('Prepared marker does not match owned process/nonce')
+            return deadline
+        sleep(.1)
+    raise TimeoutError('Native export acknowledgement was not observed')
+
+
+def continue_prepared(receipt,jobdir,nonce,*,failed=False,alive=identity):
+    """Publish one nonce-bound decision, never gameplay authority or a retry."""
+    if receipt.get('persistent_preparation') is not True or not receipt.get('identity') or not re.fullmatch(r'[0-9a-f]{32}',nonce):
+        raise ValueError('Persistent owned preparation contract required')
+    if alive(receipt['pid'])!=receipt['identity']:raise ValueError('Owned preparation process identity changed or exited')
+    directory=private_path(jobdir)
+    if directory.is_symlink() or not directory.is_dir():raise ValueError('Invalid preparation directory')
+    if not failed:
+        path=directory/'prepared.json'
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>4096 or not _marker(read_json(path),receipt['pid'],nonce,{'exported'}):
+            raise ValueError('Cannot continue before native acknowledgement')
+    destination=directory/'continue.json'
+    if destination.exists():raise ValueError('Continuation decision already published; never resubmit')
+    value=dict(schema=SCHEMA,version=1,pid=receipt['pid'],nonce=nonce,state='failed' if failed else 'continue')
+    write_json(destination,value)
+    return value
 
 
 def _mapped_title(reader, process, run_directory, jobdir, executable):
@@ -71,7 +108,7 @@ def _mapped_title(reader, process, run_directory, jobdir, executable):
     return live.find_title(reader, process, acquisition/'state.private.json', size, tails)
 
 
-def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=None, timeout=180,emit=None,locale="en-US"):
+def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=None, timeout=180,registration_timeout=180,emit=None,locale="en-US"):
     """Acquire exact ItemDB and leaf metadata during the runtime's preload hold.
 
     `receipt` is the unchanged root-owned metadata-bootstrap launch receipt.
@@ -95,6 +132,10 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
     jobdir=private_path(jobdir); game_executable=Path(game_executable).resolve()
     run_directory=private_path(run_directory or receipt.get('run_directory') or jobdir/'preload')
     deadline=wait_ready(receipt,jobdir,nonce,timeout=timeout)
+    maximum=1200 if receipt.get('persistent_preparation') is True else 180
+    if not isinstance(registration_timeout,(int,float)) or not 0<registration_timeout<=maximum:
+        raise ValueError('Metadata registration deadline exceeds this launch contract')
+    deadline=time.monotonic()+registration_timeout
     ack=dict(schema=SCHEMA,version=1,pid=receipt['pid'],nonce=nonce)
     process=None
     try:
@@ -129,6 +170,9 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
             except (MetadataNotReady, PolicyNotReady):
                 if time.monotonic()+.5>=deadline: raise
                 process.verify();time.sleep(.5)
+        # Slow normal loading/selection is registration time, not permission to
+        # consume the short immutable snapshot deadline before data exists.
+        deadline=time.monotonic()+timeout
         if emit:emit(f'LARP_PROGRESS Catalogs: {len(leaves):,} appearance definitions and {items["counts"]["label_definitions"]:,} item labels registered.',flush=True)
         controls=collect_text_controls(reader,title)
         for name,rva,_,length,digest in list(WEAPON_GROUP_SPANS)+original_spans(game_executable,bindings={},extras=[('weapon-registry',0x81790,285)]):

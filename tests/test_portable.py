@@ -87,6 +87,8 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(manifest['private_inputs'],{});self.assertFalse((self.bundle/'Data/setup').exists())
         self.assertTrue((self.bundle/'Data/licenses/components.json').is_file())
         self.assertEqual(launcher.load(self.bundle/'Data/profile-template.json')['catalog_mode'],'prepared')
+        for flag in ('auto_start','preload_pipeline_diagnostics','skin_trace'):
+            self.assertFalse(launcher.load(self.bundle/'Data/profile-template.json')[flag])
         for key in builder.PATH_SETTINGS:self.assertFalse(launcher.load(self.bundle/'Data/portable-settings.json').get(key))
         self.assertNotIn('Do not redistribute',(self.bundle/'Data/README.txt').read_text())
         launcher.verify(self.bundle)
@@ -178,6 +180,21 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(spec['setup']['shader_policy'],'translated-only');self.assertTrue(spec['setup']['warnings'])
         self.assertTrue(Path(profile['cache']).name.endswith('-translated-only'))
         self.assertFalse((self.root/'state/portable-dependencies').exists())
+
+    def test_runtime_update_reuses_cache_without_weakening_package_identity(self):
+        first=self.assemble();before=launcher.prepare(self.bundle)
+        cache=Path(launcher.load(before['profile'])['cache'])
+        marker=cache/'synthetic-retained-cache';marker.write_bytes(b'invented cached entry')
+        self.bundle.rename(self.root/'previous-portable')
+        self.binary.write_bytes(b'invented updated runtime')
+        self.profile['engine']['sha256']=launcher.digest(self.binary)
+        launcher.write(self.profile_path,self.profile)
+        second=self.assemble();after=launcher.prepare(self.bundle)
+        self.assertNotEqual(first['runtime_sha256'],second['runtime_sha256'])
+        self.assertEqual(launcher.load(after['profile'])['cache'],str(cache))
+        self.assertEqual(marker.read_bytes(),b'invented cached entry')
+        (self.bundle/'Data/app/bin/larp.exe').write_bytes(b'tampered runtime')
+        with self.assertRaises(ValueError):launcher.verify(self.bundle)
 
     def test_translated_policy_cannot_relabel_a_bundled_pack(self):
         self.assemble();path=self.bundle/'Data/portable-manifest.json';manifest=launcher.load(path)

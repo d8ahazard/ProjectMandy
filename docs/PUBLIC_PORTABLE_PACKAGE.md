@@ -1,6 +1,6 @@
 # Public portable packaging
 
-A public release is one `ProjectMandy.exe` beside one `Data` directory. The backend, addon and private Python interpreter are included. The user selects the installed game directory, runs Preload and then Launch. Mutable settings, locally prepared metadata, saves, logs and compatible caches default to `%LOCALAPPDATA%/ProjectMandy`; `PROJECTMANDY_DATA_DIR` overrides that single root.
+A public release is one `ProjectMandy.exe` beside one `Data` directory. The backend, addon and private Python interpreter are included. The user selects the installed game directory, clicks Launch or Preload; preparation keeps that same game process open. Mutable settings, locally prepared metadata, saves, logs and compatible caches default to `%LOCALAPPDATA%/ProjectMandy`; `PROJECTMANDY_DATA_DIR` overrides that single root.
 
 ## Assembly API
 

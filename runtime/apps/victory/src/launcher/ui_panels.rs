@@ -29,9 +29,9 @@ pub(super) fn controls(hwnd:HWND){unsafe{
     for(i,label)in ["Setting","Value","Status"].iter().enumerate(){let mut name=wide(label);let column=LVCOLUMNW{mask:LVCF_TEXT|LVCF_WIDTH,cx:160,pszText:name.as_mut_ptr(),..Default::default()};SendMessageW(list,LVM_INSERTCOLUMNW,i,(&column as *const LVCOLUMNW)as isize);}
     control_paint::header_insets(list);
     add(hwnd,"BUTTON","Show experimental settings (*)",UNTESTED,0,0,300,28,WS_TABSTOP|BS_AUTOCHECKBOX as u32);SendMessageW(GetDlgItem(hwnd,UNTESTED),BM_SETCHECK,1,0);
-    add(hwnd,"BUTTON","Preload shaders and pipelines before launch",PRELOAD,0,0,400,28,WS_TABSTOP|BS_AUTOCHECKBOX as u32);SendMessageW(GetDlgItem(hwnd,PRELOAD),BM_SETCHECK,usize::from(s.preload),0);
+    add(hwnd,"BUTTON","Prepare pipelines before play (same game window)",PRELOAD,0,0,400,28,WS_TABSTOP|BS_AUTOCHECKBOX as u32);SendMessageW(GetDlgItem(hwnd,PRELOAD),BM_SETCHECK,usize::from(s.preload),0);
     add(hwnd,"STATIC","Changes save automatically and apply on the next launch.",156,0,0,400,35,0);
-    for(id,label)in[(SAVE,"Save"),(WARM,"Preload now"),(PLAY,"Launch")]{add(hwnd,"BUTTON",label,id,0,0,120,36,WS_TABSTOP|if id==PLAY{BS_DEFPUSHBUTTON as u32}else{0});}
+    for(id,label)in[(SAVE,"Save"),(WARM,"Preload"),(PLAY,"Launch")]{add(hwnd,"BUTTON",label,id,0,0,120,36,WS_TABSTOP|if id==PLAY{BS_DEFPUSHBUTTON as u32}else{0});}
     add(hwnd,"BUTTON","Import SaveGarage save...",IMPORT_SAVE,0,0,300,34,WS_TABSTOP);
     add(hwnd,"STATIC","Settings loaded",STATUS,0,0,300,55,0);
     let progress=add(hwnd,"msctls_progress32","Preparation progress",PREPARATION_BAR,0,0,300,12,PBS_SMOOTH);
@@ -131,7 +131,7 @@ pub(super) fn show_page(hwnd:HWND){
         InvalidateRect(GetDlgItem(hwnd,TABS),std::ptr::null(),1);
     }
     match page{
-        0=>help(hwnd,if portable{"1. Choose your installed game folder.\n2. Pick your graphics and character settings, or use Auto-configure this PC.\n3. Click Preload now or Launch.\n\nThe app prepares its own private session and reuses compatible caches. No profile, Python or helper setup is needed.\n\nSettings save automatically. Vicki remains experimental."}else{"Start with Auto-configure this PC beside your hardware. It applies graphics and performance settings together.\n\nUse the preset selector for other starting points, then edit any setting. Changes save automatically for your next launch.\n\nPreload and launch remain below every page. Vicki remains experimental."}),
+        0=>help(hwnd,if portable{"1. Choose your installed game folder.\n2. Pick your graphics and character settings, or use Auto-configure this PC.\n3. Click Preload or Launch.\n\nPreparation keeps the same game window open. Compatible caches are reused; the game is not restarted after preparation. No profile, Python or helper setup is needed.\n\nSettings save automatically. Vicki remains experimental."}else{"Start with Auto-configure this PC beside your hardware. It applies graphics and performance settings together.\n\nUse the preset selector for other starting points, then edit any setting. Changes save automatically for your next launch.\n\nPreload and launch remain below every page. Vicki remains experimental."}),
         1=>{refresh_catalog(hwnd);},
         2=>help(hwnd,"Performance\n\nMemory budgets are lower-only caps. Blank keeps the saved/runtime choice. CPU placement changes scheduling.\n\nTexture lookup caching is experimental and off by default. Free RAM reserve protects physical memory; zero disables that gate."),
         3=>help(hwnd,"Input mode controls keyboard, mouse and controller handling. Button prompts choose the displayed symbols.\n\nF3: performance\nF4: trainer\nF10: runtime settings"),

@@ -57,6 +57,7 @@
 #include "feature_qualification.hpp"
 #include "armor_runtime.hpp"
 #include "runtime_status.hpp"
+#include "startup_catalog_gate.hpp"
 #include "../features/vehicle_reference_status.hpp"
 #include <atomic>
 #include <chrono>
@@ -92,6 +93,7 @@ WardrobePublicationGate wardrobe_publication;
 std::filesystem::path home;
 std::unique_ptr<HostPort> native;
 std::unique_ptr<Trainer> trainer;
+std::atomic<bool> trainer_input_ready{};
 std::unique_ptr<NativeSandboxPort> sandbox_port;
 std::unique_ptr<SandboxController> sandbox_controller;
 std::unique_ptr<NativeSandboxObservationPort> sandbox_observation_port;std::unique_ptr<SandboxObserver> sandbox_observer;
@@ -1732,6 +1734,7 @@ bool host_settings_open(){
     return GetPropW(window,L"ProjectMandy.SettingsOpen")!=nullptr;
 }
 void keyboard(std::uint32_t key,int is_down,void*) {
+    if(!trainer_input_ready.load(std::memory_order_acquire))return;
     // The native settings pane owns foreground input; releases still drain.
     const auto now=GetTickCount64();
     sandbox_keyboard.keyboard(key,is_down!=0);
@@ -1892,6 +1895,27 @@ void initialize_npc_wardrobe(){
         [](){return npc_clothing->active()||npc_clothing->held()||npc_leaf->active()||npc_leaf->held()||npc_leaf->recovery_pending()||npc_body->active()||npc_body->lease_held()||npc_body->task_object()||npc_recovery->active()||npc_recovery->lease_held()||npc_recovery->recovery_pending()||npc_original->held();},JasonWardrobeScope::NpcDiagnostic,original_hooks(npc_original.get()));
 }
 void script(void*) {
+    if(replacement_setting(L"PROJECTMANDY_PREPARE_CONTINUE")==L"1"){
+        const std::filesystem::path directory(replacement_setting(L"PROJECTMANDY_METADATA_PREPARE_DIR"));
+        const auto wide_nonce=replacement_setting(L"PROJECTMANDY_METADATA_PREPARE_NONCE");
+        if(wide_nonce.size()!=32||!std::all_of(wide_nonce.begin(),wide_nonce.end(),[](wchar_t c){return (c>=L'0'&&c<=L'9')||(c>=L'a'&&c<=L'f');})){
+            log("Trainer startup refused invalid catalog nonce; gameplay remains independent");return;
+        }
+        std::string nonce;nonce.reserve(32);for(const auto c:wide_nonce)nonce.push_back(static_cast<char>(c));
+        if(!directory.is_absolute()||!startup_catalog_nonce(nonce)){log("Trainer startup refused invalid catalog rendezvous; gameplay remains independent");return;}
+        log("Trainer waiting for validated item catalogs in this game process");
+        const auto deadline=GetTickCount64()+2ull*60*60*1000;
+        bool ready=false;
+        while(!host->is_blocked()&&GetTickCount64()<deadline){
+            const auto gate=startup_catalog_gate(read_file(directory/L"continue.json",4096),GetCurrentProcessId(),nonce);
+            if(gate==StartupCatalogGate::Ready){ready=true;break;}
+            if(gate==StartupCatalogGate::Failed){log("Trainer catalog preparation failed; no trainer actions enabled and no game restart requested");return;}
+            // Cooperative fiber sleep: never occupy the game's script thread
+            // or scan archives while waiting for the loader's validated handoff.
+            host->script_wait(250);
+        }
+        if(!ready){log("Trainer catalog handoff ended or timed out; no trainer actions enabled");return;}
+    }
     reply_outbox=std::make_unique<ReplyOutbox>([](UiCommit kind,const std::string& payload){
         const auto index=static_cast<unsigned>(kind);
         try{write_blob(home/(kind==UiCommit::Reply?L"ui_reply.json":kind==UiCommit::WardrobeResult?L"wardrobe_gameplay_reply.json":kind==UiCommit::FeatureResult?L"feature_gameplay_reply.json":L"ui_status.json"),payload);if(deferred_commit_logged[index])log("Deferred UI commit completed; action was not repeated");deferred_commit_logged[index]=false;return true;}
@@ -2173,6 +2197,8 @@ void script(void*) {
     appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);
     if(auto_enabled)log("Automatic full-outfit environment request suppressed; current wardrobe is preserved");
     configure_replacement_startup();
+    if(replacement_setting(L"PROJECTMANDY_PUBLIC_RELEASE")==L"1")trainer->hide_developer_controls();
+    menu_input.reset();sandbox_hotkeys.clear();trainer_input_ready.store(true,std::memory_order_release);
     log("trainer started; F4 opens Project Mandy");
     publish_ui(UiCommit::Status,status());
     native_menu_commands.ready();
@@ -2500,4 +2526,4 @@ extern "C" __declspec(dllexport) int shvi_plugin_load(const mandy::HostApi* api)
     if(api->script_register(&module_anchor,script,nullptr)!=0){input_capture.stop();api->module_unregister(&module_anchor);return -1;}
     log("plugin loaded; independent original addon, waiting for game-ready gate");return 0;
 }
-extern "C" __declspec(dllexport) void shvi_plugin_unload() { sandbox_pad_deadline=0;sandbox_hotkeys_enabled=false;sandbox_hotkeys.clear();native_menu_commands.stop();native_menu_tree.invalidate();native_menu_input.stop();input_capture.stop();menu_input.reset();if(host&&host->module_unregister)host->module_unregister(&module_anchor); }
+extern "C" __declspec(dllexport) void shvi_plugin_unload() { trainer_input_ready.store(false,std::memory_order_release);sandbox_pad_deadline=0;sandbox_hotkeys_enabled=false;sandbox_hotkeys.clear();native_menu_commands.stop();native_menu_tree.invalidate();native_menu_input.stop();input_capture.stop();menu_input.reset();if(host&&host->module_unregister)host->module_unregister(&module_anchor); }

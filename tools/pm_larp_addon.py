@@ -7,6 +7,8 @@ from larp_launch_settings import validate as validate_settings
 PAYLOADS={'core':'addon/shvi_core.dll','host_dll':'addon/ProjectMandyHost.dll',
           'trainer':'shvi/plugins/project_mandy.asi','native_bindings':'shvi/natives/1794606036.json'}
 VALUES={
+ 'PROJECTMANDY_PUBLIC_RELEASE':{'1'},
+ 'PROJECT_MANDY_NPC_WARDROBE_LAB':{'0'},'PROJECT_MANDY_MODEL_REBUILD_LAB':{'0'},
  'PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE':{'0','1'},
  'SHVI_MODEL_LOOKUP_TRACE':{'0'},'SHVI_MODEL_IDENTITY_PROBE':{'0'},
  'PROJECT_MANDY_APPEARANCE':{'observe'},'PROJECT_MANDY_EXPERIMENTAL':{'0','1'},
@@ -196,7 +198,7 @@ def validate_prepared_metadata(profile,home,manifest):
     return {'mode':mode,'generation':generation,'files':files,'coverage_complete':not partial,'trainer_ready':not partial}
 
 
-def addon_environment(profile,mode):
+def addon_environment(profile,mode,*,catalog_pending=False):
     block=profile.get('projectmandy_addon')
     # Preload never validates/loads native addon payloads or restores its env.
     if mode!='play':return {},{'enabled':False,'reason':'preload never loads addons'}
@@ -255,7 +257,7 @@ def addon_environment(profile,mode):
         env['PROJECTMANDY_USER_SETTINGS_DIR']=str(settings)
 
     prepared=None
-    if native.get('PROJECTMANDY_CATALOG_MODE') in ('installation','qualification','prepared'):
+    if native.get('PROJECTMANDY_CATALOG_MODE') in ('installation','qualification','prepared') and not catalog_pending:
         prepared=validate_prepared_metadata(profile,home,manifest)
         if prepared['mode']!=native['PROJECTMANDY_CATALOG_MODE']:raise ValueError('Addon catalog mode differs from staged metadata')
     # Core first, host callback second; caller cannot supply another DLL list.
@@ -300,6 +302,7 @@ def addon_environment(profile,mode):
                    PROJECT_MANDY_REPLACEMENT_REDIRECT='1' if armed else '0')
         if armed:env['PROJECT_MANDY_EXPERIMENTAL']='1'
     return env,{'enabled':True,'session':str(session),'home':str(home),'payloads':verified,'prepared_metadata':prepared,
+                'catalog_readiness':'pending' if catalog_pending else 'validated',
                 'manifest_sha256':sha256(manifest_path),'replacement_profile':str(replacement) if replacement else None,
                 'replacement_selection':{'requested':character,'startup_armed':armed,'profile_source':'explicit staged profile'if replacement else'built-in build-bound profile','scope':'Logical Lucia only; addon waits for current-process qualification and stable player; appearance not yet confirmed'},
                 'qualification':'fresh PID/creation feature qualification still required; explicit startup selection awaits addon checks' if armed else 'fresh PID/creation feature qualification still required; no automatic appearance writes',

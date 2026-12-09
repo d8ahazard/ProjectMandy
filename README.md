@@ -10,9 +10,11 @@
 
 1. Extract the portable ZIP. Keep **ProjectMandy.exe** beside **Data**.
 2. Open ProjectMandy.exe and choose your own supported game installation.
-3. Pick the recommended settings, run **Preload**, then **Launch**.
+3. Pick the recommended settings and click **Launch**. **Preload** also prepares and keeps the same game window open.
 
-No CMD launcher or separate Python installation is needed. The LARP backend and trainer are included. The release version follows its LARP baseline: **v1.3.0**, with additional reviewed upstream fixes recorded in the source manifest. This is a ProjectMandy derivative build, not an official LARP binary.
+No CMD launcher or separate Python installation is needed. Public builds use the normal game menus; automatic A-button/player-selection input is disabled, and developer test pages are hidden. The LARP backend and trainer are included. The release version follows its LARP baseline: **v1.3.0**, with additional reviewed upstream fixes recorded in the source manifest. This is a ProjectMandy derivative build, not an official LARP binary.
+
+Preload prepares pipelines and addon catalogs in the game process, then leaves that same window open for play. It does not close and relaunch the engine.
 
 The first v1.3.0 preload can take tens of minutes: upstream changed shader-cache identity. Keep the cache; subsequent starts reuse compatible results. Performance depends on hardware, settings and scene. There is no promised native FPS.
 
@@ -65,7 +67,7 @@ Use the current contextual hints for controller bindings and model-specific acti
 
 ## Preparation and troubleshooting
 
-Preload prepares shader/pipeline caches and installation metadata as separate reported stages. Launch reuses valid results; menu opening does not scan archives. First-time compilation can be lengthy, and newly encountered pipelines may still require compilation. Preserve compatible caches rather than clearing them after every run.
+Preload prepares shader/pipeline caches and installation metadata as separate reported stages. Catalog preparation reports the current archive and actual available counts, with an elapsed-time heartbeat when a total is unknown. Ordinary setup uses metadata-first preparation and the supervised registry helper; complete deep archive traversal is reserved for explicit audits. Deferred/unresolved coverage is reported rather than labeled complete. Launch reuses valid results; menu opening does not scan archives. First-time compilation can be lengthy, and newly encountered pipelines may still require compilation. Preserve compatible caches rather than clearing them after every run.
 
 If setup fails, use the launcher's reported log/error and [known issues](docs/KNOWN_ISSUES.md). Missing local definitions, unsupported executable identities and unresolved item mappings need their actual dependency resolved. Do not download somebody else's private binding tables or overwrite saves to bypass an error. Native and measured frame-generation output are distinct; requested 2× generation is not a measured FPS claim.
 

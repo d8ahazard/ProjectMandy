@@ -493,6 +493,15 @@ public:
     void set_auto_reapply(bool value) { toggles_["mandy.autoreapply"]=value; }
     void set_selective_capability(bool value) { selective_capability_=value; }
     void set_model_rebuild_lab(bool value) { model_rebuild_lab_=value; }
+    void hide_developer_controls() {
+        const std::set<std::string> hidden={"diagnostics","character_lab","progress","weapons.manual","weapons.validation","weapons.editor"};
+        for(auto& [page,rows]:pages_){(void)page;std::erase_if(rows,[&](const Row& row){
+            return hidden.contains(row.id)||row.id.starts_with("diagnostics.")||row.id.starts_with("tools.live_tests")||row.id.starts_with("tests.")||row.id.starts_with("benchmark.");
+        });}
+        auto& tools=pages_["tools"];std::erase_if(tools,[](const Row& row){return row.id=="tools.advanced";});
+        if(pages_.contains("tools.cheats")&&!pages_["tools.cheats"].empty())tools.push_back({"tools.cheats","Built-in cheats",Kind::Page});
+        reconcile_navigation();
+    }
     bool model_rebuild_lab() const { return model_rebuild_lab_; }
     void set_npc_wardrobe_lab(bool value) { npc_wardrobe_lab_=value; }
     bool npc_wardrobe_lab() const { return npc_wardrobe_lab_; }

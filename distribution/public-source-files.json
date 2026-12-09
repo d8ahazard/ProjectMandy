@@ -76,6 +76,14 @@
       "path": "assets/BRANDING.md"
     },
     {
+      "source": "assets/game/launcher-icon.ico",
+      "path": "assets/game/launcher-icon.ico"
+    },
+    {
+      "source": "assets/launcher/launcher-icon.ico",
+      "path": "assets/launcher/launcher-icon.ico"
+    },
+    {
       "source": "assets/project-mandy-mark.svg",
       "path": "assets/project-mandy-mark.svg"
     },
@@ -920,6 +928,10 @@
       "path": "src/trainer/selective_preview.hpp"
     },
     {
+      "source": "src/trainer/startup_catalog_gate.hpp",
+      "path": "src/trainer/startup_catalog_gate.hpp"
+    },
+    {
       "source": "src/trainer/super_jump.hpp",
       "path": "src/trainer/super_jump.hpp"
     },
@@ -1110,6 +1122,10 @@
     {
       "source": "tests/test_catalog_preparation.py",
       "path": "tests/test_catalog_preparation.py"
+    },
+    {
+      "source": "tests/test_catalog_reader_progress.py",
+      "path": "tests/test_catalog_reader_progress.py"
     },
     {
       "source": "tests/test_catalog_text_table.py",
@@ -1306,6 +1322,10 @@
     {
       "source": "tests/test_shvi_home.py",
       "path": "tests/test_shvi_home.py"
+    },
+    {
+      "source": "tests/test_single_process_launch.py",
+      "path": "tests/test_single_process_launch.py"
     },
     {
       "source": "tests/test_source_package.py",

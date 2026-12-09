@@ -6,7 +6,7 @@ proof that a particular model, item or scene works.
 - **Models:** generic animals/NPCs use actor creation and control handoff. Some
   registered bodies lack components needed by normal behavior and can crash
   when created. Known failures are blocked by local metadata before spawning
-  and retained under Advanced â†’ Unavailable models. Unknown compatibility is
+  and retained under Advanced / Unavailable models. Unknown compatibility is
   experimental. Attacks, swimming, bird controls, wanted response, outfits and
   story continuity need model-specific evidence.
 - **Mandy/Vicki:** bounded appearance results do not cover every costume, clone,
@@ -32,7 +32,9 @@ proof that a particular model, item or scene works.
   is retired. Custom runtime bindings may conflict. Native animal-action glyphs
   remain unqualified; fallback hints must not invent flight/attack controls.
 - **Setup:** public packages exclude game assets, saves, prepared catalogs and binding tables. First setup downloads pinned licensed NativeDB metadata, validates local handler identities and prepares local indexes. This covers metadata availability, not universal feature qualification. Unresolved catalog entries remain incomplete. Internet is required for the first metadata download; component notices and corresponding source are included with the release.
-- **Shaders:** the public build uses translation without our private replacement pack. Visual/performance parity with that pack is unqualified. An initial v1.3.0 cache rebuild may be lengthy; preserve the resulting compatible cache.
+- **Shaders:** the public build uses translation without the private replacement pack. Five observed compute translations currently reject descriptor-as-data reads; affected rendering effects may be missing. Rendering/performance parity with the private pack is unqualified. Initial compilation may be lengthy; preserve compatible cache entries. New content can add pipelines later.
+- **HUD minimap:** slow or incomplete native minimap tile loading is still under investigation. The integrated radar-layout fix applies to experimental ultrawide placement; it is not a verified normal-aspect loading fix. Generated-frame HUD smearing, radar placement and tile streaming are separate issues.
+- **Startup:** preparation retains one game process. Normal player selection/loading may be needed before item databases register. F4 waits for validated catalogs; preparation failure leaves the game open and reports the trainer unavailable. No automatic restart is performed.
 - **Performance:** hardware, runtime, driver and workload determine FPS. Native
   and measured generated output differ; an FG multiplier is not a measurement.
   No FPS target is promised.

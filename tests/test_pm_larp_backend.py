@@ -23,7 +23,7 @@ class LarpAdapterTests(unittest.TestCase):
         def start(selected,mode,at):
             events.append(mode);at.mkdir(parents=True);(at/'stderr.log').write_text('blobs_not_written=0 pipelines: preload done, leaving')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
-        backend.session(profile,self.root/'translated-run',preload=True,starter=start,
+        backend.diagnostic_session(profile,self.root/'translated-run',preload=True,starter=start,
             catalog_preparer=lambda selected,**_: (selected,{'mode':'installation'}),emit=lambda message,**_:messages.append(message))
         self.assertEqual(events,['preload','play'])
         self.assertTrue(any('Translated shaders only' in message for message in messages))
@@ -44,7 +44,7 @@ class LarpAdapterTests(unittest.TestCase):
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
         def prepare(selected,**kwargs):
             events.append('catalogs');return dict(selected,_catalog_preparation={'mode':'installation'}),{'mode':'installation'}
-        result=backend.session(profile,self.root/'stages',preload=True,starter=start,catalog_preparer=prepare,emit=lambda message,**_:messages.append(message))
+        result=backend.diagnostic_session(profile,self.root/'stages',preload=True,starter=start,catalog_preparer=prepare,emit=lambda message,**_:messages.append(message))
         self.assertEqual(events,['preload','catalogs','play'])
         stages=[__import__('json').loads(m.removeprefix('LARP_STAGE '))for m in messages if m.startswith('LARP_STAGE ')]
         self.assertEqual([(s['stage'],s['state'])for s in stages],[('pipelines','running'),('pipelines','ready'),('catalogs','running'),('catalogs','ready'),('launch','running'),('launch','ready')])
@@ -55,7 +55,7 @@ class LarpAdapterTests(unittest.TestCase):
             events.append(mode);at.mkdir(parents=True);(at/'stderr.log').write_text('blobs_not_written=0 pipelines: preload done, leaving')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
         def prepare(selected,**kwargs):events.append('catalogs');return selected,{'mode':'installation'}
-        backend.session(profile,self.root/'prewarm',preload_only=True,starter=start,catalog_preparer=prepare,emit=lambda *_,**__:None)
+        backend.diagnostic_session(profile,self.root/'prewarm',preload_only=True,starter=start,catalog_preparer=prepare,emit=lambda *_,**__:None)
         self.assertEqual(events,['preload','catalogs'])
     def test_failed_catalog_stage_never_starts_play(self):
         _,profile=self.prepare();events=[];messages=[]
@@ -64,7 +64,7 @@ class LarpAdapterTests(unittest.TestCase):
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
         def prepare(*_,**__):events.append('catalogs');raise ValueError('invented unresolved mapping')
         with self.assertRaisesRegex(ValueError,'unresolved mapping'):
-            backend.session(profile,self.root/'blocked',preload=True,starter=start,catalog_preparer=prepare,emit=lambda message,**_:messages.append(message))
+            backend.diagnostic_session(profile,self.root/'blocked',preload=True,starter=start,catalog_preparer=prepare,emit=lambda message,**_:messages.append(message))
         self.assertEqual(events,['preload','catalogs']);self.assertTrue(any('"state":"failed"'in m for m in messages))
     def test_metadata_bootstrap_is_distinct_from_ordinary_play(self):
         _,profile=self.prepare();job=self.root/'metadata';job.mkdir();profile.update(projectmandy_addon={'enabled':False},_metadata_preparation={'directory':str(job),'nonce':'a'*32})
@@ -213,7 +213,7 @@ class LarpAdapterTests(unittest.TestCase):
             (at/'stderr.log').write_text('pipelines: preload done, leaving made=3 blobs_not_written=2')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
         with self.assertRaisesRegex(RuntimeError,'backlog'):
-            backend.session(profile,self.root/'incomplete-v121',preload=True,starter=start,emit=lambda *_,**__:None)
+            backend.diagnostic_session(profile,self.root/'incomplete-v121',preload=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual(started,['preload'])
         (self.package/'bin/shader-replace/nvidia-od'/backend.BAD_SHADOW).unlink()
         with self.assertRaisesRegex(ValueError,'Blackwell -Od sidecars'):
@@ -257,7 +257,7 @@ class LarpAdapterTests(unittest.TestCase):
             observed.append((mode,(Path(p['data'])/'TEST/settings.ini').read_text()))
             at.mkdir(parents=True);(at/'stderr.log').write_text('pipelines: preload done, leaving')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
-        backend.session(selected,self.root/'graphics-session',preload=True,starter=start,emit=lambda *_,**__:None)
+        backend.diagnostic_session(selected,self.root/'graphics-session',preload=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual([r[0] for r in observed],['preload','play'])
         self.assertTrue(all('upscaler = fsr' in text and 'upscaler_mode = quality' in text for _,text in observed))
         self.assertNotIn('LARP_UPSCALER',backend.plan(selected)['explicit_env'])
@@ -267,7 +267,7 @@ class LarpAdapterTests(unittest.TestCase):
         path=Path(profile['data'])/'TEST/settings.ini';before=path.read_bytes()
         with mock.patch.object(backend,'active_titles',return_value=[{'pid':123}]):
             with self.assertRaisesRegex(ValueError,'settings were not changed'):
-                backend.session(selected,self.root/'no-live-settings',emit=lambda *_,**__:None)
+                backend.diagnostic_session(selected,self.root/'no-live-settings',emit=lambda *_,**__:None)
         self.assertEqual(path.read_bytes(),before)
     def test_typed_custom_plan_retains_f10_and_applies_preload_and_play_equally(self):
         _,profile=self.prepare()
@@ -301,14 +301,14 @@ class LarpAdapterTests(unittest.TestCase):
             calls.append(mode);at.mkdir(parents=True);(at/'stderr.log').write_text('INFO blobs_not_written=7 pipelines: preload done, leaving')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
         with self.assertRaisesRegex(RuntimeError,'writer backlog'):
-            backend.session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
+            backend.diagnostic_session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual(calls,['preload'])
     def test_v111_zero_writer_backlog_allows_play(self):
         self.v111();_,profile=self.prepare(release='v1.1.11-nvidia');calls=[]
         def start(selected,mode,at):
             calls.append(mode);at.mkdir(parents=True);(at/'stderr.log').write_text('INFO blobs_not_written=0 pipelines: preload done, leaving')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
-        result=backend.session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
+        result=backend.diagnostic_session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual(calls,['preload','play']);self.assertEqual(result['release'],'v1.1.11-nvidia')
     def test_flush_budget_is_typed_bounded_preload_only_and_keeps_stock_identity(self):
         self.v111();_,profile=self.prepare(release='v1.1.11');stock=registry.get_release('v1.1.11')
@@ -351,7 +351,7 @@ class LarpAdapterTests(unittest.TestCase):
         def flushed(_):
             self.assertEqual(calls,['preload'])
             (self.root/'finalizing-session/preload/stderr.log').write_text(marker+'blobs_not_written=0 pipelines: preload done, leaving')
-        backend.session(profile,self.root/'finalizing-session',preload=True,starter=start,sleep=flushed,emit=lambda text,**_:events.append(text))
+        backend.diagnostic_session(profile,self.root/'finalizing-session',preload=True,starter=start,sleep=flushed,emit=lambda text,**_:events.append(text))
         self.assertEqual(calls,['preload','play'])
         self.assertTrue(any('Finalizing pipeline cache on disk'in text for text in events))
     def test_v111_marker_without_writer_backlog_does_not_start_play(self):
@@ -360,7 +360,7 @@ class LarpAdapterTests(unittest.TestCase):
             calls.append(mode);at.mkdir(parents=True);(at/'stderr.log').write_text('pipelines: preload done, leaving')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
         with self.assertRaisesRegex(RuntimeError,'writer backlog'):
-            backend.session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
+            backend.diagnostic_session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual(calls,['preload'])
     def test_original_release_bytes_are_rechecked_during_plan(self):
         _,profile=self.prepare();self.original.write_bytes(b'wrong release')
@@ -395,6 +395,17 @@ class LarpAdapterTests(unittest.TestCase):
         self.assertNotIn('SHVI_OTHER',plan['env'])
         pre=backend.plan(profile,'preload',{'SHVI_HOME':'bad'})
         self.assertFalse(pre['addon']['enabled']);self.assertNotIn('SHVI_HOME',pre['env']);self.assertNotIn('PROJECTMANDY_HOST_DLLS',pre['env'])
+    def test_public_release_controls_are_accepted_only_in_production_state(self):
+        _,profile=self.prepare();block=self.addon(profile)
+        required={'PROJECTMANDY_PUBLIC_RELEASE':'1','PROJECT_MANDY_NPC_WARDROBE_LAB':'0','PROJECT_MANDY_MODEL_REBUILD_LAB':'0'}
+        block['environment'].update(required)
+        plan=backend.plan(profile)
+        for name,value in required.items():self.assertEqual(plan['explicit_env'][name],value)
+        for name,value in required.items():
+            block['environment'][name]='0' if value=='1' else '1'
+            with self.subTest(name=name),self.assertRaises(ValueError):backend.plan(profile)
+            block['environment'][name]=value
+
     def test_explicit_mandy_selection_arms_only_verified_play_addon(self):
         import larp_launch_settings
         _,profile=self.prepare();self.addon(profile)
@@ -518,7 +529,7 @@ class LarpAdapterTests(unittest.TestCase):
     def test_receipt_failure_cleans_only_its_owned_child_handle(self):
         _,profile=self.prepare();child=mock.Mock(pid=123,poll=mock.Mock(return_value=None))
         with mock.patch.object(backend,'active_titles',return_value=[]),mock.patch.object(backend.subprocess,'Popen',return_value=child),mock.patch.object(backend,'identity',return_value={'created':1}),mock.patch.object(backend,'write_json',side_effect=OSError('receipt failure')):
-            with self.assertRaisesRegex(OSError,'receipt failure'):backend.run_profile(profile,'play',self.root/'run')
+            with self.assertRaisesRegex(OSError,'receipt failure'):backend._start(profile,'play',self.root/'run')
         child.terminate.assert_called_once_with();child.wait.assert_called_once_with(timeout=5)
     def test_supervised_preload_then_play_has_exact_order_and_no_profile_mutation(self):
         path,profile=self.prepare();original=path.read_bytes();calls=[];events=[]
@@ -526,7 +537,7 @@ class LarpAdapterTests(unittest.TestCase):
             calls.append(mode);at.mkdir(parents=True)
             (at/'stderr.log').write_text('pipelines: preload done, leaving' if mode=='preload' else '18.0 fps, 55.5 ms/frame, 2166 draws/frame; dropped per frame: 0 (0 being made)')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode,'pid':123}
-        result=backend.session(profile,self.root/'session',preload=True,starter=start,emit=lambda line,**_:events.append(line))
+        result=backend.diagnostic_session(profile,self.root/'session',preload=True,starter=start,emit=lambda line,**_:events.append(line))
         self.assertEqual(calls,['preload','play']);self.assertEqual(result['state'],'completed')
         self.assertEqual(path.read_bytes(),original);self.assertTrue(any('18.0 native FPS' in line for line in events))
     def test_supervision_requires_native_preload_marker_before_play(self):
@@ -535,20 +546,20 @@ class LarpAdapterTests(unittest.TestCase):
             calls.append(mode);at.mkdir(parents=True);(at/'stderr.log').write_text('exited without proof')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
         with self.assertRaisesRegex(RuntimeError,'without its native preload completion marker'):
-            backend.session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
+            backend.diagnostic_session(profile,self.root/'session',preload=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual(calls,['preload'])
     def test_invalid_play_addon_is_rejected_before_preload_starts(self):
         _,profile=self.prepare();profile['projectmandy_addon']={'enabled':True,'version':999}
         with mock.patch.object(backend,'_start') as start:
             with self.assertRaisesRegex(ValueError,'Unsupported addon profile version'):
-                backend.session(profile,self.root/'invalid-session',preload=True,emit=lambda *_,**__:None)
+                backend.diagnostic_session(profile,self.root/'invalid-session',preload=True,emit=lambda *_,**__:None)
             start.assert_not_called()
     def test_preload_only_never_starts_gameplay(self):
         _,profile=self.prepare();calls=[]
         def start(selected,mode,at):
             calls.append(mode);at.mkdir(parents=True);(at/'stdout.log').write_text('pipelines: preload done, leaving')
             return mock.Mock(poll=mock.Mock(return_value=0)),{'mode':mode}
-        backend.session(profile,self.root/'session',preload_only=True,starter=start,emit=lambda *_,**__:None)
+        backend.diagnostic_session(profile,self.root/'session',preload_only=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual(calls,['preload'])
     def test_preload_exit_rereads_marker_written_after_last_poll_read(self):
         _,profile=self.prepare()
@@ -557,7 +568,7 @@ class LarpAdapterTests(unittest.TestCase):
             def exit_now():
                 (at/'stderr.log').write_text('pipelines: preload done, leaving');return 0
             return mock.Mock(poll=exit_now),{'mode':mode}
-        result=backend.session(profile,self.root/'session',preload_only=True,starter=start,emit=lambda *_,**__:None)
+        result=backend.diagnostic_session(profile,self.root/'session',preload_only=True,starter=start,emit=lambda *_,**__:None)
         self.assertEqual(result['state'],'completed')
 
 if __name__=='__main__':unittest.main()

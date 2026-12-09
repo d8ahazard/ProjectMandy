@@ -6,10 +6,65 @@ before gameplay. Historical runtime discovery exists only in explicit legacy mod
 from __future__ import annotations
 import argparse,datetime,hashlib,json,os,subprocess,sys,threading,time,uuid
 from pathlib import Path
+from contextlib import contextmanager
 from pm_runtime import PRIVATE,REPO,identity,private_path,read_json,sha256,write_json
 from wardrobe_owned_broker import context_lock,qualification_matches,publish_indexed_context
 
 SCHEMA='ProjectMandy.CatalogStatus'
+
+
+def catalog_progress_event(line):
+    """Convert bounded reader messages into the launcher's existing stage protocol."""
+    if line.startswith('LARP_PROGRESS '):
+        message=line[len('LARP_PROGRESS '):].strip()
+        return dict(stage='catalogs',state='running',message=message[:600]) if message else None
+    if line.startswith('LARP_CATALOG_PROGRESS '):
+        try:value=json.loads(line[len('LARP_CATALOG_PROGRESS '):])
+        except (ValueError,TypeError):return None
+        if not isinstance(value,dict) or not isinstance(value.get('message'),str):return None
+        result=dict(stage='catalogs',state='running',message=value['message'][:600])
+        done,total=value.get('completed'),value.get('total')
+        if type(done)is int and type(total)is int and 0<=done<=total and total>0:
+            result.update(completed=done,total=total)
+        return result
+    return None
+
+
+@contextmanager
+def reader_progress(directory,emit,*,interval=.25,heartbeat=5.):
+    """Mirror this job's reader log, with bounded reads and owned-thread cleanup.
+
+    Preparation-only supervision. It never scans archives, changes cache identity,
+    reads another process, submits actions or claims a completed catalog.
+    """
+    if emit is None:
+        yield
+        return
+    stop=threading.Event();log=Path(directory)/'reader-console.private.log'
+    def supervise():
+        offset=0;pending='';last_event=None;last_emit=0.;started=time.monotonic()
+        while not stop.is_set():
+            try:
+                with log.open('rb')as stream:
+                    stream.seek(offset);raw=stream.read(65536);offset+=len(raw)
+                pending+=raw.decode('utf-8',errors='replace')
+                lines=pending.split('\n');pending=lines.pop()[-8192:]
+                for line in lines:
+                    event=catalog_progress_event(line.rstrip('\r'))
+                    if event:last_event=event
+            except (FileNotFoundError,PermissionError):pass
+            current=time.monotonic()
+            if last_event and (last_event!=getattr(supervise,'sent',None) or current-last_emit>=heartbeat):
+                event=dict(last_event)
+                if current-last_emit>=heartbeat:
+                    event['message']+=f' | {int(current-started)}s elapsed'
+                emit('LARP_STAGE '+json.dumps(event,separators=(',',':')),flush=True)
+                supervise.sent=last_event;last_emit=current
+            stop.wait(interval)
+    worker=threading.Thread(target=supervise,name='catalog-progress',daemon=True);worker.start()
+    try:yield
+    finally:
+        stop.set();worker.join(timeout=2.)
 
 def now():return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -57,9 +112,14 @@ def prepare(profile,*,directory=None,emit=None,indexer=_index,runtime_prepare=No
 
 def prepare_installed(profile,root,staging,*,emit=None,indexer=_index,runtime_prepare=None):
     """All display relationships exist before a playable process is created."""
-    from installation_catalog import prepare_installation
+    from installation_catalog import prepare_installation,run_reader
     mode=profile.get('catalog_mode','installation');qualification=mode=='qualification';partial=mode in ('qualification','prepared')
-    installation=prepare_installation(profile,directory=root,emit=emit,runtime_prepare=runtime_prepare)
+    def read_metadata(reader,request,destination):
+        if mode=='prepared':request=dict(request,catalog_mode=mode,scan_policy='metadata-first')
+        if emit:emit('LARP_STAGE '+json.dumps(dict(stage='catalogs',state='running',message='Reading archive directories and item definitions')),flush=True)
+        with reader_progress(destination,emit):
+            return run_reader(reader,request,destination)
+    installation=prepare_installation(profile,directory=root,emit=emit,runtime_prepare=runtime_prepare,runner=read_metadata)
     context={'catalog_inputs':[],'installation_catalog':installation['index_file'],
         'installation_generation':installation['generation'],'game_identity':installation['game_identity'],
         'catalog_index_root':str(root),'catalog_mode':mode}

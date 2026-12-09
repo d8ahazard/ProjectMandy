@@ -10,7 +10,7 @@
 
 namespace {
 using namespace mandy;
-int checks{},registered{},unregistered{},draw_calls{};bool blocked{},finished{},brand_seen{};
+int checks{},registered{},unregistered{},draw_calls{},native_calls{};bool blocked{},finished{},brand_seen{};
 void* main_fiber{};void (*script_fn)(void*){};void* script_arg{};
 void (*keyboard_fn)(std::uint32_t,int,void*){};void* keyboard_arg{};
 std::uint64_t hash{};std::vector<std::uint64_t> args;Slots returned{};
@@ -25,6 +25,7 @@ void script_wait(std::uint32_t){SwitchToFiber(main_fiber);}
 void native_init(std::uint64_t h){hash=h;args.clear();returned={};}
 void native_push(std::uint64_t a){args.push_back(a);}
 std::uint64_t* native_call(){
+    ++native_calls;
     if(hash==engine_hash("UI_DRAW_RECT"))++draw_calls;
     if(hash==engine_hash("UI_DRAW_TEXT")){++draw_calls;const auto* s=reinterpret_cast<const char*>(args.at(0));if(std::string(s)=="PROJECTMANDY")brand_seen=true;}
     return returned.data();
@@ -56,8 +57,17 @@ int wmain(int argc,wchar_t** argv){
         check(load(nullptr)==-5,"null API rejected");a.major=2;check(load(&a)==-5,"incompatible major rejected");a.major=1;a.size=offsetof(HostApi,native_exists);check(load(&a)==-5,"truncated API rejected");a.size=sizeof(a);
         SetEnvironmentVariableW(L"SHVI_HOME",nullptr);check(load(&a)==-1,"missing private home rejected");SetEnvironmentVariableW(L"SHVI_HOME",folder.c_str());
         SetEnvironmentVariableW(L"PROJECTMANDY_NATIVE_TRAINER",L"1");
+        const auto preparation=folder/L"preparation";std::filesystem::create_directories(preparation);
+        const std::wstring nonce(32,L'a');
+        SetEnvironmentVariableW(L"PROJECTMANDY_PREPARE_CONTINUE",L"1");
+        SetEnvironmentVariableW(L"PROJECTMANDY_METADATA_PREPARE_DIR",preparation.c_str());
+        SetEnvironmentVariableW(L"PROJECTMANDY_METADATA_PREPARE_NONCE",nonce.c_str());
         check(load(&a)==0,"compatible API registered");check(registered==1&&keyboard_fn,"script and keyboard installed");
         main_fiber=ConvertThreadToFiber(nullptr);check(main_fiber!=nullptr,"main test fiber");auto fiber=CreateFiber(0,run,nullptr);check(fiber!=nullptr,"plugin test fiber");
+        SwitchToFiber(fiber);check(!finished&&native_calls==0,"pending catalogs yield without native calls or stopping the script");
+        keyboard_fn(VK_F4,1,keyboard_arg);keyboard_fn(VK_F4,0,keyboard_arg);SwitchToFiber(fiber);
+        check(!finished&&native_calls==0&&!std::filesystem::exists(folder/L"ui_status.json"),"F4 during preparation cannot initialize or capture gameplay input");
+        write(preparation/L"continue.json",json::Value::Object{{"schema","ProjectMandy.MetadataPreparation"},{"version",1},{"pid",static_cast<double>(GetCurrentProcessId())},{"nonce",std::string(32,'a')},{"state","continue"}});
         SwitchToFiber(fiber);check(draw_calls==0,"closed menu makes no draw calls");check(!read(folder/L"ui_status.json").get("open")->boolean(),"initial state closed");
         keyboard_fn(VK_F4,1,keyboard_arg);keyboard_fn(VK_F4,0,keyboard_arg);SwitchToFiber(fiber);check(draw_calls>0&&brand_seen,"F4 draws original Project Mandy interface");
         auto tap=[&](std::uint32_t key){

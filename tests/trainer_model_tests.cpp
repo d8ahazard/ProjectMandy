@@ -1,4 +1,5 @@
 #include "../src/trainer/trainer_model.hpp"
+#include "../src/trainer/startup_catalog_gate.hpp"
 #include "../src/trainer/json.hpp"
 #include "../src/trainer/script_task.hpp"
 #include "../src/trainer/appearance_qualification.hpp"
@@ -763,4 +764,29 @@ void review_private_model_catalogue(const char* input,const char* output){
     check(seen.size()==expected.size(),"every prepared animal model is reachable through actual menu navigation");std::ofstream out(output);check(bool(out),"private review output opens");out<<mandy::json::dump(mandy::json::Value::Object{{"animal_models",static_cast<int>(seen.size())},{"pages",pages},{"items",items},{"no_gameplay_actions",true},{"all_menus",review_menu_tree(trainer)}});check(bool(out),"private review output written");
 }
 
-int main(int argc,char** argv){try{whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}
+void public_presentation_tests(){
+    Mock native;mandy::Trainer trainer(native,{},{});trainer.hide_developer_controls();
+    check(trainer.set_page("tools"),"Public Tools opens");
+    for(const auto& row:trainer.rows())check(row.id!="tools.advanced"&&!row.id.starts_with("tools.live_tests")&&row.id!="diagnostics","Public Tools hides development routes");
+    check(trainer.set_page("root")&&trainer.rows().size()==7,"Public trainer retains seven ordinary sections");
+    check(trainer.set_page("weapons.advanced"),"Advanced recovery remains callable");
+    for(const auto& row:trainer.rows())check(row.id!="weapons.validation"&&row.id!="weapons.manual","Public weapons omit audit/manual research controls");
+    check(native.calls.empty(),"Hiding developer UI invokes no gameplay actions");
+}
+
+void startup_catalog_gate_tests(){
+    using mandy::StartupCatalogGate;
+    const std::string nonce(32,'a');
+    const auto ack=[&](const char* state,int pid=123){return mandy::json::dump(mandy::json::Value::Object{{"schema","ProjectMandy.MetadataPreparation"},{"version",1},{"pid",pid},{"nonce",nonce},{"state",state}});};
+    check(mandy::startup_catalog_gate("",123,nonce)==StartupCatalogGate::Pending,"Missing startup handoff keeps trainer inert");
+    check(mandy::startup_catalog_gate(ack("continue"),123,nonce)==StartupCatalogGate::Ready,"Only matching final continue initializes trainer");
+    check(mandy::startup_catalog_gate(ack("exported"),123,nonce)==StartupCatalogGate::Failed,"Snapshot acknowledgement does not enable trainer before mapping");
+    check(mandy::startup_catalog_gate(ack("failed"),123,nonce)==StartupCatalogGate::Failed,"Failed catalog preparation enables no trainer actions");
+    check(mandy::startup_catalog_gate(ack("continue",124),123,nonce)==StartupCatalogGate::Failed,"Another process cannot enable trainer");
+    check(mandy::startup_catalog_gate(ack("continue"),123,std::string(32,'b'))==StartupCatalogGate::Failed,"Another launch nonce cannot enable trainer");
+    check(mandy::startup_catalog_gate("{}",123,nonce)==StartupCatalogGate::Failed,"Malformed handoff fails closed");
+    check(mandy::startup_catalog_gate(std::string(4097,'x'),123,nonce)==StartupCatalogGate::Failed,"Startup handoff extent is bounded");
+    check(mandy::startup_catalog_gate("",123,"invalid")==StartupCatalogGate::Failed,"Invalid local rendezvous configuration fails closed");
+}
+
+int main(int argc,char** argv){try{startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

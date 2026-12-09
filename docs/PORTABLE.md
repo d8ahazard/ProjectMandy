@@ -1,4 +1,4 @@
-# Private portable application
+# Portable application
 
 The current portable contains exactly two top-level entries:
 
@@ -18,7 +18,8 @@ Data/
 ```
 
 Open **ProjectMandy.exe**, select the installed game folder, then use Settings,
-Prewarm and Launch. There is no command script and no system Python requirement.
+Preload or Launch. Preparation retains the same game process; there is no
+automatic close/relaunch cycle, command script or system Python requirement.
 The archive starts without a game-directory preference. Move the executable and
 Data together; relative path preferences resolve against Data. Caches, game-data,
 frontend preferences, indexes, logs and bytecode default to
@@ -26,10 +27,16 @@ frontend preferences, indexes, logs and bytecode default to
 storage root. An explicit relative `state_root=state` retains the optional
 Data/state layout; it is not the default.
 No save or warm shader/pipeline cache is supplied. Different GPUs/drivers may
-require rebuilding pipelines.
+require rebuilding pipelines. Runtime updates reuse a stable LARP cache folder;
+LARP validates shader source/settings and pipeline/GPU/driver identities itself.
+An explicit cache_directory still overrides the default. Previous EXE-hash cache
+folders are retained; no automatic deletion or unsafe warm-manifest relabeling
+is performed.
 
-This remains a private test bundle. External binaries and their licenses need a
-separate redistribution review; a source export is a different artifact. The
+Public release assembly requires the explicit component redistribution review,
+license notices and corresponding source archives. A source export is a separate
+artifact. Optional setup/ and Data/state entries above describe private or
+explicitly selected configurations, not bundled public installation metadata. The
 ordinary assembly excludes extracted catalogs, localization, binding tables,
 process qualifications, gameplay captures, game installations and saves.
 

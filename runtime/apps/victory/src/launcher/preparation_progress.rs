@@ -1,12 +1,12 @@
 //! Pure stage protocol and layout; no target, window or file access.
 use serde_json::{json,Value};
 
-#[derive(Clone,Copy,Debug,PartialEq,Eq)]pub(super) enum Stage{Pipelines,Catalogs,Launch}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]pub(super) enum Stage{Files,Pipelines,Catalogs,Launch}
 impl Stage{
-    fn parse(value:&str)->Option<Self>{match value{"pipelines"=>Some(Self::Pipelines),"catalogs"=>Some(Self::Catalogs),"launch"=>Some(Self::Launch),_=>None}}
-    fn key(self)->&'static str{match self{Self::Pipelines=>"pipelines",Self::Catalogs=>"catalogs",Self::Launch=>"launch"}}
-    fn heading(self)->&'static str{match self{Self::Pipelines=>"Shaders & pipelines",Self::Catalogs=>"Clothing, weapons & vehicles",Self::Launch=>"Launching ProjectMandy"}}
-    fn rank(self)->u8{match self{Self::Pipelines=>0,Self::Catalogs=>1,Self::Launch=>2}}
+    fn parse(value:&str)->Option<Self>{match value{"files"=>Some(Self::Files),"pipelines"=>Some(Self::Pipelines),"catalogs"=>Some(Self::Catalogs),"launch"=>Some(Self::Launch),_=>None}}
+    fn key(self)->&'static str{match self{Self::Files=>"files",Self::Pipelines=>"pipelines",Self::Catalogs=>"catalogs",Self::Launch=>"launch"}}
+    fn heading(self)->&'static str{match self{Self::Files=>"Installed files",Self::Pipelines=>"Shaders & pipelines",Self::Catalogs=>"Clothing, weapons & vehicles",Self::Launch=>"Launching ProjectMandy"}}
+    fn rank(self)->u8{match self{Self::Files=>0,Self::Pipelines=>1,Self::Catalogs=>2,Self::Launch=>3}}
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]pub(super) enum Phase{Idle,Running,Ready,Failed}
 impl Phase{fn key(self)->&'static str{match self{Self::Idle=>"idle",Self::Running=>"running",Self::Ready=>"ready",Self::Failed=>"failed"}}}
@@ -71,6 +71,7 @@ pub(super) fn panel(x:i32,y:i32,w:i32,h:i32)->Panel{
     #[test]fn stage_boundaries_do_not_inherit_fake_counts(){let mut p=Progress::default();p.begin(10);p.apply(event("pipelines","running",json!(25),json!(100)),20);assert_eq!(p.ratio(),Some(250));p.apply(event("pipelines","ready",json!(100),json!(100)),30);p.apply(event("catalogs","running",Value::Null,Value::Null),40);assert_eq!(p.ratio(),None);assert_eq!(p.elapsed(1040),1000);assert!(p.snapshot(1040)["indeterminate"].as_bool().unwrap());}
     #[test]fn invalid_counts_do_not_drop_stage_boundaries_or_invent_percentages(){for value in [json!({"stage":"catalogs","state":"running","completed":-1,"message":"test"}),json!({"stage":"catalogs","state":"failed","completed":11,"total":10,"message":"test\nDetails"})]{let event=Event::parse(&format!("LARP_STAGE {value}")).unwrap();assert!(!event.counts_valid);assert!(event.completed.is_none()&&event.total.is_none());assert!(!event.message.contains('\n'));}assert!(Event::parse("LARP_STAGE {\"stage\":\"world\",\"state\":\"running\",\"message\":\"test\"}").is_none());let mut p=Progress::default();p.apply(event("catalogs","running",json!(0),json!(0)),0);assert_eq!(p.ratio(),None);}
     #[test]fn delayed_old_stage_does_not_replace_current_stage(){let mut p=Progress::default();p.apply(event("catalogs","running",Value::Null,Value::Null),20);assert!(!p.apply(event("pipelines","ready",json!(10),json!(10)),30));assert_eq!(p.stage,Some(Stage::Catalogs));}
+    #[test]fn installation_inspection_precedes_pipelines_and_catalogs(){let mut p=Progress::default();p.begin(0);for(stage,now)in[("files",10),("pipelines",20),("catalogs",30),("launch",40)]{assert!(p.apply(event(stage,"running",Value::Null,Value::Null),now));assert_eq!(p.snapshot(now)["stage"],stage);assert!(p.apply(event(stage,"ready",Value::Null,Value::Null),now+1));}assert!(!p.apply(event("files","running",json!(1),json!(2)),50));assert_eq!(p.stage,Some(Stage::Launch));}
     #[test]fn delayed_failure_is_never_hidden_by_a_later_stage(){let mut p=Progress::default();p.apply(event("catalogs","running",Value::Null,Value::Null),20);assert!(p.apply(event("pipelines","failed",Value::Null,Value::Null),30));assert_eq!(p.phase,Phase::Failed);assert!(!p.apply(event("launch","running",Value::Null,Value::Null),40));}
     #[test]fn failure_stops_animation_and_success_cannot_hide_it(){let mut p=Progress::default();p.apply(event("catalogs","failed",Value::Null,Value::Null),100);p.finish(true,"Task finished",200);assert_eq!(p.phase,Phase::Failed);assert!(!p.running());assert_eq!(p.snapshot(300)["indeterminate"],false);}
     #[test]fn huge_counts_do_not_overflow(){let mut p=Progress::default();p.apply(event("pipelines","running",json!(u64::MAX/2),json!(u64::MAX)),0);assert_eq!(p.ratio(),Some(499));}

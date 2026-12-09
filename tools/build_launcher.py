@@ -7,7 +7,26 @@ import shutil
 import subprocess
 
 from check_integration import ROOT, check, git
-from pm_runtime import PRIVATE, active_titles, private_path, sha256, write_json
+from pm_runtime import PRIVATE, active_titles, private_path, sha256, write_json, identity, read_json
+
+
+def identify_preload(titles,receipt):
+    if len(titles)!=1:return None
+    title=titles[0];current=identity(title['pid'])
+    if (not current or current!=title.get('identity') or receipt.get('pid')!=title['pid']
+        or receipt.get('identity')!=current):return None
+    env=receipt.get('explicit_env',{})
+    preload=receipt.get('mode')=='preload' and env.get('LARP_PRELOAD')=='1'
+    # The same-process public flow is a play receipt from the outset. Permit
+    # only its initial compiler hold, before native metadata readiness exists;
+    # ordinary gameplay and completed/failed preparation remain excluded.
+    directory=Path(env.get('PROJECTMANDY_METADATA_PREPARE_DIR',''))
+    initial=(receipt.get('mode')=='play' and receipt.get('persistent_preparation') is True
+        and receipt.get('catalog_readiness')=='pending' and not receipt.get('preparation_state')
+        and env.get('PROJECTMANDY_PREPARE_CONTINUE')=='1' and directory.is_absolute()
+        and directory.is_dir() and not (directory/'ready.json').exists())
+    if not (preload or initial):return None
+    return dict(pid=title['pid'],identity=current,scope='Independent frontend build alongside one identified preload; no renderer link or GPU tests')
 
 
 def main():
@@ -18,14 +37,18 @@ def main():
     parser.add_argument('--tests',action='store_true',help='Run the frontend CPU regression tests after a successful build')
     parser.add_argument('--vs-devcmd', type=Path)
     parser.add_argument('--asset-dir',type=Path,help='Explicit external launcher artwork and icon directory')
+    parser.add_argument('--owned-preload-receipt',type=Path,help='Explicit previously authorized CPU-only frontend build alongside this owned preload; ordinary gameplay remains blocked')
     args = parser.parse_args()
     head = check()
     public=(ROOT/'source-publication.json').is_file()
     if not public and not args.expected_commit:parser.error('--expected-commit is required for private integration')
     if args.expected_commit and head != git('rev-parse', args.expected_commit+'^{commit}'):
         parser.error('main differs from the requested integration commit')
-    if active_titles():
-        parser.error('A game is alive; host builds are deferred')
+    titles=active_titles();concurrent=None
+    if titles:
+        if args.owned_preload_receipt:
+            concurrent=identify_preload(titles,read_json(private_path(args.owned_preload_receipt)))
+        if concurrent is None:parser.error('A game is alive; frontend builds require an exact owned preload receipt and prior user authorization')
     if not 1 <= args.jobs <= 64:
         parser.error('--jobs must be between 1 and 64')
     target = private_path(args.target_dir)
@@ -48,7 +71,10 @@ def main():
     else:env['RUSTFLAGS']=(env.get('RUSTFLAGS','')+' -C target-feature=+crt-static').strip()
     assets={};resource_compiler=None
     if args.asset_dir:
-        directory=private_path(args.asset_dir)
+        # Artwork is a read-only build input and may live in the reviewed
+        # source tree. Only build outputs require the private-path boundary.
+        directory=args.asset_dir.expanduser().resolve()
+        if not directory.is_dir():parser.error('Launcher artwork directory does not exist')
         if not any((directory/name).is_file() for name in ('Mandylineart.ico','launcher-icon.ico')):parser.error('External asset directory requires Mandylineart.ico or launcher-icon.ico')
         env['PROJECTMANDY_LAUNCHER_ASSET_DIR']=str(directory)
         compiler=shutil.which(env.get('RC','rc.exe'),path=env.get('PATH'))
@@ -77,6 +103,7 @@ def main():
     if public:
         from public_source import verify
         record['public_source']=verify(ROOT,pinned=False)
+    if concurrent:record['user_authorized_concurrent_preload']=concurrent
     receipt = evidence/'receipt.json'
     write_json(receipt, record)
     print('Building frontend from main', head, 'receipt', receipt, flush=True)

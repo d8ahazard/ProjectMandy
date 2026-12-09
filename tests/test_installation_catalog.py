@@ -131,13 +131,28 @@ class InstallationCatalogTests(unittest.TestCase):
                 (output/'catalog.private.json').write_text(json.dumps(dict(status='blocked',archive_inventory_complete=True)))
             def runtime(spec,job,nonce):
                 calls.append((job,nonce));self.assertEqual(len(nonce),32)
+                self.assertEqual(job.parent,home/'catalog/runtime-jobs')
+                for name,state in (('ready.json','ready'),('prepared.json','exported')):
+                    (job/name).write_text(json.dumps(dict(schema='ProjectMandy.MetadataPreparation',version=1,
+                        pid=731,nonce=nonce,state=state)))
+                (job/'static-report.private.json').write_text(json.dumps({'schema':'Invented.Metadata','records':[]}))
                 return dict(state='exported',title_sha256='synthetic')
             def finalize(request,output,snapshot):
                 self.assertEqual(snapshot['state'],'exported')
                 (output/'catalog.private.json').write_text(json.dumps(report(request['installation']['title_sha256'],request['generation'])))
             first=prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            job,nonce=calls[0]
+            for name in ('ready.json','prepared.json','static-report.private.json'):
+                self.assertTrue((job/name).is_file(),name)
+            self.assertEqual(json.loads((job/'prepared.json').read_text())['nonce'],nonce)
+            # Atomic index publication cannot carry live PID/nonce authority.
+            generation=Path(first['index_file']).parent
+            self.assertFalse((generation/'runtime-preparation').exists())
+            self.assertFalse(list(generation.rglob('ready.json')))
+            self.assertFalse(list(generation.rglob('prepared.json')))
             second=prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=finalize)
             self.assertTrue(first['ready']);self.assertTrue(second['reused']);self.assertEqual(len(calls),1)
+            self.assertTrue((job/'prepared.json').is_file())
             header[33]=1;(game/'invented.rpf').write_bytes(header)
             def incomplete(request,output,snapshot):
                 value=report(request['installation']['title_sha256'],request['generation']);value['coverage_complete']=False
@@ -145,6 +160,11 @@ class InstallationCatalogTests(unittest.TestCase):
             with self.assertRaises(CatalogPreparationError):
                 prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=incomplete)
             self.assertTrue(Path(first['index_file']).is_file())
+            failed_job=calls[-1][0]
+            self.assertNotEqual(failed_job,job)
+            self.assertTrue((failed_job/'ready.json').is_file())
+            self.assertTrue((failed_job/'prepared.json').is_file())
+            self.assertEqual(json.loads((failed_job/'failure.private.json').read_text())['state'],'blocked')
 
     def test_concurrent_requests_join_one_preparation(self):
         (PRIVATE/'temp').mkdir(parents=True, exist_ok=True)

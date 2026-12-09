@@ -17,8 +17,11 @@ pm_larp_backend.py prepare ... --shader-policy translated-only
 
 A translated-only portable omits replacement payloads entirely. Relocation
 preparation creates no empty dependency folder and uses a distinct default cache
-suffix, keeping the existing replacement-pack cache default unchanged. An
-explicit user cache override remains explicit. A manifest cannot merely rename
+suffix. Each policy now uses a stable cache folder across runtime updates;
+existing EXE-hash folders are retained. An explicit user cache override remains
+explicit. Native shader/settings and GPU/driver checks still reject incompatible
+entries; a changed executable or dependency path can invalidate the faster warm
+manifest without deleting the underlying cache. A manifest cannot merely rename
 a package containing replacement payloads as translated-only: verification
 rejects that contradiction.
 

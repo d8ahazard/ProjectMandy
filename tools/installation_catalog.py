@@ -37,6 +37,27 @@ def _digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def runtime_handoff_ready(value,mode,archives):
+    """Deferred payload inspection is explicit and allowed only in prepared mode."""
+    if mode!='prepared' or not isinstance(value,dict):return False
+    if value.get('status')!='runtime_required' or value.get('scan_policy')!='metadata-first':return False
+    if value.get('archive_directories_complete')is not True and value.get('archive_directory_headers_complete')is not True:return False
+    if value.get('runtime_handoff_ready')is not True:return False
+    if value.get('archive_inventory_complete')is not False or value.get('nested_inventory_complete')is not False:return False
+    rows=value.get('deferred_archives')
+    if not isinstance(rows,list)or not rows or len(rows)>len(archives):return False
+    available={row['path'] for row in archives};seen=set()
+    for row in rows:
+        if not isinstance(row,dict):return False
+        name=row.get('archive');count=row.get('entries')
+        if not isinstance(name,str)or name not in available or name in seen:return False
+        if type(count)is not int or not 0<=count<=1_000_000 or not isinstance(row.get('reason'),str)or not row['reason']:return False
+        if value.get('archive_directories_complete')is not True:
+            if row.get('count_basis')!='declared-header' or row.get('table_decoded')is not False:return False
+        seen.add(name)
+    return True
+
+
 def mapping_identity():
     """Invalidate semantics automatically, without keying on renderer/UI code."""
     paths=list((REPO/'python/projectmandy_catalog').glob('*.py'))
@@ -237,6 +258,7 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
             report = _read_report(index, **expected)
             return receipt(report,True)
         pending = root/('.pending-'+uuid.uuid4().hex); pending.mkdir()
+        job = None
         request = dict(schema='ProjectMandy.CatalogPreparationRequest', version=1,
             game_directory=str(game), locale=locale, generation=generation, installation=snapshot,
             output_scope='Read-only metadata; no gameplay or user input; no reusable process authority')
@@ -245,11 +267,18 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
             runner(reader, request, pending)
             scanned=read_json(pending/'catalog.private.json')
             if scanned.get('status')!='ready':
-                if scanned.get('archive_inventory_complete') is not True:
+                if scanned.get('archive_inventory_complete') is not True and not runtime_handoff_ready(scanned,mode,snapshot['archives']):
                     raise CatalogPreparationError('Archive traversal is incomplete; inspect preparation blockers')
                 if runtime_prepare is None:
                     raise CatalogPreparationError('Installation metadata requires the loader-owned preparation-only runtime helper')
-                job=pending/'runtime-preparation';job.mkdir()
+                # A live process is bound to this exact directory/nonce. Keep
+                # rendezvous files and raw snapshot provenance outside the
+                # index generation: publishing (or retaining a failed index)
+                # must never rename the process's handoff directory.
+                jobs=root.parent/'runtime-jobs'
+                if jobs.is_symlink():raise CatalogPreparationError('Runtime preparation directory cannot be a symlink')
+                jobs.mkdir(exist_ok=True)
+                job=jobs/uuid.uuid4().hex;job.mkdir()
                 runtime=runtime_prepare(profile,job,uuid.uuid4().hex)
                 if not isinstance(runtime,dict)or runtime.get('state')!='exported':
                     raise CatalogPreparationError('Preparation-only runtime did not export a stable metadata snapshot')
@@ -276,6 +305,11 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
             pending.rename(failed)
             write_json(failed/'failure.private.json', {'state': 'blocked', 'generation': generation,
                 'reason': str(error), 'previous_generations_preserved': True,
-                'playable_game_launched': False, 'midgame_discovery_fallback': False})
+                'preparation_runtime_requested':job is not None,
+                'midgame_discovery_fallback': False})
+            if job is not None:
+                write_json(job/'failure.private.json', {'state':'blocked','generation':generation,
+                    'reason':str(error),'failed_index_report':str(failed/'failure.private.json'),
+                    'process_ownership':'launch supervisor; no termination or restart performed here'})
             raise CatalogPreparationError(str(error), failed/'failure.private.json') from error
     return receipt(report,False)
