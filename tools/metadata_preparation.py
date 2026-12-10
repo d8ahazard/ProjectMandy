@@ -29,6 +29,9 @@ GENERATION_INSTABILITY = frozenset((
     'Pedtype policy changed before static publication',
     'Cached text controls changed during preparation',
     'Primary label metadata changed during capture',
+    'Bank/node metadata changed across capture',
+    'Item primary label mapping changed across text capture',
+    'Cached TextStore bank generation changed across wardrobe batches',
     'Model registry/pool changed during full census',
     'Model key/token/exclusion arrays changed during census',
     'Model identity/type changed during census',
@@ -231,6 +234,7 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
     from projectmandy_wardrobe.registry import collect as collect_leaves
     from weapon_names_probe import check_profiles
     from weapon_names_probe import primary_label_keys,collect_weapon_display_names
+    from wardrobe_names_probe import collect_wardrobe_display_names
     from projectmandy_catalog.prepared_names import weapon_display_snapshot
     from qualify_features import registered_weapons,registered_weapon_groups,original_spans
     import feature_vehicle_registry
@@ -296,6 +300,8 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
             keys=registered_weapons(reader,title);groups=registered_weapon_groups(reader,title,keys)
             label_keys,label_scope=primary_label_keys(reader,title,set(keys))
             anchors={int(row['key'],0):row['text']for row in controls.get('controls',[])[:8]}
+            wardrobe_names=collect_wardrobe_display_names(reader,title,dict(items,title_sha256=live.TITLE_SHA256),
+                locale,runtime_module=runtime_module,anchors=anchors)
             names=collect_weapon_display_names(reader,title,set(keys),locale,runtime_module=runtime_module,anchors=anchors)
             display_names=weapon_display_snapshot(names,set(keys),locale=locale,title_sha256=live.TITLE_SHA256)
             weapon_report=dict(schema='ProjectMandy.RegisteredWeapons',version=1,complete=True,read_only=True,no_native_calls=True,
@@ -313,8 +319,8 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
                 raise ValueError('Pedtype policy changed before static publication')
             check_profiles(reader,title,runtime_module);_check_layout(reader,title);process.verify()
             if identity(receipt['pid']) != receipt['identity']: raise ValueError('Preparation identity changed before static publication')
-            return items,leaves,controls,weapon_report,vehicle_report,ped_models,pedtype_policy
-        items,leaves,controls,weapon_report,vehicle_report,ped_models,pedtype_policy = retry_generation_snapshot(
+            return items,leaves,controls,weapon_report,vehicle_report,ped_models,pedtype_policy,wardrobe_names
+        items,leaves,controls,weapon_report,vehicle_report,ped_models,pedtype_policy,wardrobe_names = retry_generation_snapshot(
             snapshot_attempt,deadline=overall_deadline,emit=emit)
         item_path=jobdir/'item-definitions.private.json';leaf_path=jobdir/'registered-leaves.private.json'
         write_json(item_path,dict(items,title_sha256=live.TITLE_SHA256))
@@ -324,9 +330,11 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
         vehicle_path=jobdir/'registered-vehicles.private.json';write_json(vehicle_path,vehicle_report)
         model_path=jobdir/'registered-ped-models.private.json';write_json(model_path,ped_models)
         policy_path=jobdir/'pedtype-policy.private.json';write_json(policy_path,pedtype_policy)
+        wardrobe_names_path=jobdir/'wardrobe-display-names.private.json';write_json(wardrobe_names_path,wardrobe_names)
         write_json(jobdir/'ack.json',dict(ack,state='exported'))
         return dict(state='exported',item_definitions=str(item_path),registered_leaves=str(leaf_path),
             pedtype_policy=str(policy_path),text_controls=str(text_path),registered_weapons=str(weapon_path),registered_vehicles=str(vehicle_path),registered_ped_models=str(model_path),
+            wardrobe_display_names=str(wardrobe_names_path),
             title_sha256=live.TITLE_SHA256)
     except BaseException as error:
         write_json(jobdir/'failure.private.json',dict(state='failed',reason=str(error),read_only=True))

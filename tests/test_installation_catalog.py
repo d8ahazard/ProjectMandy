@@ -5,11 +5,12 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
-from installation_catalog import CatalogPreparationError, archive_inventory, prepare_installation, validate_report
+from installation_catalog import CatalogPreparationError, archive_inventory, prepare_installation, validate_report,mapping_identity
 from pm_runtime import PRIVATE
 
 
@@ -32,6 +33,93 @@ def report(title='abc', generation='generation'):
 
 
 class InstallationCatalogTests(unittest.TestCase):
+    def test_prepared_deferred_archives_require_exact_current_header_evidence(self):
+        value=report();value.update(catalog_mode='prepared',status='prepared',prepared_metadata_only=True,
+            trainer_ready=False,coverage_complete=False,archive_inventory_complete=False)
+        evidence=dict(schema=value['schema'],version=1,title_sha256='abc',locale='en-US',generation=value['generation'],
+            status='runtime_required',scan_policy='metadata-first',archive_directory_headers_complete=True,
+            archive_directories_complete=False,archive_inventory_complete=False,nested_inventory_complete=False,
+            runtime_handoff_ready=True,deferred_archives=[dict(archive='invented.rpf',entries=42,
+                reason='Synthetic deferred payloads',count_basis='declared-header',table_decoded=False)])
+        value['archive_preparation']=evidence;archives=[dict(path='invented.rpf')]
+        validate_report(value,title_sha256='abc',locale='en-US',allow_unresolved=True,expected_archives=archives)
+        for failure in ('missing','bad-headers','unknown-archive','wrong-title','wrong-locale','wrong-generation','no-current-snapshot'):
+            invalid=copy.deepcopy(value);expected=archives
+            if failure=='missing':invalid.pop('archive_preparation')
+            elif failure=='bad-headers':invalid['archive_preparation']['archive_directory_headers_complete']=False
+            elif failure=='unknown-archive':invalid['archive_preparation']['deferred_archives'][0]['archive']='unregistered.rpf'
+            elif failure=='wrong-title':invalid['archive_preparation']['title_sha256']='other-title'
+            elif failure=='wrong-locale':invalid['archive_preparation']['locale']='fr-FR'
+            elif failure=='wrong-generation':invalid['archive_preparation']['generation']='another-generation'
+            elif failure=='no-current-snapshot':expected=None
+            with self.subTest(failure=failure),self.assertRaises(CatalogPreparationError):
+                validate_report(invalid,title_sha256='abc',locale='en-US',allow_unresolved=True,expected_archives=expected)
+        qualification=copy.deepcopy(value)
+        qualification.update(catalog_mode='qualification',status='qualification',qualification_session=True,disposable_data=True)
+        with self.assertRaises(CatalogPreparationError):
+            validate_report(qualification,title_sha256='abc',locale='en-US',allow_unresolved=True,expected_archives=archives)
+        with self.assertRaises(CatalogPreparationError):validate_report(value,title_sha256='abc',locale='en-US')
+
+    def test_mapping_identity_includes_metadata_producers_only(self):
+        with tempfile.TemporaryDirectory()as td:
+            root=Path(td);(root/'tools').mkdir()
+            names=('weapon_names_probe.py','feature_vehicle_registry.py','wardrobe_names_probe.py','unrelated_ui.py')
+            for name in names:(root/'tools'/name).write_text('# invented mapper')
+            with mock.patch('installation_catalog.REPO',root):first=mapping_identity()
+            self.assertEqual(set(first),{'tools/'+name for name in names[:-1]})
+            (root/'tools/wardrobe_names_probe.py').write_text('# changed metadata producer')
+            with mock.patch('installation_catalog.REPO',root):second=mapping_identity()
+            self.assertNotEqual(first,second)
+
+    def test_mapping_provenance_references_cannot_point_to_missing_graph(self):
+        value=report();value['items'][0].update(qualifier_ancestry_keys=['0x0000000b'],pedtype_policy_key=None)
+        with self.assertRaisesRegex(CatalogPreparationError,'provenance table'):
+            validate_report(value,title_sha256='abc',locale='en-US')
+
+    def test_prepared_wardrobe_names_require_locale_and_item_projection(self):
+        title='a'*64;value=report(title=title)
+        source=dict(kind='localized',origin='preparation_textstore',domain='wardrobe',producer='read_only_typed_TextStore',
+            runtime_text_verified=True,key=17,title_sha256=title,locale='en-US',producer_sha256='b'*64,item_projection_sha256='c'*64)
+        value['items'][0]['label_source']=source
+        validate_report(value,title_sha256=title,locale='en-US')
+        for key,replacement in (('locale','fr-FR'),('item_projection_sha256',None)):
+            invalid=copy.deepcopy(value);invalid['items'][0]['label_source'][key]=replacement
+            with self.subTest(key=key),self.assertRaisesRegex(CatalogPreparationError,'exact name'):
+                validate_report(invalid,title_sha256=title,locale='en-US')
+
+    def test_default_offline_parse_finishes_before_runtime_and_is_not_repeated(self):
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home=Path(td);game=home/'game';game.mkdir();(game/'game_scarlett_master.exe').write_bytes(b'Invented runtime')
+            header=bytearray(64);header[:4]=b'9FPR';struct.pack_into('<I',header,4,64);(game/'invented.rpf').write_bytes(header)
+            profile=dict(game=str(game),catalog_directory=str(home/'catalog'));events=[]
+            parsed=([],{},[])
+            def scan(tool,request,output):
+                events.append('reader')
+                (output/'catalog.private.json').write_text(json.dumps(dict(status='blocked',archive_inventory_complete=True)))
+            def parse(output,*,emit=None):events.append('offline-parse');return parsed
+            def runtime(spec,job,nonce):events.append('runtime');return dict(state='exported')
+            def finalize(request,output,snapshot,*,preparsed=None):
+                events.append('join');self.assertIs(preparsed,parsed)
+                (output/'catalog.private.json').write_text(json.dumps(report(request['installation']['title_sha256'],request['generation'])))
+            with mock.patch('installation_mapping._metadata',side_effect=parse)as parser,mock.patch('installation_mapping.finalize',side_effect=finalize):
+                result=prepare_installation(profile,runner=scan,runtime_prepare=runtime)
+                self.assertTrue(result['ready']);self.assertEqual(parser.call_count,1)
+                self.assertTrue(prepare_installation(profile,runner=scan,runtime_prepare=runtime)['reused'])
+                self.assertEqual(parser.call_count,1)
+            self.assertEqual(events,['reader','offline-parse','runtime','join'])
+
+    def test_offline_parse_failure_never_starts_runtime(self):
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home=Path(td);game=home/'game';game.mkdir();(game/'game_scarlett_master.exe').write_bytes(b'Invented runtime')
+            header=bytearray(64);header[:4]=b'9FPR';struct.pack_into('<I',header,4,64);(game/'invented.rpf').write_bytes(header)
+            def scan(tool,request,output):
+                (output/'catalog.private.json').write_text(json.dumps(dict(status='blocked',archive_inventory_complete=True)))
+            runtime=mock.Mock()
+            with mock.patch('installation_mapping._metadata',side_effect=ValueError('Invented decode failure')):
+                with self.assertRaisesRegex(CatalogPreparationError,'Invented decode failure'):
+                    prepare_installation(dict(game=str(game),catalog_directory=str(home/'catalog')),runner=scan,runtime_prepare=runtime)
+            runtime.assert_not_called()
+
     def test_coverage_and_mapping_are_both_required(self):
         value = report()
         validate_report(value, title_sha256='abc', locale='en-US')
@@ -76,6 +164,7 @@ class InstallationCatalogTests(unittest.TestCase):
             self.assertEqual(first['state'],'prepared');self.assertFalse(first['trainer_ready']);self.assertFalse(first['coverage_complete'])
             self.assertTrue(second['reused']);self.assertEqual(len(calls),1)
             value=json.loads(Path(first['index_file']).read_text());self.assertEqual(len(value['items']),4)
+            self.assertNotIn('\n ',Path(first['index_file']).read_text())
             self.assertNotIn('disposable_data',value);self.assertNotIn('qualification_session',value)
             with self.assertRaises(CatalogPreparationError):validate_report(value,title_sha256=value['title_sha256'],locale='en-US')
 

@@ -2074,6 +2074,22 @@
     {
       "source": "tests/test_shared_storage_root.py",
       "path": "tests/test_shared_storage_root.py"
+    },
+    {
+      "source": "tools/wardrobe_names_probe.py",
+      "path": "tools/wardrobe_names_probe.py"
+    },
+    {
+      "source": "python/projectmandy_catalog/prepared_garment_names.py",
+      "path": "python/projectmandy_catalog/prepared_garment_names.py"
+    },
+    {
+      "source": "tests/test_prepared_garment_names.py",
+      "path": "tests/test_prepared_garment_names.py"
+    },
+    {
+      "source": "tests/test_catalog_provenance.py",
+      "path": "tests/test_catalog_provenance.py"
     }
   ]
 }

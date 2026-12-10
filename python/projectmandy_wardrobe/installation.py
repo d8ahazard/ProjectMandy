@@ -6,11 +6,52 @@ the loader against the user's installation before playable gameplay starts.
 from __future__ import annotations
 import hashlib
 import json
+import re
 from pathlib import Path
 
 SCHEMA = 'ProjectMandy.InstallationCatalog'
 DOMAINS = ('wardrobe', 'weapons', 'vehicles')
 DISPOSITIONS = ('selectable', 'non_player', 'unresolved')
+
+
+def validate_qualifier_provenance(report):
+    """Validate references, never promote provenance presence to eligibility."""
+    graph=report.get('qualifier_provenance');rows=report.get('items',[])
+    if not isinstance(rows,list) or len(rows)>1_000_000 or any(not isinstance(row,dict)for row in rows):
+        raise ValueError('Catalog qualifier references require a bounded item list')
+    if graph is None:
+        if any('qualifier_ancestry_keys'in row or 'pedtype_policy_key'in row for row in rows):
+            raise ValueError('Catalog qualifier references have no provenance table')
+        return
+    if (not isinstance(graph,dict) or set(graph)!={'schemaVersion','ancestors','policies'}
+            or type(graph['schemaVersion'])is not int or graph['schemaVersion']!=1
+            or not isinstance(graph['ancestors'],dict) or len(graph['ancestors'])>262144
+            or not isinstance(graph['policies'],dict) or len(graph['policies'])>262144):
+        raise ValueError('Catalog qualifier provenance table is invalid or unbounded')
+    ancestors,policies=graph['ancestors'],graph['policies']
+    def digest(value):
+        return hashlib.sha256(json.dumps(value,ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(',',':')).encode('utf-8')).hexdigest()
+    for reference,node in ancestors.items():
+        if (not isinstance(reference,str) or not re.fullmatch(r'0x[0-9a-f]{8}(?:\.[0-9a-f]{64})?',reference)
+                or not isinstance(node,dict) or identity(node.get('key'))!=reference.split('.')[0]
+                or not isinstance(node.get('qualifiers'),(dict,list))
+                or ('qualifier_records'in node and not isinstance(node['qualifier_records'],list))):
+            raise ValueError('Catalog qualifier ancestor has an invalid identity or payload')
+        if '.'in reference and reference.split('.')[1]!=digest(node):
+            raise ValueError('Catalog qualifier variant digest does not match its payload')
+    for reference,policy in policies.items():
+        if not isinstance(reference,str) or not isinstance(policy,dict) or reference!=digest(policy):
+            raise ValueError('Catalog qualifier policy digest does not match its payload')
+    for row in rows:
+        if row.get('domain')!='wardrobe':continue
+        refs=row.get('qualifier_ancestry_keys');policy=row.get('pedtype_policy_key')
+        if ('qualifier_ancestry'in row or 'pedtype_policy'in row or not isinstance(refs,list) or len(refs)>32
+                or any(not isinstance(reference,str) or reference not in ancestors for reference in refs)
+                or len(set(refs))!=len(refs) or 'pedtype_policy_key'not in row
+                or (policy is not None and (not isinstance(policy,str) or policy not in policies))):
+            raise ValueError('Catalog item has missing, ambiguous or invalid qualifier references')
+        if refs and identity(ancestors[refs[0]]['key'])!=identity(row.get('native_key')):
+            raise ValueError('Catalog item qualifier ancestry starts at another definition')
 
 
 def identity(value):
@@ -67,6 +108,7 @@ def load(request):
     rows = report.get('items')
     if not isinstance(rows, list) or len(rows) > 1_000_000:
         raise ValueError('Installation item list is missing or unbounded')
+    validate_qualifier_provenance(report)
     actual = {domain: {kind: 0 for kind in DISPOSITIONS} for domain in DOMAINS}
     seen = set()
     for row in rows:

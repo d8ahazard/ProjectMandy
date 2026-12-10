@@ -6,13 +6,66 @@ import unittest
 from unittest import mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'python'))
-from installation_mapping import select_locale,finalize,reconcile_garments
+from installation_mapping import select_locale,finalize,reconcile_garments,_metadata,_write_catalog
 from installation_catalog import validate_report,CatalogPreparationError
 from projectmandy_catalog.weapons import joaat
 from projectmandy_catalog import pedtype
 
 
 class LocaleMappingTests(unittest.TestCase):
+    def test_compact_catalog_publication_preserves_previous_on_failure(self):
+        with tempfile.TemporaryDirectory()as td:
+            target=Path(td)/'catalog.private.json';target.write_text('{"previous":true}')
+            for invalid,limit in (({'nonfinite':float('nan')},1024),({'too_large':'x'*100},8)):
+                with self.subTest(invalid=invalid),self.assertRaises(ValueError):_write_catalog(target,invalid,limit=limit)
+                self.assertEqual(json.loads(target.read_text()),{'previous':True})
+                self.assertEqual(list(Path(td).glob('*.tmp')),[])
+            _write_catalog(target,{'label':'Invented','rows':[1,2]})
+            self.assertEqual(target.read_text(),'\u007b"label":"Invented","rows":[1,2]}\n')
+    def test_offline_progress_has_counts_and_remains_in_files_stage(self):
+        with tempfile.TemporaryDirectory()as td:
+            folder=Path(td);(folder/'metadata').mkdir();(folder/'metadata/invented.xml').write_text('<invented/>')
+            (folder/'archive-inventory.private.json').write_text(json.dumps([
+                dict(archive='invented.rpf',entry='0',kind='xml',payload='invented.xml')]))
+            progress=[]
+            documents,_,_=_metadata(folder,emit=lambda line,**kw:progress.append(json.loads(line[len('LARP_STAGE '):])))
+            self.assertEqual(len(documents),1)
+            self.assertEqual((progress[0]['completed'],progress[-1]['completed'],progress[-1]['total']),(0,1,1))
+            self.assertTrue(all(row['stage']=='files' for row in progress))
+            self.assertIn('1 documents',progress[-1]['message'])
+
+    def test_offline_aggregate_budget_and_path_checks_still_apply(self):
+        with tempfile.TemporaryDirectory()as td:
+            folder=Path(td);(folder/'metadata').mkdir();(folder/'metadata/invented.xml').write_text('<invented/>')
+            inventory=folder/'archive-inventory.private.json'
+            inventory.write_text(json.dumps([dict(archive='invented.rpf',entry='0',kind='xml',payload='invented.xml')]))
+            with self.assertRaisesRegex(ValueError,'aggregate input byte budget'):_metadata(folder,byte_limit=1)
+            (folder/'outside.xml').write_text('<invented/>')
+            inventory.write_text(json.dumps([dict(archive='invented.rpf',entry='0',kind='xml',payload='../outside.xml')]))
+            with self.assertRaisesRegex(ValueError,'escapes'):_metadata(folder)
+
+    def test_deferred_archive_is_accounted_without_a_fabricated_item_entry(self):
+        with tempfile.TemporaryDirectory()as td:
+            folder=Path(td)
+            rows=[dict(archive='invented-assets.rpf',kind='deferred_archive',entries=42,
+                directory_complete=False,nested_inventory_complete=False,reason='Synthetic deferred directory'),
+                dict(archive='invented-metadata.rpf',entry='5',kind='other')]
+            (folder/'archive-inventory.private.json').write_text(json.dumps(rows))
+            documents,pools,errors=_metadata(folder)
+            self.assertEqual(documents,[]);self.assertEqual(dict(pools),{})
+            self.assertEqual(errors,[dict(source=dict(archive='invented-assets.rpf'),kind='deferred_archive',
+                entries=42,error='Synthetic deferred directory')])
+
+    def test_malformed_inventory_items_remain_bounded_schema_failures(self):
+        invalid=({},dict(archive='invented.rpf',kind='other'),
+            dict(archive='invented.rpf',kind='deferred_archive',entries=-1),
+            dict(archive='invented.rpf',kind='deferred_archive',entries=1,payload='invented.bin'))
+        with tempfile.TemporaryDirectory()as td:
+            folder=Path(td)
+            for row in invalid:
+                (folder/'archive-inventory.private.json').write_text(json.dumps([row]))
+                with self.subTest(row=row),self.assertRaises(ValueError):_metadata(folder)
+
     def banks(self):
         def row(text,key):return dict(text=text,source=dict(archive='invented.rpf',entry=str(key)))
         return {'a':{i:[row('Text '+str(i),i)]for i in range(1,6)},
@@ -47,7 +100,8 @@ class FinalizerIntegrationTests(unittest.TestCase):
         pools={'invented.rpf:language':{key:[dict(text=text,source=source)]for key,text in
             ((1,'Control one'),(2,'Control two'),(3,'Control three'),(4,'Control four'),(101,'Invented jacket'),(102,'Invented launcher'))}}
         with tempfile.TemporaryDirectory()as td:
-            folder=Path(td);(folder/'catalog.private.json').write_text(json.dumps(dict(archive_inventory_complete=True,archive_entries=3)))
+            folder=Path(td);(folder/'catalog.private.json').write_text(json.dumps(dict(archive_inventory_complete=True,archive_entries=3,
+                title_sha256=title,locale='en-US',generation='invented-generation')))
             runtime=dict(state='exported',title_sha256=title)
             def report(key,schema,**fields):
                 path=folder/(key+'.json');path.write_text(json.dumps(dict(schema=schema,version=1,title_sha256=title,read_only=True,**fields)));runtime[key]=str(path)
@@ -64,6 +118,7 @@ class FinalizerIntegrationTests(unittest.TestCase):
             request=dict(installation=dict(title_sha256=title),locale='en-US',generation='invented-generation')
             with mock.patch('installation_mapping._metadata',return_value=(documents,pools,[])),mock.patch('projectmandy_wardrobe.service.category_info',return_value=dict(kind='clothing',label='Jackets')):
                 value=finalize(request,folder,runtime)
+            self.assertEqual(value['archive_preparation']['title_sha256'],title)
             self.assertEqual(value['domains']['wardrobe'],dict(discovered=1,resolved=1,non_player=0,unresolved=0))
             self.assertEqual(value['domains']['weapons']['resolved'],1);self.assertEqual(value['domains']['vehicles']['unresolved'],1)
             clothing=next(row for row in value['items']if row['domain']=='wardrobe')
@@ -71,6 +126,27 @@ class FinalizerIntegrationTests(unittest.TestCase):
             self.assertEqual(next(row for row in value['items']if row['domain']=='weapons')['label_source']['key'],102)
             self.assertFalse(value['coverage_complete']);self.assertEqual(value['status'],'blocked')
             with self.assertRaises(CatalogPreparationError):validate_report(value,title_sha256=title,locale='en-US')
+
+            # Passing the pre-game parse must never repeat file/name discovery.
+            with mock.patch('installation_mapping._metadata',side_effect=AssertionError('Unexpected rescan')),mock.patch('projectmandy_wardrobe.service.category_info',return_value=dict(kind='clothing',label='Jackets')):
+                cached=finalize(request,folder,runtime,preparsed=(documents,pools,[]))
+            self.assertEqual(cached['items'],value['items'])
+            self.assertEqual(cached['domains'],value['domains'])
+
+            report('wardrobe_display_names','ProjectMandy.PreparedGarmentNames',no_native_calls=True)
+            prepared_labels={101:dict(text='Invented jacket',source=dict(pools['invented.rpf:language'][101][0]['source'],kind='localized',key=101))}
+            with mock.patch('projectmandy_catalog.prepared_garment_names.labels_from_snapshot',return_value=prepared_labels)as names,mock.patch('projectmandy_wardrobe.service.category_info',return_value=dict(kind='clothing',label='Jackets')):
+                named=finalize(request,folder,runtime,preparsed=(documents,pools,[]))
+            names.assert_called_once()
+            self.assertEqual(names.call_args.kwargs,dict(locale='en-US',title_sha256=title))
+            self.assertEqual(named['domains'],value['domains'])
+            with mock.patch('projectmandy_catalog.prepared_garment_names.labels_from_snapshot',return_value={101:dict(text='Contradiction')}):
+                with self.assertRaisesRegex(ValueError,'contradicts'):
+                    finalize(request,folder,runtime,preparsed=(documents,pools,[]))
+            runtime.pop('wardrobe_display_names')
+            wrong=dict(request,installation=dict(title_sha256='other-title'))
+            with self.assertRaisesRegex(ValueError,'report identity differs'):
+                finalize(wrong,folder,runtime,preparsed=(documents,pools,[]))
 
             # A stable enumeration may account an unavailable qualifier without
             # discarding its definition or promoting it to application authority.

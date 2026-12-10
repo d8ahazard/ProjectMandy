@@ -112,7 +112,9 @@ class MetadataPreparationTests(unittest.TestCase):
     def test_bad_layout_decode_pointer_budget_and_identity_errors_are_not_retried(self):
         for error in (ValueError('Mapped preparation metadata layout differs'),ValueError('Invalid qualifier encoding'),
                       Refusal('Noncanonical/null pointer or invalid size'),Refusal('Read budget exhausted'),
-                      ValueError('Preparation identity changed before snapshot attempt')):
+                      ValueError('Preparation identity changed before snapshot attempt'),
+                      Refusal('Mapped TextStore detour changed during qualification'),
+                      Refusal('Accessor qualification changed across text capture')):
             attempt=mock.Mock(side_effect=error)
             with self.subTest(error=str(error)),self.assertRaises(type(error)):
                 retry_generation_snapshot(attempt,deadline=10,clock=lambda:0,sleep=lambda _:None)

@@ -7,9 +7,31 @@ and every ordinary item has exact naming/category/application relationships.
 from __future__ import annotations
 from collections import defaultdict
 import json
+import os
 from pathlib import Path
 import sys
-from pm_runtime import REPO,read_json,write_json
+import time
+import uuid
+from pm_runtime import REPO,read_json
+
+
+def _write_catalog(path,value,limit=128 << 20):
+    """Compact, bounded atomic publication without a giant encoded copy."""
+    path=Path(path);pending=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+    encoded=0
+    try:
+        with pending.open('xb')as stream:
+            for chunk in json.JSONEncoder(ensure_ascii=False,allow_nan=False,separators=(',',':')).iterencode(value):
+                raw=chunk.encode('utf-8');encoded+=len(raw)
+                if encoded+1>limit:raise ValueError('Catalog output exceeds its128MiB publication bound')
+                stream.write(raw)
+            stream.write(b'\n');stream.flush();os.fsync(stream.fileno())
+        for attempt in range(21):
+            try:os.replace(pending,path);break
+            except PermissionError:
+                if attempt==20:raise
+                time.sleep(.025)
+    finally:pending.unlink(missing_ok=True)
 
 
 def _private_child(base,name,limit):
@@ -46,30 +68,71 @@ def select_locale(pools,controls):
     return labels,dict(ready=True,source_family=ident,controls=len(controls),labels=len(labels),conflicting_keys=conflicts)
 
 
-def _metadata(directory):
+def _metadata(directory, *, emit=None, byte_limit=1 << 30):
+    """Read local files before starting a runtime; the result is launch-local.
+
+    Aggregate encoded input is bounded independently of each file's existing
+    bound. This is not a claim that decoded Python objects occupy that size.
+    """
+    directory=Path(directory)
+    if type(byte_limit)is not int or not 0<byte_limit<=1 << 30:raise ValueError('Offline metadata byte budget exceeds1GiB')
     sys.path.insert(0,str(REPO/'python'))
     from projectmandy_catalog.text_table import parse
     rows=read_json(_private_child(directory,'archive-inventory.private.json',128 << 20))
     if not isinstance(rows,list)or len(rows)>2_000_000:raise ValueError('Archive inventory exceeds its preparation bound')
-    pools=defaultdict(lambda:defaultdict(list));documents=[];errors=[]
-    for row in rows:
+    pools=defaultdict(lambda:defaultdict(list));documents=[];errors=[];encoded_bytes=0;label_count=0
+    started=time.monotonic();last_progress=started-1
+    def progress(completed,force=False):
+        nonlocal last_progress
+        now=time.monotonic()
+        if emit and (force or now-last_progress>=1):
+            message=f'Resolving installed metadata: {completed:,}/{len(rows):,} entries; {len(documents):,} documents; {label_count:,} labels; {encoded_bytes//(1<<20):,}MiB; {now-started:.0f}s elapsed'
+            emit('LARP_STAGE '+json.dumps(dict(stage='files',state='running',message=message,
+                completed=completed,total=len(rows)),separators=(',',':')),flush=True)
+            last_progress=now
+    def source_file(base,name,limit):
+        nonlocal encoded_bytes
+        path=_private_child(base,name,limit)
+        encoded_bytes+=path.stat().st_size
+        if encoded_bytes>byte_limit:raise ValueError('Offline metadata exceeds its aggregate input byte budget')
+        return path
+    progress(0,True)
+    for ordinal,row in enumerate(rows,1):
+        progress(ordinal-1)
+        if not isinstance(row,dict) or not isinstance(row.get('archive'),str) or not row['archive']:
+            raise ValueError('Archive inventory row has no valid archive identity')
+        if row.get('kind')=='deferred_archive':
+            # This is a directory coverage record, not an archive item. The
+            # reader deliberately does not invent an entry ID for an unopened
+            # table. Retain its dependency in the ledger without parsing it as
+            # a payload or claiming those entries were enumerated.
+            count=row.get('entries')
+            if type(count)is not int or not 0<=count<=2_000_000 or any(row.get(k)for k in ('payload','typed')):
+                raise ValueError('Deferred archive coverage record exceeds its schema')
+            errors.append(dict(source=dict(archive=row['archive']),kind='deferred_archive',entries=count,
+                error=row.get('reason')or'Directory and payload traversal deferred to local preparation'))
+            continue
+        if type(row.get('entry'))not in (str,int) or row['entry']=='':
+            raise ValueError('Archive item has no valid entry identity')
         source={key:row[key]for key in ('archive','entry')}
         if row.get('error'):errors.append(dict(source,error=row['error']))
         payload=row.get('payload')
         if payload and row.get('kind')=='meta7a':
-            raw=_private_child(directory/'metadata',payload,64 << 20).read_bytes()
+            raw=source_file(directory/'metadata',payload,64 << 20).read_bytes()
             try:text=parse(raw)
             except ValueError:pass # Non-text self-describing resources are handled by their typed decoder.
             else:
                 family=row['archive']+':'+row['entry'].split('/')[0]
                 for key,value in text['labels'].items():pools[family][key].append(dict(text=value,source=source))
+                label_count+=len(text['labels'])
         if payload and row.get('kind')=='xml':
-            raw=_private_child(directory/'metadata',payload,64 << 20).read_bytes()
+            raw=source_file(directory/'metadata',payload,64 << 20).read_bytes()
             documents.append(({'_projectmandy_model_xml':raw},source))
         typed=row.get('typed')
         if typed:
-            doc=read_json(_private_child(directory/'metadata',typed,256 << 20))
+            doc=read_json(source_file(directory/'metadata',typed,256 << 20))
             documents.append((doc,source))
+    progress(len(rows),True)
     return documents,pools,errors
 
 
@@ -108,13 +171,17 @@ def reconcile_garments(offline,registered):
         routing_conflicts=[dict(native_key=f'0x{k:08x}',blockers=v)for k,v in conflicts.items()if k not in missing])
 
 
-def finalize(request,directory,runtime):
+def finalize(request,directory,runtime,*,preparsed=None):
     """Generate the actual mapping ledger; unresolved definitions never vanish."""
     sys.path.insert(0,str(REPO/'python'))
     from projectmandy_catalog import garments,weapons,vehicles,pedtype,ped_models
     from projectmandy_wardrobe.service import category_info
     directory=Path(directory);scanned=read_json(directory/'catalog.private.json')
     title=request['installation']['title_sha256']
+    for name,expected in (('title_sha256',title),('locale',request['locale']),('generation',request['generation'])):
+        if scanned.get(name)!=expected:raise ValueError('Installed metadata report identity differs from preparation request: '+name)
+    from installation_catalog import ARCHIVE_PREPARATION_FIELDS
+    archive_preparation={name:scanned[name]for name in ARCHIVE_PREPARATION_FIELDS if name in scanned}
     if runtime.get('title_sha256')!=title:raise ValueError('Preparation runtime belongs to a different installation')
     itemdb=_runtime_report(runtime,'item_definitions','ProjectMandy.ItemDefinitions',title)
     leaves=_runtime_report(runtime,'registered_leaves','ProjectMandy.RegisteredLeaves',title)
@@ -126,8 +193,19 @@ def finalize(request,directory,runtime):
     for leaf in leaves['items']:
         if leaf.get('pedtype_policy') != policy:
             raise ValueError('Prepared leaf body mapping does not carry the matching qualified pedtype policy')
-    documents,pools,errors=_metadata(directory)
+    documents,pools,parse_errors=_metadata(directory) if preparsed is None else preparsed
+    # Derived join errors belong to this attempt, not the reusable parse input.
+    errors=list(parse_errors)
     labels,locale=select_locale(pools,text.get('controls',[]))
+    wardrobe_display=None
+    if runtime.get('wardrobe_display_names'):
+        from projectmandy_catalog.prepared_garment_names import labels_from_snapshot
+        wardrobe_display=_runtime_report(runtime,'wardrobe_display_names','ProjectMandy.PreparedGarmentNames',title)
+        prepared_labels=labels_from_snapshot(wardrobe_display,itemdb,locale=request['locale'],title_sha256=title)
+        for key,named in prepared_labels.items():
+            if key in labels and labels[key]['text']!=named['text']:
+                raise ValueError('Prepared wardrobe text contradicts an exact installed label')
+            labels[key]=named
     weapon_records=[];vehicle_records=[];offline_garments=[];model_references=[];ped_records=[]
     for document,source in documents:
         if '_projectmandy_model_xml'in document:
@@ -140,7 +218,7 @@ def finalize(request,directory,runtime):
         offline_garments.extend(garments.collect(document,source))
     installed_garments=garments.resolve(offline_garments,pedtype_policy=policy)
     leaf_union,conflicts,garment_coverage=reconcile_garments(installed_garments,leaves['items'])
-    garment=garments.finalize(leaf_union,itemdb,labels,category_info)
+    garment=garments.finalize(leaf_union,itemdb,labels,category_info,title_sha256=title,locale=request['locale'])
     for row in garment['items']:
         for name in ('native_key','state','slot'):
             if isinstance(row[name],str):row[name]=int(row[name],0)
@@ -238,15 +316,18 @@ def finalize(request,directory,runtime):
     coverage=not blockers
     report=dict(schema='ProjectMandy.InstallationCatalog',version=1,status='ready'if coverage else'blocked',
         title_sha256=title,locale=request['locale'],generation=request['generation'],coverage_complete=coverage,
-        archive_inventory_complete=scanned.get('archive_inventory_complete',False),domains=domains,items=items,blockers=blockers,
+        archive_inventory_complete=scanned.get('archive_inventory_complete',False),archive_preparation=archive_preparation,
+        domains=domains,items=items,blockers=blockers,
         language_resolution=locale,source_reader=scanned.get('source_reader'),pedtype_policy=policy,
+        qualifier_provenance=garment['qualifier_provenance'],
         coverage_report=dict(archive_entries=scanned.get('archive_entries'),metadata_decode_errors=errors,
             typed_resources=sum('_projectmandy_model_xml'not in document for document,_ in documents),
             xml_model_reference_resources=sum('_projectmandy_model_xml'in document for document,_ in documents),offline_garment_definitions=len(offline_garments),garment_definition_coverage=garment_coverage,
             protected_identity_definitions=garment.get('out_of_scope',[]),protected_identity_aliases=protected_aliases,
             unmatched_appearance_aliases=unmatched,registered_vehicle_metadata=model_registry,installed_model_names=model_name_report,
-            prepared_weapon_display_names=display,installed_weapon_internal_names=internal_names,ped_model_ledger=ped_ledger,
+            prepared_weapon_display_names=display,prepared_wardrobe_display_names=wardrobe_display,
+            installed_weapon_internal_names=internal_names,ped_model_ledger=ped_ledger,
             registration_finished_proven=False,
             registration_scope='Stable preparation snapshots plus every decoded installed definition. Pipeline completion alone does not prove finished metadata registration.'))
-    write_json(directory/'catalog.private.json',report)
+    _write_catalog(directory/'catalog.private.json',report)
     return report

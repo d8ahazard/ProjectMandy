@@ -5,6 +5,8 @@ relationships are kept explicitly so a missing ancestor is never guessed.
 """
 from __future__ import annotations
 import copy
+import hashlib
+import json
 from . import pedtype as policy_rules
 
 LEAF_STRUCT = 'f795e8ba'
@@ -145,7 +147,51 @@ def resolve(definitions, *, pedtype_policy=None):
     return output
 
 
-def finalize(leaves, itemdb, labels, category_info):
+class _QualifierProvenance:
+    """Store immutable ancestor/policy evidence once, without merging variants."""
+    def __init__(self):
+        self.ancestors={};self.policies={}
+
+    def add(self, ancestry, policy):
+        if not isinstance(ancestry,list) or len(ancestry)>32:
+            raise ValueError('Garment qualifier ancestry exceeds its bound')
+        refs=[]
+        for ancestor in ancestry:
+            if not isinstance(ancestor,dict):raise ValueError('Garment qualifier ancestor must be an object')
+            key=hx(u32(ancestor.get('key')))
+            reference=key
+            existing=self.ancestors.get(reference)
+            if existing is not None and existing!=ancestor:
+                encoded=json.dumps(ancestor,ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(',',':')).encode('utf-8')
+                reference=key+'.'+hashlib.sha256(encoded).hexdigest()
+            if reference not in self.ancestors:self.ancestors[reference]=copy.deepcopy(ancestor)
+            refs.append(reference)
+        if len(self.ancestors)>262144:raise ValueError('Garment qualifier provenance exceeds its node bound')
+        policy_ref=None
+        if policy is not None:
+            encoded=json.dumps(policy,ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(',',':')).encode('utf-8')
+            policy_ref=hashlib.sha256(encoded).hexdigest()
+            if policy_ref not in self.policies:self.policies[policy_ref]=copy.deepcopy(policy)
+        return refs,policy_ref
+
+    def document(self):
+        return dict(schemaVersion=1,ancestors=self.ancestors,policies=self.policies)
+
+
+def deduplicate_qualifier_provenance(items):
+    """Convert an existing private ledger in place; preserve every item outcome."""
+    provenance=_QualifierProvenance()
+    for row in items:
+        if row.get('domain')!='wardrobe':continue
+        if 'qualifier_ancestry_keys'in row or 'pedtype_policy_key'in row:
+            raise ValueError('Ledger qualifier provenance is already referenced')
+        refs,policy_ref=provenance.add(row.get('qualifier_ancestry',[]),row.get('pedtype_policy'))
+        row.pop('qualifier_ancestry',None);row.pop('pedtype_policy',None)
+        row.update(qualifier_ancestry_keys=refs,pedtype_policy_key=policy_ref)
+    return provenance.document()
+
+
+def finalize(leaves, itemdb, labels, category_info, *, title_sha256=None, locale=None):
     """Join prepared definitions through exact native aliases to local text.
 
     `leaves` are the read-only preparation registry rows, not current-actor
@@ -188,13 +234,17 @@ def finalize(leaves, itemdb, labels, category_info):
         record = labels.get(key, labels.get(hx(key), labels.get(f'{key:08x}')))
         if not isinstance(record, dict): return None
         text, source = record.get('text'), record.get('source')
+        from .prepared_garment_names import verified_name_source
+        qualified_source = isinstance(source, dict) and (
+            bool(source.get('archive') and source.get('entry')) or
+            verified_name_source(source, title_sha256=title_sha256, locale=locale, label_key=key))
         if (not isinstance(text, str) or not text or text != text.strip() or
-                not text.isprintable() or len(text.encode('utf-8')) > 240 or
-                not isinstance(source, dict) or not source.get('archive') or not source.get('entry')):
+                not text.isprintable() or len(text.encode('utf-8')) > 240 or not qualified_source):
             return None
-        return text, dict(source, kind='localized', key=hx(key))
+        return text, dict(source, kind='localized',
+            key=key if source.get('origin') == 'preparation_textstore' else hx(key))
 
-    output = []; out_of_scope = []; seen_leaves = set(); used_aliases = set()
+    output = []; out_of_scope = []; seen_leaves = set(); used_aliases = set();provenance=_QualifierProvenance()
     for leaf in leaves:
         key, category = u32(leaf.get('key')), u32(leaf.get('category'), zero=True)
         if key in seen_leaves: raise ValueError('Duplicate prepared garment leaf')
@@ -210,6 +260,7 @@ def finalize(leaves, itemdb, labels, category_info):
             raise ValueError('Missing or unbounded resolved garment state list')
         states = [u32(value) for value in states]
         if len(set(states)) != len(states): raise ValueError('Duplicate resolved garment state')
+        ancestry_keys,policy_key=provenance.add(leaf.get('qualifier_ancestry',[]),leaf.get('pedtype_policy'))
         qualifier_metadata_verified = not (leaf.get('metadata_complete') is False
             or leaf.get('qualifier_lookup_verified') is False or leaf.get('record_snapshot_verified') is False)
         # A leaf without states is still an accounted unresolved definition.
@@ -258,9 +309,9 @@ def finalize(leaves, itemdb, labels, category_info):
                     definition_source=dict(kind='preparation_registry', native_key=hx(key)),
                     native_item_id=hx(ident) if ident else None,
                     disposition='non_player' if qualifier_metadata_verified and leaf.get('supported_body_excluded') is True and policy_rules.qualified(leaf.get('pedtype_policy')) and leaf.get('ancestry_complete') is True and info.get('kind') == 'clothing' else 'unresolved' if blockers else 'selectable', blockers=blockers,
-                    pedtype_values=leaf.get('pedtype_values', []), qualifier_ancestry=copy.deepcopy(leaf.get('qualifier_ancestry', [])),
+                    pedtype_values=leaf.get('pedtype_values', []), qualifier_ancestry_keys=ancestry_keys,
                     metadata_errors=copy.deepcopy(leaf.get('metadata_errors', [])),
-                    pedtype_policy=leaf.get('pedtype_policy'),
+                    pedtype_policy_key=policy_key,
                     proof=dict(definition_link=True, category_link=info.get('kind') == 'clothing' and bool(category),
                         state_link=bool(state), body_link=qualifier_metadata_verified and body in ('female', 'male', 'any'),
                         item_alias_link=item is not None and owner == 0,
@@ -271,7 +322,7 @@ def finalize(leaves, itemdb, labels, category_info):
     unmatched = [dict(native_item_id=hx(ident), native_key=hx(key), state=hx(state), native_owner=owner)
         for (key, state), links in aliases.items() for ident, owner, _ in links
         if (ident, key, state, owner) not in used_aliases]
-    return dict(items=output, out_of_scope=out_of_scope, unmatched_aliases=unmatched,
+    return dict(items=output, out_of_scope=out_of_scope, unmatched_aliases=unmatched,qualifier_provenance=provenance.document(),
         counts=dict(discovered=len(output), resolved=sum(row['disposition'] == 'selectable' for row in output),
             unresolved=sum(row['disposition'] == 'unresolved' for row in output), non_player=sum(row['disposition'] == 'non_player' for row in output)),
         complete=not any(row['disposition'] == 'unresolved' for row in output))

@@ -20,6 +20,7 @@ navigation_qualification vehicle_hop_qualification vehicle_controls_qualificatio
 portable_launch project_mandy qualify_features qualify_trainer spawn_qualification sandbox_qualification reload_edit research_broker shvi_home
 save_worker import_save install_save_import savegarage_import start_feature_qualifier trainer_cheat_qualification ui_preferences wardrobe_broker
 wardrobe_catalog_export wardrobe_owned_broker wardrobe_owned_export weapon_names_probe weapon_swap_qualification'''.split())
+HELPERS += ('tools/wardrobe_names_probe.py',)
 PYTHON_PACKAGES=tuple('python/'+name for name in '''projectmandy_paths.py projectmandy_save/__init__.py
 projectmandy_save/codec.py projectmandy_save/worker.py projectmandy_save/import_stage.py projectmandy_save/install_stage.py projectmandy_save/discovery.py projectmandy_wardrobe/__init__.py
 projectmandy_wardrobe/index.py projectmandy_wardrobe/paths.py projectmandy_wardrobe/registry.py projectmandy_wardrobe/service.py
@@ -30,6 +31,7 @@ projectmandy_catalog/vehicles.py projectmandy_catalog/pedtype.py projectmandy_ca
 HELPERS += ('tools/mandy.py','tools/menu.py','tools/sdk_session.py')
 PYTHON_PACKAGES += ('python/projectmandy_packages/__init__.py', 'python/projectmandy_packages/archive.py', 'python/projectmandy_packages/manifest.py', 'python/projectmandy_packages/store.py', 'python/projectmandy_sdk/__init__.py', 'python/projectmandy_sdk/client.py', 'python/projectmandy_sdk/errors.py', 'python/projectmandy_sdk/recipes.py', 'python/projectmandy_sdk/registry.py', 'python/projectmandy_simulator/__init__.py', 'python/projectmandy_simulator/host.py', 'python/projectmandy_simulator/world.py')
 PYTHON_PACKAGES += ('python/projectmandy_host/__init__.py','python/projectmandy_host/host.py')
+PYTHON_PACKAGES += ('python/projectmandy_catalog/prepared_garment_names.py',)
 CREATOR_DOCUMENTS = ('docs/sdk/LIVE_ADAPTER.md',) + ('docs/sdk/CREATOR_QUICKSTART.md', 'docs/sdk/PACKAGE_FORMAT.md', 'examples/creator-starter/README.md', 'examples/creator-starter/mandy.project.json', 'examples/creator-starter/recipe.json', 'sdk/API_REFERENCE.md', 'sdk/README.md', 'sdk/mod-manifest.schema.json')
 PAYLOAD_RELATIVE={'core':'addon/shvi_core.dll','host_dll':'addon/ProjectMandyHost.dll','trainer':'shvi/plugins/project_mandy.asi'}
 

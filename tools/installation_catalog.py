@@ -24,6 +24,9 @@ VERSION = 1
 MAPPER_VERSION = 1
 DOMAINS = ('wardrobe', 'weapons', 'vehicles')
 MAX_REPORT = 128 << 20
+ARCHIVE_PREPARATION_FIELDS=('schema','version','title_sha256','locale','generation','status','scan_policy',
+    'archive_directory_headers_complete','archive_directories_complete','archive_inventory_complete',
+    'nested_inventory_complete','runtime_handoff_ready','deferred_archives')
 
 
 class CatalogPreparationError(ValueError):
@@ -61,7 +64,8 @@ def runtime_handoff_ready(value,mode,archives):
 def mapping_identity():
     """Invalidate semantics automatically, without keying on renderer/UI code."""
     paths=list((REPO/'python/projectmandy_catalog').glob('*.py'))
-    paths += [REPO/'tools'/name for name in ('installation_catalog.py','installation_mapping.py','metadata_preparation.py','ped_model_metadata.py')]
+    paths += [REPO/'tools'/name for name in ('installation_catalog.py','installation_mapping.py','metadata_preparation.py','ped_model_metadata.py',
+        'weapon_names_probe.py','feature_vehicle_registry.py','wardrobe_names_probe.py')]
     paths += [REPO/'python/projectmandy_wardrobe'/name for name in ('installation.py','registry.py')]
     return {path.relative_to(REPO).as_posix():sha256(path)for path in sorted(paths)if path.is_file()}
 
@@ -124,7 +128,7 @@ def archive_inventory(game):
     return {'title_sha256': sha256(exe), 'title_bytes': exe.stat().st_size, 'archives': archives}
 
 
-def validate_report(value, *, title_sha256, locale, generation=None, allow_unresolved=False):
+def validate_report(value, *, title_sha256, locale, generation=None, allow_unresolved=False,expected_archives=None):
     """Completeness is counted, not inferred from a status label or item name."""
     qualification = (allow_unresolved is True and isinstance(value,dict) and value.get('catalog_mode') == 'qualification'
         and value.get('qualification_session') is True and value.get('disposable_data') is True
@@ -139,14 +143,25 @@ def validate_report(value, *, title_sha256, locale, generation=None, allow_unres
             value.get('status') != 'ready' or value.get('catalog_mode','installation') != 'installation'))):
         raise CatalogPreparationError('Catalog reader has not established complete installation coverage')
     if partial and value.get('archive_inventory_complete')is not True:
-        raise CatalogPreparationError('Qualification still requires the complete archive directory inventory')
+        evidence=value.get('archive_preparation')
+        if (not prepared or not isinstance(expected_archives,list) or not expected_archives or
+                not isinstance(evidence,dict) or set(evidence)-set(ARCHIVE_PREPARATION_FIELDS) or
+                evidence.get('schema')!=SCHEMA or evidence.get('version')!=VERSION or
+                evidence.get('title_sha256')!=title_sha256 or evidence.get('locale')!=locale or
+                evidence.get('generation')!=value.get('generation') or
+                not runtime_handoff_ready(evidence,'prepared',expected_archives)):
+            raise CatalogPreparationError('Deferred prepared archives require matching installation header/handoff evidence; qualification requires complete archives')
     if generation is not None and value.get('generation') != generation:
         raise CatalogPreparationError('Catalog generation does not match the current installation')
+    from projectmandy_wardrobe.installation import validate_qualifier_provenance
+    try:validate_qualifier_provenance(value)
+    except ValueError as error:raise CatalogPreparationError(str(error))from error
     items, domains = value.get('items'), value.get('domains')
     if not isinstance(items, list) or len(items) > 1_000_000 or not isinstance(domains, dict):
         raise CatalogPreparationError('Catalog report has no bounded item and domain inventory')
     if str(REPO/'python')not in sys.path:sys.path.insert(0,str(REPO/'python'))
     from projectmandy_catalog.prepared_names import verified_name_source
+    from projectmandy_catalog.prepared_garment_names import verified_name_source as verified_garment_name_source
     counts = {name: {'selectable': 0, 'non_player': 0, 'unresolved': 0} for name in DOMAINS}
     ids = set()
     for item in items:
@@ -162,9 +177,12 @@ def validate_report(value, *, title_sha256, locale, generation=None, allow_unres
                 raise CatalogPreparationError('Excluded/unresolved definition has no disposition explanation')
             continue
         name = item.get('label'); source = item.get('label_source', {}); proof = item.get('proof', {})
+        name_verified=verified_name_source(source,title_sha256=title_sha256)
+        if domain=='wardrobe'and isinstance(source,dict)and source.get('origin')=='preparation_textstore':
+            name_verified=verified_garment_name_source(source,title_sha256=title_sha256,locale=locale,label_key=source.get('key'))
         if (not isinstance(name, str) or not name.strip() or len(name.encode()) > 4096 or
                 name.lower().startswith(('unknown ', 'unidentified ', 'unlabeled ')) or
-                not verified_name_source(source,title_sha256=title_sha256) or
+                not name_verified or
                 not isinstance(item.get('category'), str) or not item['category'] or
                 item.get('application_mapped') is not True or
                 any(proof.get(key) is not True for key in ('definition_link', 'category_link'))):
@@ -192,11 +210,11 @@ def validate_report(value, *, title_sha256, locale, generation=None, allow_unres
     return value
 
 
-def _read_report(path, **expected):
+def _read_report(path, *, expected_archives=None,**expected):
     path = Path(path)
     if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_REPORT:
         raise CatalogPreparationError('Catalog report is absent or exceeds its size bound')
-    return validate_report(read_json(path), **expected)
+    return validate_report(read_json(path),expected_archives=expected_archives, **expected)
 
 
 def run_reader(reader, request, destination, *, timeout=1800, popen=subprocess.Popen):
@@ -248,7 +266,8 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
     stamp = {'mapper_version': MAPPER_VERSION, 'source': snapshot, 'locale': locale,
              'reader_sha256': reader.get('sha256'),'mapping_source':mapping_identity(),'catalog_mode':mode}
     generation = _digest(stamp); folder = root/generation; index = folder/'catalog.private.json'
-    expected = dict(title_sha256=snapshot['title_sha256'], locale=locale, generation=generation,allow_unresolved=partial)
+    expected = dict(title_sha256=snapshot['title_sha256'], locale=locale, generation=generation,
+        allow_unresolved=partial,expected_archives=snapshot['archives'])
     def receipt(report,reused):
         return dict(state=mode if partial else 'ready',ready=not partial,trainer_ready=not partial,
             projection_ready=True,catalog_mode=mode,generation=generation,index_file=str(index),domains=report['domains'],
@@ -271,6 +290,14 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
                     raise CatalogPreparationError('Archive traversal is incomplete; inspect preparation blockers')
                 if runtime_prepare is None:
                     raise CatalogPreparationError('Installation metadata requires the loader-owned preparation-only runtime helper')
+                # All installation file parsing precedes the runtime helper's
+                # bounded export/continue rendezvous. Retain the parsed objects
+                # only in this launch chain; never repeat the disk scan in-game.
+                preparsed=None
+                production_finalizer=finalizer is None
+                if production_finalizer:
+                    from installation_mapping import _metadata,finalize as finalizer
+                    preparsed=_metadata(pending,emit=emit)
                 # A live process is bound to this exact directory/nonce. Keep
                 # rendezvous files and raw snapshot provenance outside the
                 # index generation: publishing (or retaining a failed index)
@@ -282,19 +309,24 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
                 runtime=runtime_prepare(profile,job,uuid.uuid4().hex)
                 if not isinstance(runtime,dict)or runtime.get('state')!='exported':
                     raise CatalogPreparationError('Preparation-only runtime did not export a stable metadata snapshot')
-                if finalizer is None:
-                    from installation_mapping import finalize as finalizer
-                finalizer(request,pending,runtime)
+                if production_finalizer:
+                    finalizer(request,pending,runtime,preparsed=preparsed)
+                    preparsed=None
+                else:
+                    # Existing custom/testing finalizers retain their3-arg API.
+                    finalizer(request,pending,runtime)
             if qualification:
                 ledger=read_json(pending/'catalog.private.json')
                 ledger.update(catalog_mode=mode,qualification_session=True,disposable_data=True,trainer_ready=False,
                     status='qualification',coverage_complete=False)
-                write_json(pending/'catalog.private.json',ledger)
+                from installation_mapping import _write_catalog
+                _write_catalog(pending/'catalog.private.json',ledger)
             elif mode=='prepared':
                 ledger=read_json(pending/'catalog.private.json')
                 ledger.update(catalog_mode=mode,prepared_metadata_only=True,trainer_ready=False,status=mode,coverage_complete=False)
                 for key in ('qualification_session','disposable_data'):ledger.pop(key,None)
-                write_json(pending/'catalog.private.json',ledger)
+                from installation_mapping import _write_catalog
+                _write_catalog(pending/'catalog.private.json',ledger)
             report = _read_report(pending/'catalog.private.json', **expected)
             if archive_inventory(game) != snapshot:
                 raise CatalogPreparationError('Installation changed during catalog preparation')
