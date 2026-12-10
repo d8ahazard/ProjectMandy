@@ -6,12 +6,25 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from metadata_preparation import wait_ready,wait_prepared,continue_prepared,retry_generation_snapshot,SCHEMA
+from metadata_preparation import wait_ready,wait_prepared,continue_prepared,retry_generation_snapshot,registered_leaf_snapshot,SCHEMA
 from appearance_live_probe import Refusal,BudgetReader
 from pm_runtime import PRIVATE
 
 
 class MetadataPreparationTests(unittest.TestCase):
+    def test_stable_enumeration_does_not_advertise_unresolved_qualifiers_as_complete_metadata(self):
+        good=dict(key='synthetic.good',snapshot_complete=True,record_snapshot_verified=True,
+            metadata_complete=True,ancestry_complete=True,qualifier_lookup_verified=True)
+        bad=dict(good,key='synthetic.unresolved',metadata_complete=False,qualifier_lookup_verified=False,
+            metadata_errors=[dict(reason='unavailable-qualifier-payload')])
+        report=registered_leaf_snapshot([good,bad],'synthetic-title')
+        self.assertTrue(report['enumeration_complete']);self.assertFalse(report['metadata_complete'])
+        self.assertFalse(report['complete']);self.assertEqual(report['rows_unresolved'],1)
+        self.assertEqual(len(report['items']),2)
+        self.assertEqual(report['items'][1]['metadata_errors'][0]['reason'],'unavailable-qualifier-payload')
+        self.assertTrue(registered_leaf_snapshot([good],'synthetic-title')['complete'])
+        self.assertFalse(registered_leaf_snapshot([dict(good,snapshot_complete=False)],'synthetic-title')['complete'])
+
     def test_changed_generation_discards_attempt_and_uses_fresh_read_budget(self):
         readers=[];messages=[]
         def attempt():

@@ -63,6 +63,19 @@ def _check_layout(reader,title):
             raise ValueError('Mapped preparation metadata layout differs from the qualified title')
 
 
+def registered_leaf_snapshot(leaves,title_sha256):
+    """Separate stable enumeration from usable metadata, without dropping rows."""
+    enumeration_complete=bool(leaves) and all(row.get('snapshot_complete')is True
+        and row.get('record_snapshot_verified')is True for row in leaves)
+    unresolved=sum(row.get('metadata_complete')is not True or row.get('ancestry_complete')is not True
+        or row.get('qualifier_lookup_verified')is not True or row.get('record_snapshot_verified')is not True for row in leaves)
+    metadata_complete=enumeration_complete and unresolved==0
+    return dict(schema='ProjectMandy.RegisteredLeaves',version=1,title_sha256=title_sha256,
+        read_only=True,no_native_calls=True,enumeration_complete=enumeration_complete,
+        complete=enumeration_complete and metadata_complete,metadata_complete=metadata_complete,
+        rows_discovered=len(leaves),rows_unresolved=unresolved,items=leaves)
+
+
 def _marker(value, pid, nonce, states):
     return (isinstance(value, dict) and value.get('schema') == SCHEMA and
         type(value.get('version')) is int and value['version'] == 1 and type(value.get('pid')) is int and
@@ -206,7 +219,8 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
                     bucket=live.Bucket(reader,live.u64(root),88)
                     if bucket.groups is None or not bucket.records:
                         raise MetadataNotReady('Leaf metadata buckets are not registered during this preload hold')
-                    leaves=collect_leaves(reader,bucket,pedtype_policy=pedtype_policy)
+                    leaves=collect_leaves(reader,bucket,pedtype_policy=pedtype_policy,
+                        unavailable_qualifier_error=live.Refusal)
                     if not leaves: raise MetadataNotReady('Leaf metadata registry is empty during preload hold')
                     if reader.read(title+live.LEAF_ROOT,8)!=root: raise ValueError('Leaf metadata generation changed')
                     break
@@ -246,8 +260,7 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
             snapshot_attempt,deadline=overall_deadline,emit=emit)
         item_path=jobdir/'item-definitions.private.json';leaf_path=jobdir/'registered-leaves.private.json'
         write_json(item_path,dict(items,title_sha256=live.TITLE_SHA256))
-        write_json(leaf_path,dict(schema='ProjectMandy.RegisteredLeaves',version=1,title_sha256=live.TITLE_SHA256,
-            read_only=True,no_native_calls=True,complete=True,items=leaves))
+        write_json(leaf_path,registered_leaf_snapshot(leaves,live.TITLE_SHA256))
         text_path=jobdir/'text-controls.private.json';write_json(text_path,dict(controls,title_sha256=live.TITLE_SHA256))
         weapon_path=jobdir/'registered-weapons.private.json';write_json(weapon_path,weapon_report)
         vehicle_path=jobdir/'registered-vehicles.private.json';write_json(vehicle_path,vehicle_report)

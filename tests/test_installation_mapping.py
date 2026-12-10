@@ -72,6 +72,35 @@ class FinalizerIntegrationTests(unittest.TestCase):
             self.assertFalse(value['coverage_complete']);self.assertEqual(value['status'],'blocked')
             with self.assertRaises(CatalogPreparationError):validate_report(value,title_sha256=title,locale='en-US')
 
+            # A stable enumeration may account an unavailable qualifier without
+            # discarding its definition or promoting it to application authority.
+            leaf_path=Path(runtime['registered_leaves']);leaf_report=json.loads(leaf_path.read_text())
+            good=dict(leaf_report['items'][0],snapshot_complete=True,record_snapshot_verified=True,
+                metadata_complete=True,qualifier_lookup_verified=True)
+            bad=dict(good,key='0x00000002',metadata_complete=False,qualifier_lookup_verified=False,
+                metadata_errors=[dict(reason='unavailable-qualifier-payload',detail='Noncanonical/null pointer or invalid size')])
+            leaf_report.update(complete=False,enumeration_complete=True,metadata_complete=False,
+                rows_unresolved=1,items=[good,bad]);leaf_path.write_text(json.dumps(leaf_report))
+            item_path=Path(runtime['item_definitions']);item_report=json.loads(item_path.read_text())
+            item_report['items'].append(dict(item_key='0x00000078',primary_label_key='0x00000065',qualifier_labels={},
+                appearance_pairs=[dict(native_key='0x00000002',state='0x0000000a',native_owner=0)]))
+            item_path.write_text(json.dumps(item_report))
+            with mock.patch('installation_mapping._metadata',return_value=(documents,pools,[])),mock.patch('projectmandy_wardrobe.service.category_info',return_value=dict(kind='clothing',label='Jackets')):
+                value=finalize(request,folder,runtime)
+            self.assertEqual(value['domains']['wardrobe'],dict(discovered=2,resolved=1,non_player=0,unresolved=1))
+            clothing={row['native_key']:row for row in value['items']if row['domain']=='wardrobe'}
+            self.assertTrue(clothing[1]['application_mapped']);self.assertFalse(clothing[2]['application_mapped'])
+            self.assertEqual(clothing[2]['disposition'],'unresolved')
+            self.assertEqual(clothing[2]['metadata_errors'][0]['reason'],'unavailable-qualifier-payload')
+            self.assertIn('Preparation metadata registration is incomplete',value['blockers'])
+            self.assertFalse(value['coverage_complete']);self.assertEqual(value['status'],'blocked')
+            with self.assertRaises(CatalogPreparationError):validate_report(value,title_sha256=title,locale='en-US')
+            # Existing explicitly selected prepared mode permits accounted
+            # unresolved metadata but never labels this a trainer-ready catalog.
+            value.update(catalog_mode='prepared',prepared_metadata_only=True,trainer_ready=False,
+                status='prepared',coverage_complete=False)
+            validate_report(value,title_sha256=title,locale='en-US',allow_unresolved=True)
+
     def test_offline_missing_and_conflicting_rows_cannot_vanish(self):
         def offline(key):return dict(key=key,category=13,parent=0,state_keys=[10],pedtype_values=[22],body='female',ancestry_complete=True,source_asset=dict(archive='invented.rpf',entry='1'))
         registered=[dict(key='0x00000001',category='0x0000000e',state_keys=['0x0000000a'],pedtype_values=['0x00000016'])]

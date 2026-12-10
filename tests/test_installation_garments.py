@@ -92,6 +92,18 @@ class GarmentDefinitionsTests(unittest.TestCase):
         result=g.finalize(leaves,report,labels,self.classify);self.assertEqual(result['counts']['discovered'],1)
         self.assertEqual(result['counts']['unresolved'],1);self.assertGreaterEqual(len(result['items'][0]['blockers']),3)
 
+    def test_unresolved_prepared_qualifiers_cannot_be_selectable_or_exclude_player(self):
+        for field in ('metadata_complete','qualifier_lookup_verified','record_snapshot_verified'):
+            with self.subTest(field=field):
+                leaves,report,labels=self.prepared()
+                leaves[0].update({field:False,'supported_body_excluded':True,'pedtype_policy':POLICY,
+                    'metadata_errors':[dict(reason='unavailable-qualifier-payload',detail='Noncanonical/null pointer or invalid size')]})
+                result=g.finalize(leaves,report,labels,self.classify);row=result['items'][0]
+                self.assertFalse(result['complete']);self.assertEqual(row['disposition'],'unresolved')
+                self.assertFalse(row['proof']['body_link'])
+                self.assertEqual(row['metadata_errors'][0]['reason'],'unavailable-qualifier-payload')
+                self.assertIn('Garment qualifier metadata is unresolved or unverified',row['blockers'])
+
     def test_finalize_protected_identity_is_not_falsely_called_non_player(self):
         result=g.finalize(*self.prepared(),lambda k:dict(kind='identity',label='Hair'))
         self.assertFalse(result['items']);self.assertEqual(len(result['out_of_scope']),1)

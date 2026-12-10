@@ -21,12 +21,14 @@ class Menu:
         self.lose_reply = False
         self.wrong_actor = False
         self.incomplete_heal = False
+        self.publish_status = True
+        self.runtime_status = None
 
     def call(self, state, action, value='', *, timeout=0, request_id=None, expected_actor=None):
         if self.raise_busy:
             raise ValueError('A previous UI request is still pending')
         self.calls.append((request_id, action, value, copy.deepcopy(expected_actor)))
-        status = copy.deepcopy(self.fixture.status)
+        status = copy.deepcopy(self.runtime_status or self.fixture.status)
         if action in ('open', 'close'):
             status['open'] = action == 'open'
         elif value in ('player.read', 'player.heal'):
@@ -37,7 +39,9 @@ class Menu:
                 health['current'] = 100 if self.incomplete_heal else health['maximum']
                 if self.wrong_actor:
                     health['actor_low'] = '999'
-        self.fixture.write_status(status)
+        self.runtime_status = copy.deepcopy(status)
+        if self.publish_status:
+            self.fixture.write_status(status)
         self.replies[request_id] = dict(id=request_id, ok=True, result=status)
         if self.lose_reply:
             raise OSError('PRIVATE PATH must never escape')
@@ -170,6 +174,61 @@ class HostTests(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.result['current'],200)
         self.assertEqual(self.menu.calls[-1][3],dict(low='123',high='456',revision='2'))
+
+    def unpublished_read(self):
+        self.status['sdk_health'].update(available=False, revision='0', actor_low='0',actor_high='0',observed_ms='0')
+        self.write_status(self.status)
+        self.menu.publish_status = False
+        self.menu.runtime_status = copy.deepcopy(self.status)
+        self.menu.runtime_status['sdk_health'].update(available=True,actor_low='123',actor_high='456')
+        self.host = self.make_host(allowed_permissions=('character.read','character.modify'))
+        client = self.client(('character.read','character.modify'))
+        self.assertTrue(client.execute('character.health.read').ok)
+        return client
+
+    def test_read_refresh_refill_uses_reply_before_status_publication(self):
+        client = self.unpublished_read()
+        client.refresh_session()
+        self.assertTrue(client.describe()['ready'])
+        self.assertTrue(client.execute('character.health.refill').ok)
+        self.assertEqual(self.menu.calls[-1][3],dict(low='123',high='456',revision='1'))
+        self.assertEqual(self.status['sdk_health']['revision'],'0')
+
+    def test_unpublished_reply_expires_without_refresh_renewal(self):
+        client = self.unpublished_read()
+        self.now += 5001
+        client.refresh_session()
+        self.assertFalse(client.describe()['ready'])
+        with self.assertRaises(SDKError):client.execute('character.health.refill')
+        self.assertEqual(len(self.menu.calls),1)
+
+    def test_newer_unavailable_status_cannot_fall_back_to_reply(self):
+        client = self.unpublished_read()
+        self.status['sdk_health'].update(revision='2',observed_ms=str(self.now))
+        self.write_status(self.status)
+        client.refresh_session()
+        self.assertFalse(client.describe()['ready'])
+        self.status['sdk_health']['revision'] = '0'
+        self.write_status(self.status)
+        self.assertFalse(client.describe()['ready'])
+        with self.assertRaises(SDKError):client.execute('character.health.refill')
+
+    def test_newer_malformed_status_cannot_revive_older_readback(self):
+        client = self.unpublished_read()
+        self.status['sdk_health'].update(revision='3',current='invalid')
+        self.write_status(self.status)
+        client.refresh_session()
+        self.assertFalse(client.describe()['ready'])
+        self.status['sdk_health'].update(revision='0',current=150)
+        self.write_status(self.status)
+        self.assertFalse(client.describe()['ready'])
+
+    def test_newer_actor_status_invalidates_reply_actor(self):
+        client = self.unpublished_read()
+        self.status['sdk_health'].update(available=True,revision='2',actor_low='987',observed_ms=str(self.now))
+        self.write_status(self.status)
+        with self.assertRaises(SDKError):client.execute('character.health.refill')
+        self.assertEqual(len(self.menu.calls),1)
 
     def test_old_plugin_guard_is_unavailable(self):
         self.status['sdk_health'].pop('actor_guard_version')

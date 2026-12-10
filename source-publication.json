@@ -409,9 +409,9 @@
       "source": "python/projectmandy_catalog/cached_text.py"
     },
     {
-      "bytes": 16630,
+      "bytes": 17343,
       "path": "python/projectmandy_catalog/garments.py",
-      "sha256": "56568cdb13d8acd7789ab54bb748a7463b1878b7a001146727384e1a5ec330b5",
+      "sha256": "e7988ce29520f2660f33a69f643e54fcf6e1d27ac3cae5ef0d82329247dda4fa",
       "source": "python/projectmandy_catalog/garments.py"
     },
     {
@@ -475,9 +475,9 @@
       "source": "python/projectmandy_host/__init__.py"
     },
     {
-      "bytes": 24584,
+      "bytes": 27067,
       "path": "python/projectmandy_host/host.py",
-      "sha256": "c256f773644303c23f32b97c107aedf4ad43378c8220f07608490f7f5e1a5464",
+      "sha256": "6770ec780920351c583a50f180d09c1bbcc439ed5822e4cd719ac03cc13d6a98",
       "source": "python/projectmandy_host/host.py"
     },
     {
@@ -607,9 +607,9 @@
       "source": "python/projectmandy_wardrobe/paths.py"
     },
     {
-      "bytes": 13969,
+      "bytes": 17056,
       "path": "python/projectmandy_wardrobe/registry.py",
-      "sha256": "45ce390a4e5abc6113c5bdd0cf82735256659fa97889ac79ce1bcf89f133a47f",
+      "sha256": "b5179e511cd200a95b3aaca8aad3647a0a43a6d81e314a76861d41a7ee2c3e17",
       "source": "python/projectmandy_wardrobe/registry.py"
     },
     {
@@ -1873,9 +1873,9 @@
       "source": "tests/test_installation_catalog.py"
     },
     {
-      "bytes": 8701,
+      "bytes": 9690,
       "path": "tests/test_installation_garments.py",
-      "sha256": "9030aab0d5a7d4b4edfda08497bad6fdb031562f3cc7d9ccf0109c4e6228299b",
+      "sha256": "3e10d800534109b39f6966d6d3ab4de00ca9d9948e6c93a806313da7f1e57f10",
       "source": "tests/test_installation_garments.py"
     },
     {
@@ -1885,9 +1885,9 @@
       "source": "tests/test_installation_itemdb.py"
     },
     {
-      "bytes": 6535,
+      "bytes": 9261,
       "path": "tests/test_installation_mapping.py",
-      "sha256": "8c7ec806353b3e7b01ee9ed4fbe2e7fc1c3db1e8be35b6fbeed9cc61181fbf7e",
+      "sha256": "0698cd06417233afe29db356facdb44b4e003bd8ba48224cbe5376421f29b33a",
       "source": "tests/test_installation_mapping.py"
     },
     {
@@ -1957,9 +1957,9 @@
       "source": "tests/test_menu_transport.py"
     },
     {
-      "bytes": 7344,
+      "bytes": 8464,
       "path": "tests/test_metadata_preparation.py",
-      "sha256": "8237ce3d9a28d783f5a2659f51b89ed06bb6c0df443dbf4bdd2bcab5700aac3b",
+      "sha256": "a8b75ef3f98655ef9255aad0b74120999e9071a61b8a332f65becfba9e96cba4",
       "source": "tests/test_metadata_preparation.py"
     },
     {
@@ -2137,9 +2137,9 @@
       "source": "tests/test_sdk_contract.py"
     },
     {
-      "bytes": 12766,
+      "bytes": 15786,
       "path": "tests/test_sdk_host.py",
-      "sha256": "86580bdf57ab943b0cdcd11d7eea4f792e37983feab90bfcddeee14d2d2e43dd",
+      "sha256": "7d6c3fbfbbd2cbf87e54f425191ccffbebef056134655040319ba57b32abc1aa",
       "source": "tests/test_sdk_host.py"
     },
     {
@@ -2239,9 +2239,9 @@
       "source": "tests/test_wardrobe_profile.py"
     },
     {
-      "bytes": 14445,
+      "bytes": 20009,
       "path": "tests/test_wardrobe_registry.py",
-      "sha256": "a503dfac3e8c83ab982857773c8e4220f53cb8c95741b642676c73d57ff682bc",
+      "sha256": "5c3b302aeed31191cef3801933ddc1d4fe2e608b959e7e49bc6478eac3cdbe53",
       "source": "tests/test_wardrobe_registry.py"
     },
     {
@@ -2863,9 +2863,9 @@
       "source": "tools/menu.py"
     },
     {
-      "bytes": 18238,
+      "bytes": 19129,
       "path": "tools/metadata_preparation.py",
-      "sha256": "89917f923fc83e58a813953a84dd876b9885e876fa370947ea4386ff5533b8d9",
+      "sha256": "c28665d9452d0d187d90b52b58e4a8acb0745c10f4c807003271ca2dd6df29a3",
       "source": "tools/metadata_preparation.py"
     },
     {
@@ -3113,7 +3113,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "534b00ccd576a711193ca1373e23e977a5c43f54",
+  "source_commit": "06a8e2f4c3df4263ef8a5bdd8a2f0849aa17821e",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

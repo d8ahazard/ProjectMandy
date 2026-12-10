@@ -210,6 +210,8 @@ def finalize(leaves, itemdb, labels, category_info):
             raise ValueError('Missing or unbounded resolved garment state list')
         states = [u32(value) for value in states]
         if len(set(states)) != len(states): raise ValueError('Duplicate resolved garment state')
+        qualifier_metadata_verified = not (leaf.get('metadata_complete') is False
+            or leaf.get('qualifier_lookup_verified') is False or leaf.get('record_snapshot_verified') is False)
         # A leaf without states is still an accounted unresolved definition.
         for state in states or [0]:
             linked = aliases.get((key, state), [])
@@ -220,6 +222,11 @@ def finalize(leaves, itemdb, labels, category_info):
                 if not state: blockers.append('Definition has no resolved garment state')
                 if leaf.get('ancestry_complete') is not True:
                     blockers.append('Garment parent/state ancestry is incomplete')
+                # Registered rows can be stably enumerated while an exact
+                # qualifier payload is unavailable. Presence is not authority
+                # to apply that item, even if a body label was supplied.
+                if not qualifier_metadata_verified:
+                    blockers.append('Garment qualifier metadata is unresolved or unverified')
                 body = leaf.get('body')
                 if body not in ('female', 'male', 'any'):
                     blockers.append('Definition has no proved supported player body assignment')
@@ -250,11 +257,12 @@ def finalize(leaves, itemdb, labels, category_info):
                     body=body, label=label, label_source=label_source,
                     definition_source=dict(kind='preparation_registry', native_key=hx(key)),
                     native_item_id=hx(ident) if ident else None,
-                    disposition='non_player' if leaf.get('supported_body_excluded') is True and policy_rules.qualified(leaf.get('pedtype_policy')) and leaf.get('ancestry_complete') is True and info.get('kind') == 'clothing' else 'unresolved' if blockers else 'selectable', blockers=blockers,
+                    disposition='non_player' if qualifier_metadata_verified and leaf.get('supported_body_excluded') is True and policy_rules.qualified(leaf.get('pedtype_policy')) and leaf.get('ancestry_complete') is True and info.get('kind') == 'clothing' else 'unresolved' if blockers else 'selectable', blockers=blockers,
                     pedtype_values=leaf.get('pedtype_values', []), qualifier_ancestry=copy.deepcopy(leaf.get('qualifier_ancestry', [])),
+                    metadata_errors=copy.deepcopy(leaf.get('metadata_errors', [])),
                     pedtype_policy=leaf.get('pedtype_policy'),
                     proof=dict(definition_link=True, category_link=info.get('kind') == 'clothing' and bool(category),
-                        state_link=bool(state), body_link=body in ('female', 'male', 'any'),
+                        state_link=bool(state), body_link=qualifier_metadata_verified and body in ('female', 'male', 'any'),
                         item_alias_link=item is not None and owner == 0,
                         family_link=False, variant_link=False, style_link=False))
                 if qualifier: row['item_qualifier_label'] = qualifier

@@ -19,13 +19,22 @@ def hx(value):
     return f'0x{value:08x}'
 
 
-def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, pedtype_policy=None, allow_partial=False):
+def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, pedtype_policy=None, allow_partial=False,
+            unavailable_qualifier_error=None):
     """Enumerate occupied leaf records, exact states and inherited pedtype tags.
 
     Strict mode rechecks every observed byte before returning. Optional runtime
     mode verifies each record locally and accounts failed rows without claiming
     one simultaneous whole-registry snapshot or granting mutation authority.
+
+    Preparation may explicitly supply its reader's refusal exception class to
+    account a noncanonical qualifier value payload as unresolved. No alternative
+    union layout is inferred. All generation/layout/budget checks remain fatal;
+    the default still refuses this payload error as well.
     """
+    if unavailable_qualifier_error is not None and (
+            not isinstance(unavailable_qualifier_error, type) or not issubclass(unavailable_qualifier_error, Exception)):
+        raise ValueError('Qualifier refusal must be an explicit reader exception class')
     if bucket.stride != 88 or bucket.groups is None or bucket.records > max_records:
         raise ValueError('Unsupported or unavailable bounded leaf registry')
     # Callers may have performed other discovery since capturing this bucket.
@@ -77,6 +86,17 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
         observed[address] = raw
         return raw
 
+    def strict_failure_recheck(address, original):
+        # A decode failure is not evidence of a new layout until the bytes it
+        # consumed are still current. Only observed changes become retryable
+        # generation failures; unreadable/budget errors remain fatal.
+        bucket.stable()
+        if reader.read(address, 88) != original:
+            raise ValueError('Leaf registry changed during enumeration')
+        for at, raw in observed.items():
+            if reader.read(at, len(raw)) != raw:
+                raise ValueError('Leaf state/tag metadata changed during enumeration')
+
     def decode(key, record):
         nonlocal total_states
         count = u32(record, 12)
@@ -90,7 +110,7 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
             raise ValueError('Duplicate leaf state keys')
         data = read(u64(record, 0x30), tags * 24) if tags else b''
         pedtypes = None
-        all_qualifiers = {}; qualifier_records = []; tag_keys = []; metadata_errors=[]; pedtype_complete=True
+        all_qualifiers = {}; qualifier_records = []; tag_keys = []; metadata_errors=[]; pedtype_complete=True; qualifier_complete=True
         for i in range(tags):
             at = i * 24
             kind = u32(data, at)
@@ -111,7 +131,23 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
             length = u32(data, at + 12)
             if length > 256:
                 raise ValueError('Leaf qualifier values exceed the bounded list')
-            raw = read(u64(data, at + 16), length * 4) if length else b''
+            try:
+                raw = read(u64(data, at + 16), length * 4) if length else b''
+            except Exception as error:
+                # Only the explicitly selected reader refusal, at this exact
+                # payload read, is an accountably unavailable value. Permission,
+                # process, budget and generation failures must still abort.
+                if (unavailable_qualifier_error is None or not isinstance(error, unavailable_qualifier_error)
+                        or str(error) != 'Noncanonical/null pointer or invalid size'):
+                    raise
+                qualifier_records.append(dict(key=hx(kind),ordinal=i,storage_kind=storage_kind,
+                    raw_payload=data[at+8:at+16].hex(),values=None,
+                    error='Qualifier payload is unavailable; value semantics are unresolved'))
+                metadata_errors.append(dict(qualifier=hx(kind),ordinal=i,storage_kind=storage_kind,
+                    reason='unavailable-qualifier-payload',detail=str(error),error_type=type(error).__name__))
+                qualifier_complete=False
+                if kind == 0x3a57a0fc:pedtype_complete=False
+                continue
             qualifier_values = [u32(raw, j * 4) for j in range(length)]
             qualifier_records.append(dict(key=hx(kind),ordinal=i,storage_kind=storage_kind,values=qualifier_values))
             # The guarded native lower_bound consumes the first equal-key
@@ -121,13 +157,25 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
         return {'key': hx(key), 'category': hx(u32(record, 0x18)),
                        'parent': u32(record, 4), 'own_states': state_keys,
                        'own_pedtypes': pedtypes, 'own_qualifiers': all_qualifiers,
-                       'qualifier_records':qualifier_records,'qualifier_lookup_verified':tag_keys==sorted(tag_keys) and pedtype_complete,
+                       'qualifier_records':qualifier_records,'qualifier_lookup_verified':tag_keys==sorted(tag_keys) and pedtype_complete and qualifier_complete,
                        'metadata_errors':metadata_errors,'record_snapshot_verified':True}
 
     for key, original in entries.items():
         if key not in needed:continue
         if not allow_partial:
-            values[key]=decode(key,original)
+            # Do not follow pointers copied from a census row that has already
+            # changed. This is equality to the strict snapshot, not permission
+            # to silently substitute a newer record or infer which field moved.
+            if hasattr(bucket,'address') and reader.read(bucket.address,48) != bucket.header:
+                raise ValueError('Bucket changed during snapshot; discard graph')
+            address=pointer+indices[key]*88
+            if reader.read(address,88) != original:
+                raise ValueError('Leaf registry changed during enumeration')
+            try:
+                values[key]=decode(key,original)
+            except Exception:
+                strict_failure_recheck(address,original)
+                raise
             continue
         observed.clear();stage='record'
         try:

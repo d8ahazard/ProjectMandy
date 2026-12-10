@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from appearance_live_probe import BudgetReader, Refusal
 from projectmandy_wardrobe.registry import collect as raw_collect, item_definitions
 from projectmandy_catalog import pedtype
 POLICY=dict(schema="ProjectMandy.PedtypePolicy",version=1,read_only=True,no_native_calls=True,
@@ -90,6 +92,53 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Registry index/record identity mismatch'):
             collect(reader, bucket)
 
+    def test_strict_record_change_is_rejected_before_following_copied_pointers(self):
+        blocks,bucket,reader=self.fixture();original=reader.read;reads=[]
+        def read(address,size):
+            reads.append((address,size));raw=original(address,size)
+            if address==0x20000 and size==264:
+                changed=bytearray(blocks[0x20000]);struct.pack_into('<Q',changed,16,0x999999)
+                blocks[0x20000]=bytes(changed)
+            return raw
+        reader.read=read
+        with self.assertRaisesRegex(ValueError,'Leaf registry changed during enumeration'):
+            collect(reader,bucket)
+        self.assertNotIn((0x30000,184),reads)
+        self.assertFalse(any(address==0x999999 for address,_ in reads))
+
+    def test_stable_large_qualifier_count_remains_fatal_without_reading_payload(self):
+        blocks,bucket,reader=self.fixture();original=reader.read;reads=[]
+        blocks[0x41000]=struct.pack('<IIIIQ',0x3a57a0fc,0,0,911468818,0)
+        def read(address,size):reads.append((address,size));return original(address,size)
+        reader.read=read
+        with self.assertRaisesRegex(ValueError,'Leaf qualifier values exceed the bounded list'):
+            collect(reader,bucket,unavailable_qualifier_error=Refusal)
+        self.assertFalse(any(size==911468818*4 for _,size in reads))
+
+    def test_decode_failure_rechecks_observed_property_bytes_before_claiming_bad_layout(self):
+        blocks,bucket,reader=self.fixture();original=reader.read
+        blocks[0x41000]=struct.pack('<IIIIQ',0x3a57a0fc,0,0,911468818,0)
+        def read(address,size):
+            raw=original(address,size)
+            if address==0x41000:
+                blocks[address]=struct.pack('<IIIIQ',0x3a57a0fc,0,1,1,0x51000)
+            return raw
+        reader.read=read
+        with self.assertRaisesRegex(ValueError,'Leaf state/tag metadata changed during enumeration'):
+            collect(reader,bucket)
+
+    def test_decode_failure_rechecks_current_record_before_claiming_bad_layout(self):
+        blocks,bucket,reader=self.fixture();original=reader.read
+        blocks[0x41000]=struct.pack('<IIIIQ',0x3a57a0fc,0,0,911468818,0)
+        def read(address,size):
+            raw=original(address,size)
+            if address==0x41000:
+                changed=bytearray(blocks[0x20000]);changed[88+8]^=1;blocks[0x20000]=bytes(changed)
+            return raw
+        reader.read=read
+        with self.assertRaisesRegex(ValueError,'Leaf registry changed during enumeration'):
+            collect(reader,bucket)
+
     def test_unresolved_parent_is_explicit_not_fabricated(self):
         blocks, bucket, reader = self.fixture()
         flat = bytearray(blocks[0x20000]); struct.pack_into('<I', flat, 4, 0x999)
@@ -157,6 +206,53 @@ class RegistryTests(unittest.TestCase):
         row=collect(reader,bucket,keys={0x100})[0]
         self.assertEqual(row['body'],'unknown');self.assertFalse(row['qualifier_lookup_verified'])
         self.assertFalse(row['metadata_complete']);self.assertFalse(row['supported_body_excluded'])
+
+    def test_preparation_opt_in_accounts_invalid_qualifier_and_descendants_without_granting_body(self):
+        blocks,bucket,reader=self.fixture()
+        blocks[0x41000]=struct.pack('<IIIIQ',0x3a57a0fc,0,1,1,0)
+        bounded=BudgetReader(reader.read)
+        with self.assertRaisesRegex(Refusal,'Noncanonical/null'):
+            collect(bounded,bucket)
+        rows={row['key']:row for row in collect(BudgetReader(reader.read),bucket,
+            unavailable_qualifier_error=Refusal)}
+        self.assertEqual(set(rows),{'0x00000100','0x00000101','0x00000102'})
+        for ident in ('0x00000100','0x00000101'):
+            row=rows[ident]
+            self.assertTrue(row['snapshot_complete']);self.assertTrue(row['record_snapshot_verified'])
+            self.assertFalse(row['metadata_complete']);self.assertFalse(row['qualifier_lookup_verified'])
+            self.assertEqual(row['body'],'unknown');self.assertFalse(row['supported_body_excluded'])
+            self.assertFalse(row['compatible']);self.assertFalse(row['ownership_known'])
+            self.assertEqual(row['metadata_errors'][0]['reason'],'unavailable-qualifier-payload')
+            self.assertEqual(row['metadata_errors'][0]['source_leaf'],'0x00000101')
+        record=rows['0x00000101']['qualifier_ancestry'][0]['qualifier_records'][0]
+        self.assertIsNone(record['values']);self.assertNotIn('pointer',record)
+        self.assertTrue(rows['0x00000102']['metadata_complete'])
+        self.assertEqual(rows['0x00000102']['body'],'male')
+
+    def test_unavailable_qualifier_opt_in_does_not_swallow_other_reader_failures(self):
+        for error in (Refusal('Read budget exhausted'),Refusal('ReadProcessMemory failed: 5'),
+                      Refusal('PID identity mismatch'),ValueError('Catalog metadata changed during enumeration'),
+                      ValueError('Noncanonical/null pointer or invalid size')):
+            with self.subTest(error=str(error)):
+                _,bucket,reader=self.fixture();original=reader.read
+                def read(address,size):
+                    if address==0x51000:raise error
+                    return original(address,size)
+                reader.read=read
+                with self.assertRaises(type(error)):
+                    collect(reader,bucket,unavailable_qualifier_error=Refusal)
+
+    def test_unresolved_qualifier_still_requires_stable_container_generation(self):
+        blocks,bucket,reader=self.fixture();original=reader.read;reads=[]
+        blocks[0x41000]=struct.pack('<IIIIQ',0x3a57a0fc,0,1,1,0)
+        def read(address,size):
+            raw=original(address,size)
+            if address==0x41000:
+                reads.append(True)
+                if len(reads)>1:return bytes(size)
+            return raw
+        with self.assertRaisesRegex(ValueError,'metadata changed'):
+            collect(BudgetReader(read),bucket,unavailable_qualifier_error=Refusal)
 
     def test_optional_runtime_snapshot_does_not_claim_one_complete_generation(self):
         _,bucket,reader=self.fixture();bucket.stable=lambda:self.fail('runtime mode cannot require globally simultaneous registry')

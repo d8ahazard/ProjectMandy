@@ -151,6 +151,11 @@ class LiveHost:
         self._generation, self._actor = 1, None
         self._menu_owner = None
         self._cleanup = {}
+        # The correlated action reply is published independently of ui_status.
+        # Retain the newest observation, never a second source of authority.
+        self._health_raw = None
+        self._health_revision = -1
+        self._health_blocked_revision = -1
 
     def _status_snapshot(self):
         try:
@@ -184,6 +189,47 @@ class LiveHost:
         except (ValueError, SDKError, TypeError):
             return None
 
+    def _remember_health(self, raw):
+        """Monotonic publication merge; invalid newer evidence fails closed."""
+        try:
+            revision = _uint(raw.get('revision')) if isinstance(raw, dict) else self._health_revision
+        except SDKError:
+            revision = self._health_revision
+        if revision < self._health_revision:
+            return
+        health = self._health({'sdk_health':raw})
+        if health is None:
+            self._health_revision = revision
+            self._health_blocked_revision = max(self._health_blocked_revision, revision)
+            self._health_raw = None
+            return
+        if revision <= self._health_blocked_revision:
+            return
+        if revision == self._health_revision and self._health_raw is not None:
+            prior = self._health({'sdk_health':self._health_raw})
+            # A revision identifies one immutable observation. Conflicting
+            # actor/readiness/value fields cannot restore an older authority.
+            if prior != health:
+                self._health_blocked_revision = revision
+                self._health_raw = None
+            return
+        self._health_revision = revision
+        self._health_raw = copy.deepcopy(raw)
+
+    def _current_health(self, status=None):
+        try:
+            self._pin.verify()
+        except (OSError, SDKError):
+            self._health_raw = None
+            self._health_blocked_revision = max(self._health_blocked_revision, self._health_revision)
+            return None
+        snapshot = self._status_snapshot() if status is None else status
+        if 'sdk_health' in snapshot:
+            self._remember_health(snapshot['sdk_health'])
+        # Freshness uses the current monotonic clock on every use. Merely
+        # rereading or refreshing a session cannot renew an observation.
+        return self._health({'sdk_health':self._health_raw})
+
     def _describe(self):
         try:
             self._pin.verify()
@@ -191,7 +237,10 @@ class LiveHost:
         except (OSError, SDKError):
             valid = False
         raw = self._status_snapshot() if valid else {}
-        health = self._health(raw)
+        if not valid:
+            self._health_raw = None
+            self._health_blocked_revision = max(self._health_blocked_revision, self._health_revision)
+        health = self._current_health(raw) if valid else None
         actor = (health['actor_low'], health['actor_high']) if health and health['available'] and health['fresh'] else None
         if self._actor is not None and actor != self._actor:
             self._generation += 1
@@ -211,7 +260,7 @@ class LiveHost:
     def capabilities(self):
         with self._lock:
             current = self._describe()
-            health = self._health(self._status_snapshot())
+            health = self._current_health()
             rows = []
             for id, spec in REGISTRY.items():
                 available = id == 'session.describe'
@@ -292,6 +341,10 @@ class LiveHost:
                     not health['maximum_available'] or health['current'] != health['maximum']):
                 return self._receipt(request, 'indeterminate', code='READBACK_UNCERTAIN',
                                      message='Refill did not produce the expected actor-bound health readback.', cleanup='uncertain')
+        self._pin.verify()
+        self._current_health()
+        self._remember_health(result['sdk_health'])
+        self._describe()
         # Return semantic values only; raw actor fields and transport paths stay private.
         return self._receipt(request, 'completed', result={'current': health['current'],
                              'maximum': health['maximum'] if health['maximum_available'] else None,
@@ -327,7 +380,7 @@ class LiveHost:
                 return self._receipt(request, 'refused', code='TRANSPORT_BUSY', message='Reconcile the outstanding trainer request first.')
             self._pin.verify()
             before = self._status_snapshot()
-            before_health = self._health(before)
+            before_health = self._current_health(before)
             if capability == 'character.health.refill' and (not before_health or not before_health['fresh'] or
                     not before_health['available'] or not before_health['profile_qualified'] or
                     not before_health['maximum_available'] or before_health['maximum'] <= 0 or
