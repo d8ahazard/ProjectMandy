@@ -86,6 +86,13 @@ void model_tests(){
     check(!t.set_number("wanted.cap",3.5),"fractional integer selection refused");
     check(t.set_number("teleport.z",26.32)&&t.number("teleport.z")==26.32,"coordinates accept fractional position without relaxing integer controls");
     check(t.activate("player.heal").ok&&m.health==250,"health read/write");
+    check(t.health_snapshot().available&&t.health_snapshot().current==250&&t.health_snapshot().maximum_available,"health refill publishes structured agreeing observation");
+    const auto health_revision=t.health_snapshot().revision;
+    check(t.activate("player.read").ok&&t.health_snapshot().revision>health_revision&&t.health_snapshot().actor.lo==m.ped.lo,"on-demand details refresh typed health for the same full actor");
+    const auto revision=std::to_string(t.health_snapshot().revision);
+    check(t.health_observation_matches(m.ped,std::to_string(m.ped.lo),std::to_string(m.ped.hi),revision),"SDK actor precondition accepts exact observation");
+    check(!t.health_observation_matches({m.ped.lo+1,m.ped.hi},std::to_string(m.ped.lo),std::to_string(m.ped.hi),revision),"SDK actor precondition rejects handoff");
+    check(!t.health_observation_matches(m.ped,std::to_string(m.ped.lo),std::to_string(m.ped.hi),"0"),"SDK actor precondition rejects stale revision");
     m.health=42;m.ignore_health_write=true;const auto before_health_failure=m.calls.size();
     check(!t.activate("player.heal").ok&&m.health==42,"Failed health readback is not successful-looking");
     unsigned health_writes{};for(std::size_t i=before_health_failure;i<m.calls.size();++i)health_writes+=m.calls[i].name=="SET_ENTITY_HEALTH";
@@ -93,7 +100,8 @@ void model_tests(){
     const auto& call=*std::find_if(m.calls.begin(),m.calls.end(),[](const Call& c){return c.name=="SET_ENTITY_HEALTH";});
     check(call.args.size()==7,"health argument width");check(call.args[0]==m.ped.lo&&call.args[1]==m.ped.hi,"full entity preserved");
     auto before=m.calls.size();m.missing.insert("SET_ENTITY_HEALTH");check(!t.activate("player.heal").ok,"missing gate");check(m.calls.size()==before,"missing gate invokes nothing");m.missing.clear();
-    m.ped={};check(!t.activate("player.heal").ok,"no player refused");m.ped={0x1122334455667788ull,0xfedcba9876543210ull};
+    m.ped={};check(!t.activate("player.heal").ok&&!t.health_snapshot().available,"no player refuses refill and clears previous health observation");
+    check(!t.activate("player.read").ok&&!t.health_snapshot().available,"missing player cannot reuse old typed health");m.ped={0x1122334455667788ull,0xfedcba9876543210ull};
     check(t.activate("player.god").ok&&t.toggled("player.god"),"god enabled");t.activate("player.god");check(!t.toggled("player.god"),"god disabled");
     before=m.calls.size();t.held_tick();check(m.calls.size()==before,"inactive hold calls nothing");
     check(t.set_number("wanted.cap",3),"wanted setting");check(t.activate("wanted.apply").ok&&m.cap==3,"wanted cap readback");

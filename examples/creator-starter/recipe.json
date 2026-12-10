@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "sdk": "0.1.0",
+  "id": "example.creator-starter",
+  "steps": [
+    {"id": "welcome", "capability": "ui.panel.show", "arguments": {"id": "hello.panel", "title": "Built with Mandy", "text": "Your first original mod is running in the simulator."}},
+    {"id": "browse", "capability": "catalog.search", "arguments": {"kind": "prop", "query": "cube", "limit": 10}},
+    {"id": "stage", "capability": "scene.load", "arguments": {"scene": {"schemaVersion": 1, "id": "hello", "objects": [{"id": "first-cube", "model": "sim.object.cube", "position": {"x": 0, "y": 0, "z": 1}}, {"id": "lamp", "model": "sim.object.lamp", "position": {"x": 2, "y": 0, "z": 0}}]}}},
+    {"id": "observe", "capability": "world.snapshot", "arguments": {}},
+    {"id": "subscribe", "capability": "events.subscribe", "arguments": {"subscription": "hello.ready", "event": "session.ready"}},
+    {"id": "event", "capability": "events.poll", "arguments": {"subscription": "hello.ready"}},
+    {"id": "unsubscribe", "capability": "events.unsubscribe", "arguments": {"subscription": "hello.ready"}},
+    {"id": "clear", "capability": "scene.clear", "arguments": {}},
+    {"id": "hide", "capability": "ui.panel.hide", "arguments": {"id": "hello.panel"}}
+  ]
+}

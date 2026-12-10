@@ -17,6 +17,7 @@ mod choices;
 #[path = "launcher/saved_config.rs"]mod saved_config;
 #[path = "launcher/preparation_progress.rs"]mod preparation_progress;
 #[path = "launcher/save_import.rs"]mod save_import;
+#[path = "launcher/creator_tools.rs"]mod creator_tools;
 #[cfg(feature="launcher-control")]
 #[path = "launcher/inspection.rs"]mod inspection;
 use choices::*;
@@ -40,6 +41,7 @@ const STREAM_MB:i32=170;const CARD_MB:i32=171;const RAM_MB:i32=172;const CORES:i
 const CORE_CHOICES:&[&str]=&["Automatic (fast cores)","Fast cores","Console thread masks","No affinity"];
 const CACHE_CHOICES:&[&str]=&["Off (automatic)","Off","On (experimental)"];
 const IMPORT_SAVE:i32=180;
+const CREATOR_TOOLS:i32=181;
 const PLAY:i32=120;const WARM:i32=121;const SAVE:i32=122;const STATUS:i32=130;
 const PREPARATION_BAR:i32=131;const PREPARATION_FOOTER:i32=132;const PREPARATION_TIMER:usize=45;
 #[link(name="uxtheme")]
@@ -475,6 +477,7 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
             if (GAME+200..=HELPER+200).contains(&id)||id==CHARACTER_PROFILE+200{browse(hwnd,id-200);return 0;}
             if id==SAVE{save_changes(hwnd);return 0;}
             if id==IMPORT_SAVE{save_import::open(hwnd);return 0;}
+            if id==CREATOR_TOOLS{creator_tools::open(hwnd);return 0;}
             if id==PLAY||id==WARM{
                 KillTimer(hwnd,AUTOSAVE_TIMER);if state(hwnd).is_some_and(|s|s.dirty){save_changes(hwnd);if state(hwnd).is_some_and(|s|s.dirty){return 0;}}
                 if let Err(e)=panels::validate(hwnd){status(hwnd,&e.to_string());return 0;}
@@ -522,7 +525,7 @@ pub(crate) fn run()->Result<()> {
     #[cfg(feature="launcher-control")]
     crate::control::start(hwnd as usize).map_err(anyhow::Error::msg)?;
     let mut msg=MSG::default();loop{let result=GetMessageW(&mut msg,std::ptr::null_mut(),0,0);if result==0{break;}anyhow::ensure!(result!=-1,"Launcher message loop failed");
-        if !save_import::route(&msg)&&IsDialogMessageW(hwnd,&msg)==0{TranslateMessage(&msg);DispatchMessageW(&msg);}}
+        if !save_import::route(&msg)&&!creator_tools::route(&msg)&&IsDialogMessageW(hwnd,&msg)==0{TranslateMessage(&msg);DispatchMessageW(&msg);}}
     Ok(())
 }}
 

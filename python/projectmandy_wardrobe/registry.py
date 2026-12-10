@@ -28,6 +28,10 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
     """
     if bucket.stride != 88 or bucket.groups is None or bucket.records > max_records:
         raise ValueError('Unsupported or unavailable bounded leaf registry')
+    # Callers may have performed other discovery since capturing this bucket.
+    # Reject a stale index before following its captured flat-array pointer.
+    if not allow_partial:
+        bucket.stable()
     pointer = u64(bucket.header, 16)
     flat = reader.read(pointer, bucket.records * 88)
     entries = {}; indices={}
@@ -40,9 +44,15 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
             at = start + 16 + slot * 12
             key, index = u32(bucket.groups, at), u32(bucket.groups, at + 4)
             if control != key & 127 or index >= bucket.records or key in entries:
+                if not allow_partial:
+                    bucket.stable()
                 raise ValueError('Ambiguous or invalid occupied registry index')
             record = flat[index * 88:(index + 1) * 88]
             if u32(record) != key:
+                # A changing header/index is a discarded generation, while a
+                # stable mismatch remains a hard layout/identity failure.
+                if not allow_partial:
+                    bucket.stable()
                 raise ValueError('Registry index/record identity mismatch')
             entries[key] = record
             indices[key] = index

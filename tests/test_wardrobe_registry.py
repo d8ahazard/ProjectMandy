@@ -55,6 +55,41 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(row['compatible']); self.assertFalse(row['ownership_known'])
         self.assertEqual(rows['0x00000102']['body'], 'male')
 
+    def test_stale_bucket_is_rejected_before_following_flat_pointer(self):
+        _, bucket, reader = self.fixture()
+        reads = []
+        original = reader.read
+        reader.read = lambda address, size: (reads.append(address), original(address, size))[1]
+        def changed():
+            raise ValueError('Bucket changed during snapshot; discard graph')
+        bucket.stable = changed
+        with self.assertRaisesRegex(ValueError, 'Bucket changed'):
+            collect(reader, bucket)
+        self.assertEqual(reads, [])
+
+    def test_concurrent_index_change_is_not_misreported_as_stable_layout_failure(self):
+        blocks, bucket, reader = self.fixture()
+        flat = bytearray(blocks[0x20000])
+        struct.pack_into('<I', flat, 0, 0x999)
+        blocks[0x20000] = bytes(flat)
+        checks = []
+        def changed_after_read():
+            checks.append(True)
+            if len(checks) > 1:
+                raise ValueError('Hash index changed during snapshot; discard graph')
+        bucket.stable = changed_after_read
+        with self.assertRaisesRegex(ValueError, 'Hash index changed'):
+            collect(reader, bucket)
+        self.assertEqual(len(checks), 2)
+
+    def test_stable_index_record_mismatch_remains_a_hard_failure(self):
+        blocks, bucket, reader = self.fixture()
+        flat = bytearray(blocks[0x20000])
+        struct.pack_into('<I', flat, 0, 0x999)
+        blocks[0x20000] = bytes(flat)
+        with self.assertRaisesRegex(ValueError, 'Registry index/record identity mismatch'):
+            collect(reader, bucket)
+
     def test_unresolved_parent_is_explicit_not_fabricated(self):
         blocks, bucket, reader = self.fixture()
         flat = bytearray(blocks[0x20000]); struct.pack_into('<I', flat, 4, 0x999)

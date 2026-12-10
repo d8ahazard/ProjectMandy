@@ -33,6 +33,7 @@ pub(super) fn controls(hwnd:HWND){unsafe{
     add(hwnd,"STATIC","Changes save automatically and apply on the next launch.",156,0,0,400,35,0);
     for(id,label)in[(SAVE,"Save"),(WARM,"Preload"),(PLAY,"Launch")]{add(hwnd,"BUTTON",label,id,0,0,120,36,WS_TABSTOP|if id==PLAY{BS_DEFPUSHBUTTON as u32}else{0});}
     add(hwnd,"BUTTON","Import SaveGarage save...",IMPORT_SAVE,0,0,300,34,WS_TABSTOP);
+    add(hwnd,"BUTTON","Creator tools...",CREATOR_TOOLS,0,0,300,36,WS_TABSTOP);
     add(hwnd,"STATIC","Settings loaded",STATUS,0,0,300,55,0);
     let progress=add(hwnd,"msctls_progress32","Preparation progress",PREPARATION_BAR,0,0,300,12,PBS_SMOOTH);
     SetWindowTheme(progress,wide("").as_ptr(),wide("").as_ptr());
@@ -117,7 +118,7 @@ pub(super) fn show_page(hwnd:HWND){
         &[SEARCH,GROUP,CATALOG,CATALOG_VALUE,UNTESTED],
         &[STREAM_MB,CARD_MB,RAM_MB,CORES,TEXTURE_CACHE],
         &[INPUT,PROMPTS],
-        &[BACKEND,GAME,PROFILE,HELPER,PYTHON],
+        &[BACKEND,GAME,PROFILE,HELPER,PYTHON,CREATOR_TOOLS],
     ];
     unsafe{
         for(i,ids)in groups.iter().enumerate(){for id in *ids{let visible=if portable&&*id==GAME{page==0}else if portable&&[BACKEND,PROFILE,HELPER,PYTHON].contains(id){false}else{i==page&&(*id!=AI_TECH||!legacy)};ShowWindow(GetDlgItem(hwnd,*id),if visible{SW_SHOW}else{SW_HIDE});ShowWindow(GetDlgItem(hwnd,*id+1000),if visible{SW_SHOW}else{SW_HIDE});}}
@@ -126,7 +127,7 @@ pub(super) fn show_page(hwnd:HWND){
         for id in[GENERATOR,FRAME_RATE,GENERATOR+1000,FRAME_RATE+1000,CHARACTER_REDIRECT]{ShowWindow(GetDlgItem(hwnd,id),SW_HIDE);}
         SendMessageW(GetDlgItem(hwnd,TABS),TCM_SETCURSEL,page,0);
         let idle=state(hwnd).is_none_or(|s|!s.busy);
-        for id in[IMPORT_SAVE,PRESET,GAME,PROFILE,HELPER,PYTHON,BACKEND,CONSOLE,RES,DLSS,FG,GENERATOR,FRAME_RATE,AI_TECH,INPUT,PROMPTS,STREAM_MB,CARD_MB,RAM_MB,CORES,TEXTURE_CACHE,SEARCH,GROUP,CATALOG,CATALOG_VALUE,UNTESTED,CHARACTER,CHARACTER_REDIRECT,PRELOAD,GAME+200,PROFILE+200,HELPER+200]{EnableWindow(GetDlgItem(hwnd,id),i32::from(idle));}
+        for id in[CREATOR_TOOLS,IMPORT_SAVE,PRESET,GAME,PROFILE,HELPER,PYTHON,BACKEND,CONSOLE,RES,DLSS,FG,GENERATOR,FRAME_RATE,AI_TECH,INPUT,PROMPTS,STREAM_MB,CARD_MB,RAM_MB,CORES,TEXTURE_CACHE,SEARCH,GROUP,CATALOG,CATALOG_VALUE,UNTESTED,CHARACTER,CHARACTER_REDIRECT,PRELOAD,GAME+200,PROFILE+200,HELPER+200]{EnableWindow(GetDlgItem(hwnd,id),i32::from(idle));}
         if legacy{for id in[IMPORT_SAVE,PRESET,SEARCH,GROUP,CATALOG,CATALOG_VALUE,UNTESTED,STREAM_MB,CARD_MB,RAM_MB,CORES,TEXTURE_CACHE]{EnableWindow(GetDlgItem(hwnd,id),0);}}
         InvalidateRect(GetDlgItem(hwnd,TABS),std::ptr::null(),1);
     }
@@ -135,7 +136,7 @@ pub(super) fn show_page(hwnd:HWND){
         1=>{refresh_catalog(hwnd);},
         2=>help(hwnd,"Performance\n\nMemory budgets are lower-only caps. Blank keeps the saved/runtime choice. CPU placement changes scheduling.\n\nTexture lookup caching is experimental and off by default. Free RAM reserve protects physical memory; zero disables that gate."),
         3=>help(hwnd,"Input mode controls keyboard, mouse and controller handling. Button prompts choose the displayed symbols.\n\nF3: performance\nF4: trainer\nF10: runtime settings"),
-        _=>help(hwnd,if portable{"Portable application\n\nKeep ProjectMandy.exe beside its Data folder. Choose the game folder on Main; the app manages private session files and caches automatically.\n\nYour installation and generated catalogs are kept outside the distributed application payload."}else{"Advanced setup\n\nThe prepared source profile supplies runtime, cache and save locations. Profile on Main selects Series X or Series S.\n\nOrdinary launches do not require editing these paths."}),
+        _=>help(hwnd,if portable{"Portable application\n\nKeep ProjectMandy.exe beside its Data folder. Choose the game folder on Main; the app manages private session files and caches automatically.\n\nCreator tools runs a bundled, game-free SDK sample and opens local guides. It does not install packages or change the game.\n\nYour installation and generated catalogs are kept outside the distributed application payload."}else{"Advanced setup\n\nThe prepared source profile supplies runtime, cache and save locations. Profile on Main selects Series X or Series S.\n\nOrdinary launches do not require editing these paths.\n\nCreator tools runs a bundled, game-free SDK sample and opens local guides. It does not install packages or change the game."}),
     }
     resize(hwnd);
 }
@@ -158,6 +159,7 @@ pub(super) fn resize(hwnd:HWND){unsafe{
     let inset=|r:window_layout::Rect|window_layout::Rect{x:r.x+control_paint::TEXT_PAD,w:r.w-2*control_paint::TEXT_PAD,..r};
     place(UNTESTED,inset(l.full(l.footer-120,28)));place(CHARACTER_REDIRECT,inset(l.full(392,28)));
     place(IMPORT_SAVE,l.full(l.footer-42,34));
+    place(CREATOR_TOOLS,l.full(if portable{96}else{466},36));
     place(PRELOAD,inset(l.full(l.footer,28)));place(156,l.full(l.footer+36,45));
     for(i,id)in[SAVE,WARM,PLAY].iter().enumerate(){place(*id,l.button(i as i32));}
     let info=l.info;let p=preparation_progress::panel(info.x,info.y,info.w,info.h);

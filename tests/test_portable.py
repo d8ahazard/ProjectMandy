@@ -21,7 +21,7 @@ class PortableTests(unittest.TestCase):
         self.root=Path(self.temp.name);self.source=self.root/'source';self.source.mkdir()
         environment=patch.dict(os.environ,{'LOCALAPPDATA':str(self.root/'LocalAppData'),'PROJECTMANDY_DATA_DIR':''})
         environment.start();self.addCleanup(environment.stop)
-        for name in builder.HELPERS+builder.PYTHON_PACKAGES+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
+        for name in builder.HELPERS+builder.PYTHON_PACKAGES+builder.CREATOR_DOCUMENTS+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
             p=self.source/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('# invented fixture\n')
         self.app=self.root/'original-app';self.binary=self.create(self.app/'bin/larp.exe',b'invented executable')
         self.create(self.app/'bin/dlss/test.dll',b'invented library')
@@ -96,6 +96,19 @@ class PortableTests(unittest.TestCase):
     def test_public_package_requires_reviewed_binary_coverage(self):
         review=self.public_inputs();review['components'][0]['payloads']=['ProjectMandy.exe']
         with self.assertRaisesRegex(ValueError,'lacks reviewed license/source coverage'):self.assemble_public(review)
+
+    def test_product_revision_is_separate_from_backend_and_validated_before_copy(self):
+        review=self.public_inputs();review['product_version']='v1.3.0-r2'
+        manifest=self.assemble_public(review)
+        self.assertEqual(manifest['release_version'],'v1.3.0')
+        self.assertEqual(manifest['product_version'],'v1.3.0-r2')
+        self.assertEqual(manifest['sdk_version'],'0.1.0')
+        self.assertTrue((self.bundle/'Data/docs/sdk/CREATOR_QUICKSTART.md').is_file())
+
+    def test_bad_product_revision_does_not_create_a_partial_package(self):
+        review=self.public_inputs();review['product_version']='../invalid'
+        with self.assertRaisesRegex(ValueError,'product version'):self.assemble_public(review)
+        self.assertFalse(self.bundle.exists())
 
     def test_public_package_rejects_private_flags_and_inputs(self):
         review=self.public_inputs()

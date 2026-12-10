@@ -35,6 +35,11 @@ struct Row {
     double minimum{}, maximum{}, step{1};
 };
 struct ActionResult { bool ok{}; std::string message; };
+struct PlayerHealthSnapshot {
+    Entity actor{};
+    std::uint64_t current{},maximum{},observed_ms{},revision{};
+    bool available{},maximum_available{};
+};
 struct ModelCheck { std::uint64_t key{},valid{},ped{},loaded{}; };
 class Trainer {
 public:
@@ -350,6 +355,11 @@ public:
         const auto why=blocked(row);if(!why.empty())details_lines_.push_back(why);return result(true,"Item details; close to continue");
     }
     bool open() const { return open_; }
+    const PlayerHealthSnapshot& health_snapshot() const { return health_snapshot_; }
+    bool health_observation_matches(Entity actor,const std::string& low,const std::string& high,const std::string& revision) const {
+        return actor&&health_snapshot_.available&&health_snapshot_.actor.lo==actor.lo&&health_snapshot_.actor.hi==actor.hi
+            &&low==std::to_string(actor.lo)&&high==std::to_string(actor.hi)&&revision==std::to_string(health_snapshot_.revision);
+    }
     const std::string& page() const { return page_; }
     const MenuNavigation& navigation()const{return menu_navigation_;}
     std::vector<MenuNavigation::Frame> navigation_frames()const{auto frames=menu_navigation_.parents();frames.push_back(menu_navigation_.current());return frames;}
@@ -656,6 +666,9 @@ public:
         return result(false,"This row has no adjustable value");
     }
     ActionResult activate(std::string id) {
+        if(id=="player.read"||id=="player.heal"||id=="player.sethealth"){
+            health_snapshot_={};health_snapshot_.revision=++health_revision_;
+        }
         if(wardrobe_dirty_&&id.starts_with("wardrobe"))refresh_wardrobe();
         if(benchmark_.active()&&id!="benchmark.cancel"&&id!="benchmark.check"&&id!="teleport.cancel"&&id!="teleport.unfreeze")return result(false,"Benchmark return pending; wait or cancel before another action");
         current_user_request_.clear();
@@ -997,6 +1010,8 @@ public:
             const auto current=slot_value<Entity>(port_.call("PLAYER_PED_ID",{}));
             if(current.lo!=ped.lo||current.hi!=ped.hi)return result(false,"Player changed during health refill; request was not repeated");
             const auto actual=port_.call("GET_ENTITY_HEALTH",{ped.lo,ped.hi})[0];
+            if(actual<=10000){health_snapshot_.actor=ped;health_snapshot_.current=actual;health_snapshot_.observed_ms=clock_;health_snapshot_.available=true;
+                if(id=="player.heal"){health_snapshot_.maximum=static_cast<std::uint64_t>(amount);health_snapshot_.maximum_available=true;}}
             return result(actual==static_cast<std::uint64_t>(amount),actual==static_cast<std::uint64_t>(amount)?"Health restored: "+std::to_string(actual):"Health refill unconfirmed: requested "+std::to_string(amount)+", read "+std::to_string(actual)+"; request was not repeated");
         }
         if(id=="player.god"||id=="player.autoheal"){
@@ -1021,7 +1036,16 @@ public:
         }
         if(id=="wanted.clear"){port_.call("CLEAR_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi});return result(true,"Wanted readback: "+std::to_string(port_.call("GET_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi})[0]));}
         if(id=="wanted.read")return result(true,"Wanted: "+std::to_string(port_.call("GET_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi})[0])+" cap: "+std::to_string(port_.call("GET_MAX_WANTED_LEVEL",{})[0]));
-        if(id=="player.read")return result(true,"Health: "+std::to_string(port_.call("GET_ENTITY_HEALTH",{ped.lo,ped.hi})[0]));
+        if(id=="player.read"){
+            const auto actual=port_.call("GET_ENTITY_HEALTH",{ped.lo,ped.hi})[0];
+            const bool has_maximum=port_.available("GET_ENTITY_MAX_HEALTH");
+            const auto maximum=has_maximum?port_.call("GET_ENTITY_MAX_HEALTH",{ped.lo,ped.hi,0})[0]:0;
+            const auto current=slot_value<Entity>(port_.call("PLAYER_PED_ID",{}));
+            if(current.lo!=ped.lo||current.hi!=ped.hi||actual>10000)return result(false,"Player changed or health was invalid during observation");
+            health_snapshot_.actor=ped;health_snapshot_.current=actual;health_snapshot_.observed_ms=clock_;health_snapshot_.available=true;
+            health_snapshot_.maximum=maximum;health_snapshot_.maximum_available=has_maximum&&maximum>0&&maximum<=10000;
+            return result(true,"Health: "+std::to_string(actual));
+        }
         if(id=="teleport.read"||id=="teleport.save"||id=="diagnostics.probe"){
             Vec3 p=slot_value<Vec3>(port_.call("GET_ENTITY_COORDS",{ped.lo,ped.hi,1}));
             numbers_["teleport.x"]=p.x;numbers_["teleport.y"]=p.y;numbers_["teleport.z"]=p.z;
@@ -1589,6 +1613,7 @@ private:
     // Legacy rendering and the future native adapter share this single state.
     std::string& page_{menu_navigation_.current().page};std::size_t& cursor_{menu_navigation_.current().cursor};
     bool open_{},has_saved_{},model_rebuild_lab_{},npc_wardrobe_lab_{};std::string last_{"Project Mandy ready; F4 opens the menu"};
+    PlayerHealthSnapshot health_snapshot_{};std::uint64_t health_revision_{};
     Vec3 saved_{};float heading_{};int old_cap_{6};std::vector<std::string> summary_;LocationBookmarks bookmarks_;WorldVehicleControls world_vehicle_{port_};
     SandboxController* sandbox_{};std::function<bool()> sandbox_armed_;std::function<bool(bool)> sandbox_arm_;std::map<std::string,UserModel> user_models_;std::function<ActionResult(const UserModel&,std::uint64_t)> model_spawn_;
     std::map<std::string,std::string> player_model_titles_;

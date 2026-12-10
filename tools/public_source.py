@@ -28,7 +28,7 @@ DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md
         'docs/AIR_DASH.md','docs/AIR_STEERING.md','docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md','docs/FORCE_BLAST.md','docs/SANDBOX_CONTROLS.md','docs/TELEKINESIS.md','docs/VEHICLE_HOP_AND_VITALS.md'}
 UI_NAMES = {'launcher.rs'} | {'launcher/'+name for name in (
     'artwork.rs','artwork_layout.rs','control_paint.rs','graphics_catalog.rs','hardware.rs','inspection.rs',
-    'preparation_progress.rs','presets.rs','save_import.rs','profile_bridge.py','saved_config.rs','settings_choices.rs',
+    'preparation_progress.rs','creator_tools.rs','presets.rs','save_import.rs','profile_bridge.py','saved_config.rs','settings_choices.rs',
     'settings_model.rs','tab_strip.rs','ui_panels.rs','window_layout.rs','test_profile_bridge.py')}
 RUNTIME_FILES = {'runtime/apps/victory/src/'+name for name in UI_NAMES} | {
     'runtime/Cargo.toml','runtime/LICENSE','runtime/.victory-root','runtime/victory.example.toml',
@@ -36,6 +36,29 @@ RUNTIME_FILES = {'runtime/apps/victory/src/'+name for name in UI_NAMES} | {
 READER_NOTICES = {'tools/catalog_reader/LICENSE.forge9','tools/catalog_reader/LICENSE.sixng','tools/catalog_reader/NOTICE.md'}
 SPECIAL = {REVIEW,'distribution/public-runtime.Cargo.toml','distribution/public.gitattributes','tools/larp_settings_catalog.json','assets/project-mandy-mark.svg',
            'marketing/scripts/README.md','marketing/scripts/demo_session.py','marketing/scripts/caption_capture.py','assets/BRANDING.md'} | set(BRANDING_ASSETS)
+CREATOR_FILES = {
+    'docs/sdk/LIVE_ADAPTER.md',
+    'docs/sdk/CREATOR_QUICKSTART.md',
+    'docs/sdk/PACKAGE_FORMAT.md',
+    'examples/creator-starter/README.md',
+    'examples/creator-starter/mandy.project.json',
+    'examples/creator-starter/recipe.json',
+    'python/projectmandy_packages/__init__.py',
+    'python/projectmandy_packages/archive.py',
+    'python/projectmandy_packages/manifest.py',
+    'python/projectmandy_packages/store.py',
+    'python/projectmandy_sdk/__init__.py',
+    'python/projectmandy_sdk/client.py',
+    'python/projectmandy_sdk/errors.py',
+    'python/projectmandy_sdk/recipes.py',
+    'python/projectmandy_sdk/registry.py',
+    'python/projectmandy_simulator/__init__.py',
+    'python/projectmandy_simulator/host.py',
+    'python/projectmandy_simulator/world.py',
+    'sdk/API_REFERENCE.md',
+    'sdk/README.md',
+    'sdk/mod-manifest.schema.json',
+}
 COMMUNITY = {'.github/ISSUE_TEMPLATE/bug_report.yml','.github/ISSUE_TEMPLATE/config.yml','.github/ISSUE_TEMPLATE/feature_request.yml'}
 FORBIDDEN = {'.git','integration','private','profiles','natives','vendor','deps','build','dist','runs',
              'screenshots','captures','__pycache__'}
@@ -63,7 +86,7 @@ def boundary(name,*,source=False):
     if name in PRIVATE_ONLY_TOOLS:return False
     if name in ADAPTER_MAP:return source
     if name in ADAPTER_FILES:return True
-    if name in ROOT_FILES|DOCS|SPECIAL|RUNTIME_FILES|READER_NOTICES|COMMUNITY or name=='licenses/scripthook-vi/LICENSE':return True
+    if name in ROOT_FILES|DOCS|SPECIAL|RUNTIME_FILES|READER_NOTICES|COMMUNITY|CREATOR_FILES or name=='licenses/scripthook-vi/LICENSE':return True
     if name.startswith('runtime/crates/victory-core/src/'):
         return len(p.parts)==5 and p.suffix=='.rs'
     if name.startswith('launcher/'):

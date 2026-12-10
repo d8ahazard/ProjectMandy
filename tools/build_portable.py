@@ -4,6 +4,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -25,6 +26,11 @@ projectmandy_wardrobe/index.py projectmandy_wardrobe/paths.py projectmandy_wardr
 projectmandy_wardrobe/installation.py projectmandy_catalog/__init__.py projectmandy_catalog/garments.py
 projectmandy_catalog/itemdb.py projectmandy_catalog/text_table.py projectmandy_catalog/cached_text.py projectmandy_catalog/weapons.py
 projectmandy_catalog/vehicles.py projectmandy_catalog/pedtype.py projectmandy_catalog/model_names.py projectmandy_catalog/prepared_names.py projectmandy_catalog/ped_models.py projectmandy_catalog/ped_names.py'''.split())
+# Original creator tools only; no user packages or generated catalogs.
+HELPERS += ('tools/mandy.py','tools/menu.py','tools/sdk_session.py')
+PYTHON_PACKAGES += ('python/projectmandy_packages/__init__.py', 'python/projectmandy_packages/archive.py', 'python/projectmandy_packages/manifest.py', 'python/projectmandy_packages/store.py', 'python/projectmandy_sdk/__init__.py', 'python/projectmandy_sdk/client.py', 'python/projectmandy_sdk/errors.py', 'python/projectmandy_sdk/recipes.py', 'python/projectmandy_sdk/registry.py', 'python/projectmandy_simulator/__init__.py', 'python/projectmandy_simulator/host.py', 'python/projectmandy_simulator/world.py')
+PYTHON_PACKAGES += ('python/projectmandy_host/__init__.py','python/projectmandy_host/host.py')
+CREATOR_DOCUMENTS = ('docs/sdk/LIVE_ADAPTER.md',) + ('docs/sdk/CREATOR_QUICKSTART.md', 'docs/sdk/PACKAGE_FORMAT.md', 'examples/creator-starter/README.md', 'examples/creator-starter/mandy.project.json', 'examples/creator-starter/recipe.json', 'sdk/API_REFERENCE.md', 'sdk/README.md', 'sdk/mod-manifest.schema.json')
 PAYLOAD_RELATIVE={'core':'addon/shvi_core.dll','host_dll':'addon/ProjectMandyHost.dll','trainer':'shvi/plugins/project_mandy.asi'}
 
 
@@ -139,7 +145,7 @@ PUBLIC_BINARY_SUFFIXES={'.exe','.dll','.pyd','.asi','.dxil'}
 
 
 def bundle_public_components(data,review):
-    if not isinstance(review,dict)or set(review)-{'components'}:raise ValueError('Public release review requires components only')
+    if not isinstance(review,dict)or set(review)-{'components','product_version'}:raise ValueError('Public release review requires components and optional product_version only')
     components=review.get('components')
     if not isinstance(components,list)or not components or len(components)>64:raise ValueError('Bounded public component review required')
     result=[];names=set()
@@ -190,6 +196,9 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
     if public:
         from larp_release_registry import profile_release
         reviewed=profile_release(value)
+        product_version=public_release.get('product_version',reviewed.name)
+        if not isinstance(product_version,str) or not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?',product_version):
+            raise ValueError('Invalid ProjectMandy product version')
         if native_bindings_policy not in (None,'licensed-scripthook-db-v1'):raise ValueError('Public release requires licensed native metadata preparation')
         native_bindings_policy='licensed-scripthook-db-v1'
         if not value.get('installation_catalog_reader'):raise ValueError('Public release requires the installation catalog reader')
@@ -211,7 +220,7 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
     assets=app/'launcher-assets'
     for name in ('launcher-background.png','launcher-icon.ico','stencil-portrait.png','vehicle-poster.png'):
         if (assets/name).is_file():copy(assets/name,output/'app/launcher-assets'/name)
-    for name in HELPERS+PYTHON_PACKAGES+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
+    for name in HELPERS+PYTHON_PACKAGES+CREATOR_DOCUMENTS+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
         copy(source/name,output/name)
     for p,rel in python_files(python_home):copy(p,output/'python-runtime'/rel)
     # An embeddable _pth normally suppresses PYTHONPATH; append only our authored
@@ -271,6 +280,8 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
               'files':[]}
     if public:
         manifest['release_version']=reviewed.name
+        manifest['product_version']=product_version
+        manifest['sdk_version']='0.1.0'
         manifest['components']=bundle_public_components(output,public_release)
     for p in sorted(output.rglob('*')):
         if p.is_file() and p.name!='portable-settings.json':

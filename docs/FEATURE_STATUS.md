@@ -18,7 +18,8 @@ Evidence is specific to the operation and build tested.
 | Health / resources | Refill, invincibility, stamina, reserve ammo and no reload | Separate supported controls default off. Setters/readbacks do not qualify sustained consumption or every actor. |
 | World | Time, qualified weather and population controls | Story scripts may override results. |
 | SaveGarage import | Detect local exports, stage decoded JSAV/plain ASAV against a template, back up/install one slot | Companion size-mirror repair is covered by crash evidence and synthetic checks. Cross-build script/schema compatibility and arbitrary imported-save gameplay need actual reload acceptance. No save ships. |
-| Automation / host | Correlated process-bound menu requests; ScriptHook ABI and original LARP startup/input adapters | No unrestricted native execution, general-purpose SDK or full external engine in the source export. Setup downloads pinned licensed definitions and verifies local handler identities; process/actor qualification remains required. |
+| Creator SDK alpha | Versioned Python actions, correlated receipts, scoped permissions, game-free simulator, declarative packages and launcher demo | Synthetic conformance and lifecycle checks; live adapter support is separately reported per session. No general-purpose scripting VM or native scene editor. |
+| Automation / host | Correlated process-bound menu requests; ScriptHook ABI and original LARP startup/input adapters | No unrestricted native execution or full external engine in the source export. The new creator SDK is an explicitly scoped alpha. Setup downloads pinned licensed definitions and verifies local handler identities; process/actor qualification remains required. |
 
 ## Interpreting results
 

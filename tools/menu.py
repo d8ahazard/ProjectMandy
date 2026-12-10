@@ -1,6 +1,7 @@
 """Send a supported action to the owned Project Mandy in-game menu."""
 import argparse
 import json
+import os
 from pathlib import Path
 import time
 import uuid
@@ -47,6 +48,84 @@ def completed_reply(initial, final, status=None):
         result['status_refresh_required']=True
     return {**final,'id':initial['id'],'job_id':job,'pending':False,'result':result}
 
+def _owned_home(state):
+    if identity(state['pid']) != state['identity']:
+        raise ValueError('Owned game is not running')
+    environment = state.get('native_environment') or state.get('explicit_env') or {}
+    return Path(environment['SHVI_HOME'])
+
+
+def _read_reply(path):
+    if path.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError('Menu reply exceeds its size limit')
+    return read_json(path)
+
+
+def poll(state, request_id, action, value='', timeout=0):
+    """Observe only this request. A pending result never submits another action."""
+    home = _owned_home(state)
+    end = time.monotonic() + max(0, min(float(timeout), 30))
+    initial = None
+    while True:
+        _owned_home(state)
+        try:
+            reply = _read_reply(home / 'ui_reply.json')
+            if reply.get('id') == request_id:
+                job = gameplay_job(reply, action, value)
+                if not job:
+                    return reply
+                initial = reply
+                group = 'feature_gameplay' if (reply.get('result', {}).get('feature_gameplay') or {}).get('id') == job else 'wardrobe_gameplay'
+                final = _read_reply(home / (group + '_reply.json'))
+                try:
+                    status = _read_reply(home / 'ui_status.json')
+                except (FileNotFoundError, PermissionError, ValueError):
+                    status = None
+                completed = completed_reply(initial, final, status)
+                if completed:
+                    return completed
+        except (FileNotFoundError, PermissionError, ValueError):
+            pass
+        if time.monotonic() >= end:
+            return initial or {'id': request_id, 'pending': True, 'message': 'Waiting for game-ready script; request was not resubmitted'}
+        time.sleep(min(.1, max(0, end - time.monotonic())))
+
+
+def call(state, action, value='', *, number=None, timeout=10, request_id=None, expected_actor=None):
+    """Submit once using an exclusive atomic publish, then follow the same ID."""
+    if action not in ('open','close','page','select','activate','up','down','left','right','back','status','set'):
+        raise ValueError('Unsupported menu action')
+    home = _owned_home(state)
+    request_id = request_id or uuid.uuid4().hex
+    if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128 or not all(c.isalnum() or c in '-_' for c in request_id):
+        raise ValueError('Invalid request identity')
+    request = {'id': request_id, 'action': action, 'value': value}
+    if number is not None:
+        request['number'] = number
+    if expected_actor is not None:
+        if action != 'activate' or value != 'player.heal' or not isinstance(expected_actor, dict) or set(expected_actor) != {'low', 'high', 'revision'}:
+            raise ValueError('Unsupported actor precondition')
+        if not all(isinstance(v, str) and v.isascii() and v.isdecimal() and len(v) <= 20 for v in expected_actor.values()):
+            raise ValueError('Invalid actor precondition')
+        request['expected_actor'] = dict(expected_actor)
+    pending = home / 'ui_request.json'
+    temporary = home / ('.ui-' + uuid.uuid4().hex + '.tmp')
+    try:
+        with temporary.open('x', encoding='utf-8') as stream:
+            json.dump(request, stream, allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _owned_home(state)
+        try:
+            # Hard-link publication is exclusive and does not expose a partial JSON file.
+            os.link(temporary, pending)
+        except FileExistsError as error:
+            raise ValueError('A previous UI request is still pending') from error
+    finally:
+        temporary.unlink(missing_ok=True)
+    return poll(state, request_id, action, value, timeout)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=('open','close','page','select','activate','up','down','left','right','back','status','set'))
@@ -54,39 +133,14 @@ def main():
     parser.add_argument('--number',type=float)
     parser.add_argument('--state',default=str(PRIVATE/'latest.json'))
     parser.add_argument('--timeout',type=float,default=10)
+    parser.add_argument('--request-id', help='Correlate one submission; use poll() to observe pending work')
     args=parser.parse_args()
     state=read_json(args.state)
-    if identity(state['pid'])!=state['identity']:raise SystemExit('Owned game is not running')
-    home=Path(state['native_environment']['SHVI_HOME'])
-    pending=home/'ui_request.json'
-    if pending.exists():raise SystemExit('A previous UI request is still pending')
-    request={'id':uuid.uuid4().hex,'action':args.action,'value':args.value}
-    if args.number is not None:request['number']=args.number
-    write_json(pending,request)
-    end=time.monotonic()+max(.1,min(args.timeout,30))
-    initial=None
-    reply_file='wardrobe_gameplay_reply.json'
-    while time.monotonic()<end:
-        if identity(state['pid'])!=state['identity']:raise SystemExit('Game ended before the reply')
-        try:
-            if initial is None:
-                reply=read_json(home/'ui_reply.json')
-                if reply.get('id')==request['id']:
-                    if not gameplay_job(reply,args.action,args.value):
-                        print(json.dumps(reply,indent=2));return 2 if reply.get('pending') else 0 if reply.get('ok') else 1
-                    initial=reply
-                    if (reply.get('result',{}).get('feature_gameplay') or {}).get('id')==gameplay_job(reply,args.action,args.value):
-                        reply_file='feature_gameplay_reply.json'
-            else:
-                final=read_json(home/reply_file)
-                try:status=read_json(home/'ui_status.json')
-                except (FileNotFoundError,PermissionError,ValueError):status=None
-                reply=completed_reply(initial,final,status)
-                if reply:
-                    print(json.dumps(reply,indent=2));return 0 if reply.get('ok') else 1
-        except (FileNotFoundError,PermissionError,ValueError):pass
-        time.sleep(.1)
-    print(json.dumps(initial or {'id':request['id'],'pending':True,'message':'Waiting for game-ready script; request was not resubmitted'}))
-    return 2
+    try:
+        reply=call(state,args.action,args.value,number=args.number,timeout=args.timeout,request_id=args.request_id)
+    except (ValueError,OSError) as error:
+        raise SystemExit(str(error)) from error
+    print(json.dumps(reply,indent=2))
+    return 2 if reply.get('pending') else 0 if reply.get('ok') else 1
 
 if __name__=='__main__':raise SystemExit(main())

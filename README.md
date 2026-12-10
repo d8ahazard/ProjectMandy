@@ -1,10 +1,10 @@
 ![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.3.0
+# ProjectMandy 1.3.0-r2
 
-**Make it yours.** A single-player trainer, launcher and modding framework built from individual research, original controllers and attributed integrations with other projects.
+**Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
 
-[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0-r2) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
@@ -12,7 +12,7 @@
 2. Open ProjectMandy.exe and choose your own supported game installation.
 3. Pick the recommended settings and click **Launch**. **Preload** also prepares and keeps the same game window open.
 
-No CMD launcher or separate Python installation is needed. Public builds use the normal game menus; automatic A-button/player-selection input is disabled, and developer test pages are hidden. The LARP backend and trainer are included. The release version follows its LARP baseline: **v1.3.0**, with additional reviewed upstream fixes recorded in the source manifest. This is a ProjectMandy derivative build, not an official LARP binary.
+No CMD launcher or separate Python installation is needed. Public builds use the normal game menus; automatic A-button/player-selection input is disabled, and developer test pages are hidden. The LARP backend and trainer are included. This ProjectMandy revision targets the **LARP v1.3.0** backend. The product revision and SDK version are recorded separately from that backend baseline.
 
 Preload prepares pipelines and addon catalogs in the game process, then leaves that same window open for play. It does not close and relaunch the engine.
 
@@ -89,13 +89,19 @@ The release includes a framework source ZIP and a matching runtime/core correspo
 
 The public portable uses translated shaders without the private replacement pack. That is an explicit packaging choice; performance and visual parity with development configurations are not promised. See the [shader policy](docs/TRANSLATED_SHADER_POLICY.md).
 
-## Independent project, shared foundations
+## Creator preview: Mandy SDK 0.1.0
 
-ProjectMandy has its own launcher, trainer/action architecture, ownership cleanup, local preparation, automation and release process. It combines original research with reviewed merges and adaptations from LARP/VIctory-family work, ScriptHook VI, SaveGarage lineage and archive/metadata readers. We do not claim those developers' work as our invention or imply endorsement.
+Build against typed, versioned actions instead of copying trainer internals. The preview includes a Python client, correlated operation receipts, scoped permissions, a game-free simulator and an inert declarative package format. Packages install disabled and require explicit permission approval before a run. Pending actions are observed by their original ID, never automatically repeated.
 
-See [NOTICE.txt](NOTICE.txt), component notices in the portable, and the matching corresponding-source archive attached to the release. This repository is the reviewed addon/framework source; the companion source archive accounts for the modified runtime and bundled GPL components. Existing development history remains preserved locally. Small build-specific interoperability identifiers and fingerprints remain code contracts; this is not a universal or clean-room implementation.
+Start with the [creator quickstart](docs/sdk/CREATOR_QUICKSTART.md), [API reference](sdk/API_REFERENCE.md) and [original starter recipe](examples/creator-starter/README.md). The starter runs without game files and demonstrates a synthetic panel, catalog, scene, events and ownership cleanup. It is a simulator example, not a screenshot or claim of live scene editing.
 
-Authored ProjectMandy code is GPL-3.0-or-later. Third-party components retain their terms, including separately licensed GPU/system runtimes.
+The live adapter is deliberately smaller than the simulator. Its capability report identifies what the connected process actually supports; simulator-only capabilities remain unavailable. This is an alpha API, not a general-purpose Lua runtime or completed mission editor.
+
+## License and source
+
+ProjectMandy maintains its own launcher, trainer/action architecture, ownership cleanup, preparation tools and creator SDK. Required attribution and component provenance are retained in [NOTICE.txt](NOTICE.txt) and the release notices. The companion corresponding-source archive covers the modified backend and bundled GPL components. We do not claim third-party work as our invention or imply endorsement.
+
+Authored ProjectMandy code is GPL-3.0-or-later. Third-party components retain their terms, including separately licensed GPU/system runtimes. Build-specific interoperability identifiers remain code contracts; this is not a universal or clean-room implementation.
 
 ## Build and extend
 

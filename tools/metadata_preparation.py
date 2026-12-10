@@ -195,14 +195,17 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
             while True:
                 try:
                     pedtype_policy=dict(collect_policy(reader,title), title_sha256=live.TITLE_SHA256)
+                    items=collect_items(reader,title,timeout=min(30,max(.1,deadline-time.monotonic())),byte_limit=128 << 20,call_limit=524288)
+                    if not items.get('counts',{}).get('appearance_definitions'):
+                        raise MetadataNotReady('Appearance definitions are not registered during this preload hold')
+                    # Item discovery can span registration updates. Capture the
+                    # leaf generation immediately before consuming it, rather
+                    # than keeping an index captured before that slow scan.
                     root=reader.read(title+live.LEAF_ROOT,8)
                     if not live.u64(root): raise MetadataNotReady('Leaf metadata is not registered during this preload hold')
                     bucket=live.Bucket(reader,live.u64(root),88)
                     if bucket.groups is None or not bucket.records:
                         raise MetadataNotReady('Leaf metadata buckets are not registered during this preload hold')
-                    items=collect_items(reader,title,timeout=min(30,max(.1,deadline-time.monotonic())),byte_limit=128 << 20,call_limit=524288)
-                    if not items.get('counts',{}).get('appearance_definitions'):
-                        raise MetadataNotReady('Appearance definitions are not registered during this preload hold')
                     leaves=collect_leaves(reader,bucket,pedtype_policy=pedtype_policy)
                     if not leaves: raise MetadataNotReady('Leaf metadata registry is empty during preload hold')
                     if reader.read(title+live.LEAF_ROOT,8)!=root: raise ValueError('Leaf metadata generation changed')

@@ -1397,6 +1397,17 @@ json::Value status() {
             {"object_wrapper_qualified",feature_qualification.spawn_object_verified},{"cleanup_qualified",feature_qualification.spawn_cleanup_verified}}},
         {"replacement",json::Value::Object{{"selected",selected_replacement.id},{"label",selected_replacement.label},{"resolver_enabled",replacement_redirect},{"keep_selected_look_requested",keep_selected_look},{"vicki_preserve_clothes_qualified",composition_port&&composition_port->passive_replacement_qualified()},{"vicki_preserve_clothes_states_verified",selected_replacement.id=="vicki"&&mandy_clothes_verified},{"vicki_visual_verified",false},{"original_outfit_available",replacement_outfit_baseline.has_baseline()},{"startup_pending",replacement_startup_pending},{"wardrobe_persistence_verified",persistence&&persistence->verified()},{"cinematic_coverage_verified",false}}},
         {"page",trainer->page()},{"cursor",static_cast<int>(trainer->cursor())},{"last",trainer->last()},
+        {"sdk_health",json::Value::Object{{"available",trainer->health_snapshot().available},
+            {"actor_guard_version",1},
+            {"profile_qualified",feature_qualification.native_profile_verified},
+            {"current",static_cast<int>(trainer->health_snapshot().current)},
+            {"maximum",static_cast<int>(trainer->health_snapshot().maximum)},
+            {"maximum_available",trainer->health_snapshot().maximum_available},
+            {"actor_low",std::to_string(trainer->health_snapshot().actor.lo)},
+            {"actor_high",std::to_string(trainer->health_snapshot().actor.hi)},
+            {"observed_ms",std::to_string(trainer->health_snapshot().observed_ms)},
+            {"revision",std::to_string(trainer->health_snapshot().revision)},
+            {"scope","On-demand shared trainer observation; no new idle polling"}}},
         {"benchmark_scene",benchmark_status()},
         {"original_outfit_restores",json::Value::Object{{"player_token",player_original?std::to_string(player_original->token()):"0"},{"npc_token",npc_original?std::to_string(npc_original->token()):"0"},{"player_held",player_original&&player_original->held()},{"npc_held",npc_original&&npc_original->held()},{"player_message",player_original?player_original->message():"unavailable"},{"npc_message",npc_original?npc_original->message():"unavailable"}}},
         {"jason_player_wardrobe",json::Value::Object{{"captured",player_jason_wardrobe&&player_jason_wardrobe->session()},{"active",player_jason_wardrobe&&player_jason_wardrobe->active()},{"held",player_jason_wardrobe&&player_jason_wardrobe->held()},{"blocks_gameplay_actions",player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions()},{"verified",player_jason_wardrobe&&player_jason_wardrobe->verified()},{"stage",player_jason_wardrobe?player_jason_wardrobe->stage():"unavailable"},{"message",player_jason_wardrobe?player_jason_wardrobe->message():"unavailable"},{"scope","Actual canonical Jason PLAYER_PED_ID only; source-backed pre-existing body resolution, separate player baseline; live qualification pending"}}},
@@ -1605,6 +1616,12 @@ void poll_research() {
 }
 ActionResult ui_action(const json::Value& q) {
     const auto action=field(q,"action"),value=field(q,"value");
+    if(const auto* expected=q.get("expected_actor")){
+        if(action!="activate"||value!="player.heal"||!feature_qualification.native_profile_verified||!native->available("PLAYER_PED_ID"))return {false,"Actor precondition is unavailable for this action"};
+        const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+        if(!trainer->health_observation_matches(actor,field(*expected,"low"),field(*expected,"high"),field(*expected,"revision")))
+            return {false,"Player changed since SDK observation; no health mutation was submitted"};
+    }
     refresh_wardrobe_recovery_readiness();
     // Capability display work belongs to an actual UI request, not idle gameplay.
     // Backend actions still perform their own fresh process/native checks.

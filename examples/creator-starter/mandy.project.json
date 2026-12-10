@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "example.creator-starter",
+  "name": "Mandy Creator Starter",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "sdk": "0.1.0",
+  "runtime": "recipe-v1",
+  "entry": "recipe.json",
+  "capabilities": [
+    "ui.panel.show",
+    "catalog.search",
+    "scene.load",
+    "world.snapshot",
+    "events.subscribe",
+    "events.poll",
+    "events.unsubscribe",
+    "scene.clear",
+    "ui.panel.hide"
+  ],
+  "contexts": ["simulator"],
+  "dependencies": {},
+  "description": "A game-free first mod: show a panel, query original synthetic items, stage a scene, read an event and clean up.",
+  "include": ["recipe.json", "README.md"]
+}

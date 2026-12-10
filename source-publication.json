@@ -49,9 +49,9 @@
       "source": "NOTICE.txt"
     },
     {
-      "bytes": 10777,
+      "bytes": 11401,
       "path": "README.md",
-      "sha256": "ed859d35f9388589dece55172e31073838cac57535541dc38070338607a10ed7",
+      "sha256": "139e3e37d9a86e97cbc9c36abf00545b0cb7fbf26e86228825e126c142df94ea",
       "source": "README.md"
     },
     {
@@ -139,9 +139,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 56759,
+      "bytes": 60263,
       "path": "distribution/public-source-files.json",
-      "sha256": "1f022f3326e76f5e5cc6e5df6b0528fc4d34ab1c1c53c91e55ded3ce9f64a007",
+      "sha256": "6eeea153c3be1764c8dbec10535505a3a69c71337b6eeeb4cf10dc1b34b5c5d4",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -169,9 +169,9 @@
       "source": "docs/ANIMAL_BROWSER_REVIEW.md"
     },
     {
-      "bytes": 4634,
+      "bytes": 4974,
       "path": "docs/FEATURE_STATUS.md",
-      "sha256": "0534d3bca91b634ecae5ff9e63c382050b57a026d489c1966c9da1d22bbbef53",
+      "sha256": "bd7f6e86edc97b38efec64c67f1bfdeb878c56338900e87a0b12e00872d3d7b1",
       "source": "docs/FEATURE_STATUS.md"
     },
     {
@@ -293,6 +293,42 @@
       "path": "docs/VEHICLE_HOP_AND_VITALS.md",
       "sha256": "fec2d4c06322c67642b0388c0155e0438d56af61265da588ca5d658e5cff75de",
       "source": "docs/VEHICLE_HOP_AND_VITALS.md"
+    },
+    {
+      "bytes": 5012,
+      "path": "docs/sdk/CREATOR_QUICKSTART.md",
+      "sha256": "db66d1ae73ca7f5621f412970d72c71473ac319ae87b29457fcdab0df981485c",
+      "source": "docs/sdk/CREATOR_QUICKSTART.md"
+    },
+    {
+      "bytes": 2179,
+      "path": "docs/sdk/LIVE_ADAPTER.md",
+      "sha256": "101f4bf3b639648cc82a83a31241a95fc2fcafb2be91c8e2d6dceec9ec46fde1",
+      "source": "docs/sdk/LIVE_ADAPTER.md"
+    },
+    {
+      "bytes": 5425,
+      "path": "docs/sdk/PACKAGE_FORMAT.md",
+      "sha256": "d7d5c70b3dac061f981d45c4bb23a7f2acc518d7f879133e94f57e02ae74e640",
+      "source": "docs/sdk/PACKAGE_FORMAT.md"
+    },
+    {
+      "bytes": 1628,
+      "path": "examples/creator-starter/README.md",
+      "sha256": "7191ba19e2a0804f02a2d58cc810f9dc05f22d015846e151d7f312a46759c58e",
+      "source": "examples/creator-starter/README.md"
+    },
+    {
+      "bytes": 662,
+      "path": "examples/creator-starter/mandy.project.json",
+      "sha256": "14887ce39ea7870058a24db5e59a776f6f4bd4fcc916a3cedab43317622e7511",
+      "source": "examples/creator-starter/mandy.project.json"
+    },
+    {
+      "bytes": 1248,
+      "path": "examples/creator-starter/recipe.json",
+      "sha256": "59829bb1ca294e435d375959bc489b89c118b4a30a14abe2cde23b2e9ebfc58a",
+      "source": "examples/creator-starter/recipe.json"
     },
     {
       "bytes": 10661,
@@ -433,6 +469,42 @@
       "source": "python/projectmandy_catalog/weapons.py"
     },
     {
+      "bytes": 163,
+      "path": "python/projectmandy_host/__init__.py",
+      "sha256": "df80fadb81890778fd1b0bf99d2c065c3f2b74efcf5759bf046238f2733dbf62",
+      "source": "python/projectmandy_host/__init__.py"
+    },
+    {
+      "bytes": 24584,
+      "path": "python/projectmandy_host/host.py",
+      "sha256": "c256f773644303c23f32b97c107aedf4ad43378c8220f07608490f7f5e1a5464",
+      "source": "python/projectmandy_host/host.py"
+    },
+    {
+      "bytes": 527,
+      "path": "python/projectmandy_packages/__init__.py",
+      "sha256": "9c1063ae703c013b7e0bc212665e18481faeabb7d2c4db91e65e3c34401f77fd",
+      "source": "python/projectmandy_packages/__init__.py"
+    },
+    {
+      "bytes": 7695,
+      "path": "python/projectmandy_packages/archive.py",
+      "sha256": "67a1110dac7312b299abbf6dc0c18d6497bf870c2cef4a7c2175688ebcee872c",
+      "source": "python/projectmandy_packages/archive.py"
+    },
+    {
+      "bytes": 9037,
+      "path": "python/projectmandy_packages/manifest.py",
+      "sha256": "6ded8ed8d719e0df3b1d03b0b4b60f314069c0451a9c2bfa3bc98690bbb144ce",
+      "source": "python/projectmandy_packages/manifest.py"
+    },
+    {
+      "bytes": 17610,
+      "path": "python/projectmandy_packages/store.py",
+      "sha256": "26f035a333077a9143aeb305b4eaf2a9642748c414698cb28cbe5f57bfd72996",
+      "source": "python/projectmandy_packages/store.py"
+    },
+    {
       "bytes": 1276,
       "path": "python/projectmandy_paths.py",
       "sha256": "07f12152eb3f18ac988e65853b90867b9fb0f2ff6a10d69878719378910b9812",
@@ -463,6 +535,54 @@
       "source": "python/projectmandy_save/worker.py"
     },
     {
+      "bytes": 883,
+      "path": "python/projectmandy_sdk/__init__.py",
+      "sha256": "325d3f6dda22bf9e7258785b376a2aadf734df7a6acbeb75efa8f4e846dafe10",
+      "source": "python/projectmandy_sdk/__init__.py"
+    },
+    {
+      "bytes": 18754,
+      "path": "python/projectmandy_sdk/client.py",
+      "sha256": "5528e93ef2edf16553e0865d75e722d4a61aa16e7a48311e0e53de67d104b35c",
+      "source": "python/projectmandy_sdk/client.py"
+    },
+    {
+      "bytes": 278,
+      "path": "python/projectmandy_sdk/errors.py",
+      "sha256": "f11a9721732870d2a5a3299f74544e230e5a609cf2c46cef36ca8aac0162cf93",
+      "source": "python/projectmandy_sdk/errors.py"
+    },
+    {
+      "bytes": 4177,
+      "path": "python/projectmandy_sdk/recipes.py",
+      "sha256": "dcb258a9fd3f173b6d9aef9801750eea3d2473a41a9b233baa90db44cbb11b92",
+      "source": "python/projectmandy_sdk/recipes.py"
+    },
+    {
+      "bytes": 16724,
+      "path": "python/projectmandy_sdk/registry.py",
+      "sha256": "5f54d0930ca2c29e21c4ca34f10bc4434256181530f61840a6a2e70371bc947f",
+      "source": "python/projectmandy_sdk/registry.py"
+    },
+    {
+      "bytes": 181,
+      "path": "python/projectmandy_simulator/__init__.py",
+      "sha256": "b1dfffe593d5e883778c25db553c6858511fffcb82c3247854583c4f43a6b1b1",
+      "source": "python/projectmandy_simulator/__init__.py"
+    },
+    {
+      "bytes": 26868,
+      "path": "python/projectmandy_simulator/host.py",
+      "sha256": "a05e15e0b0365842517192d052a9d9b6e8e77917d92cdbd72724fce3a8c3922a",
+      "source": "python/projectmandy_simulator/host.py"
+    },
+    {
+      "bytes": 14221,
+      "path": "python/projectmandy_simulator/world.py",
+      "sha256": "305ef5b8401302abdbb6bbd96bdf1b1a4c8dd98a3c17d32dd7d291d407f2bd4c",
+      "source": "python/projectmandy_simulator/world.py"
+    },
+    {
       "bytes": 78,
       "path": "python/projectmandy_wardrobe/__init__.py",
       "sha256": "ae8dc982f55c35887068bba47a493f5b8a7b21d2c2758dbbbaf96ae2b3709381",
@@ -487,9 +607,9 @@
       "source": "python/projectmandy_wardrobe/paths.py"
     },
     {
-      "bytes": 13465,
+      "bytes": 13969,
       "path": "python/projectmandy_wardrobe/registry.py",
-      "sha256": "a8b39c789b65b565da8c632ca14759e365a827395f5a36406b915c4bee4d7666",
+      "sha256": "45ce390a4e5abc6113c5bdd0cf82735256659fa97889ac79ce1bcf89f133a47f",
       "source": "python/projectmandy_wardrobe/registry.py"
     },
     {
@@ -517,9 +637,9 @@
       "source": "runtime/LICENSE"
     },
     {
-      "bytes": 54907,
+      "bytes": 55091,
       "path": "runtime/apps/victory/src/launcher.rs",
-      "sha256": "ff67746fa37f50cd28048cfb64c47ddc01ab78e310e85d73fb84fd95251b2ba1",
+      "sha256": "fc9a5a59a973df9e2c2e1bdedabcb1d816de89e882115d8ef91de0fd5cd2016d",
       "source": "runtime/apps/victory/src/launcher.rs"
     },
     {
@@ -539,6 +659,12 @@
       "path": "runtime/apps/victory/src/launcher/control_paint.rs",
       "sha256": "8036f5db5006e063fc62fa3a58e50219457d4853b1bbf23e39aebf9d357a42ba",
       "source": "runtime/apps/victory/src/launcher/control_paint.rs"
+    },
+    {
+      "bytes": 18669,
+      "path": "runtime/apps/victory/src/launcher/creator_tools.rs",
+      "sha256": "7fff41efc8ccb71a5dce1dbcf58f6c17a22e29f813092b9352fc78a477423999",
+      "source": "runtime/apps/victory/src/launcher/creator_tools.rs"
     },
     {
       "bytes": 41966,
@@ -613,9 +739,9 @@
       "source": "runtime/apps/victory/src/launcher/test_profile_bridge.py"
     },
     {
-      "bytes": 21977,
+      "bytes": 22400,
       "path": "runtime/apps/victory/src/launcher/ui_panels.rs",
-      "sha256": "4233fb5b6dd621c40e67b55d426c00bd26bc3d48d820635c447ce460cd8b606a",
+      "sha256": "0f4c422e982f7901d7a6ad4dcf71d375330c2cde7b83da2fd9ef2d7b1640f334",
       "source": "runtime/apps/victory/src/launcher/ui_panels.rs"
     },
     {
@@ -683,6 +809,24 @@
       "path": "runtime/victory.example.toml",
       "sha256": "5aa39290bca187004286a4de0dd4d5949b023b39e130ad5de63d30e439f2995f",
       "source": "runtime/victory.example.toml"
+    },
+    {
+      "bytes": 11476,
+      "path": "sdk/API_REFERENCE.md",
+      "sha256": "9776f1c48ed5f0bcc4b3c0417e95e06f43901b70ed8f92f045d0b2abb1d10dd3",
+      "source": "sdk/API_REFERENCE.md"
+    },
+    {
+      "bytes": 938,
+      "path": "sdk/README.md",
+      "sha256": "d16ab90248d6f775c31697f7153e6ab16826fbb13c4ebc2183851bf6bad9a9ba",
+      "source": "sdk/README.md"
+    },
+    {
+      "bytes": 2673,
+      "path": "sdk/mod-manifest.schema.json",
+      "sha256": "053514ba399f37a532438edff9ce97459e29df1389cd49ee887261203881de66",
+      "source": "sdk/mod-manifest.schema.json"
     },
     {
       "bytes": 17924,
@@ -1285,9 +1429,9 @@
       "source": "src/trainer/player_wardrobe.hpp"
     },
     {
-      "bytes": 306113,
+      "bytes": 307545,
       "path": "src/trainer/plugin.cpp",
-      "sha256": "7af4d6e98870e95829e1f29102ecd176a0af870061ac1b6b44359ba8986dda63",
+      "sha256": "cd1a74c649ef707f6be1f0aebe24c8b385e25c2171a40134cc2878e2e64c3eaf",
       "source": "src/trainer/plugin.cpp"
     },
     {
@@ -1417,9 +1561,9 @@
       "source": "src/trainer/trainer_cheats.hpp"
     },
     {
-      "bytes": 189290,
+      "bytes": 191198,
       "path": "src/trainer/trainer_model.hpp",
-      "sha256": "22cd509bac79e4d5669fe1f3be2af854111ba3ce632e2feadfb6f1d439da930e",
+      "sha256": "20b71c406c6139cc6d8c094200661abb2d1fe864f0b39c1b1ef1533ba31d8c2e",
       "source": "src/trainer/trainer_model.hpp"
     },
     {
@@ -1807,10 +1951,22 @@
       "source": "tests/test_menu_gameplay.py"
     },
     {
+      "bytes": 3618,
+      "path": "tests/test_menu_transport.py",
+      "sha256": "8875c39dd90bcbac2ca3e29409d5620f3ee117af34c27d869084255d6b971761",
+      "source": "tests/test_menu_transport.py"
+    },
+    {
       "bytes": 7344,
       "path": "tests/test_metadata_preparation.py",
       "sha256": "8237ce3d9a28d783f5a2659f51b89ed06bb6c0df443dbf4bdd2bcab5700aac3b",
       "source": "tests/test_metadata_preparation.py"
+    },
+    {
+      "bytes": 17362,
+      "path": "tests/test_mod_packages.py",
+      "sha256": "03bc50baa3b1316dfefbb2be9d3a69e4830592bbb5beb4895fa424ac2ff1e157",
+      "source": "tests/test_mod_packages.py"
     },
     {
       "bytes": 5766,
@@ -1873,9 +2029,9 @@
       "source": "tests/test_pm_larp_backend.py"
     },
     {
-      "bytes": 36450,
+      "bytes": 37252,
       "path": "tests/test_portable.py",
-      "sha256": "d390687657a7a5bcfe0a20a9e64d4356f27d0ca56aa405b38492909572bbcf16",
+      "sha256": "64cf43695fc9b61cc16022863f45d6b834ddef38dd94c6d3ff41b63765dea0dc",
       "source": "tests/test_portable.py"
     },
     {
@@ -1975,6 +2131,24 @@
       "source": "tests/test_save_discovery.py"
     },
     {
+      "bytes": 21907,
+      "path": "tests/test_sdk_contract.py",
+      "sha256": "6ce5d0b1d1f84bead91015d2f9e94552af7a5cd17d65978bd426e4f86718293f",
+      "source": "tests/test_sdk_contract.py"
+    },
+    {
+      "bytes": 12766,
+      "path": "tests/test_sdk_host.py",
+      "sha256": "86580bdf57ab943b0cdcd11d7eea4f792e37983feab90bfcddeee14d2d2e43dd",
+      "source": "tests/test_sdk_host.py"
+    },
+    {
+      "bytes": 18149,
+      "path": "tests/test_sdk_simulator.py",
+      "sha256": "e789c0e336ea87426f211412458b9a10cf61f7ec48bbf678d18b74984fc4471e",
+      "source": "tests/test_sdk_simulator.py"
+    },
+    {
       "bytes": 7984,
       "path": "tests/test_shvi_home.py",
       "sha256": "567dd5ab0b2fc4b5f0171b21137f1868c11844aef25b978467cb24219bb62b12",
@@ -2059,9 +2233,9 @@
       "source": "tests/test_wardrobe_profile.py"
     },
     {
-      "bytes": 12873,
+      "bytes": 14445,
       "path": "tests/test_wardrobe_registry.py",
-      "sha256": "f50961f5097c2a3759e96ff644ba0e23b369c4d737b33f804de176f5425fa4b8",
+      "sha256": "a503dfac3e8c83ab982857773c8e4220f53cb8c95741b642676c73d57ff682bc",
       "source": "tests/test_wardrobe_registry.py"
     },
     {
@@ -2227,9 +2401,9 @@
       "source": "tests/trainer_menu_presentation_tests.cpp"
     },
     {
-      "bytes": 108932,
+      "bytes": 110101,
       "path": "tests/trainer_model_tests.cpp",
-      "sha256": "3d0137434eb9c08b6fb77653160e8969848f309c5dc5c94aff06573ae90076f4",
+      "sha256": "2dc9401c2796ee3960fd86dec711be0fea581f7a6d81ce192681b973030e475f",
       "source": "tests/trainer_model_tests.cpp"
     },
     {
@@ -2479,9 +2653,9 @@
       "source": "tools/build_ped_model_browser.py"
     },
     {
-      "bytes": 26513,
+      "bytes": 28017,
       "path": "tools/build_portable.py",
-      "sha256": "d0751f63ab1e790b56f1813eca9aaca74fc199f4f6190be1312ad26af83c41a2",
+      "sha256": "f2b0098c655a300c718ae4f022eb06dc4b480414a430a5cd0a3a8e1320fd6986",
       "source": "tools/build_portable.py"
     },
     {
@@ -2671,15 +2845,21 @@
       "source": "tools/launcher_control.py"
     },
     {
-      "bytes": 5306,
+      "bytes": 8073,
+      "path": "tools/mandy.py",
+      "sha256": "1996bb1189d5e36feb79d0479639e5ffe4bacb35a618525b6a997c2e442faac9",
+      "source": "tools/mandy.py"
+    },
+    {
+      "bytes": 7627,
       "path": "tools/menu.py",
-      "sha256": "3cd46b0db9be17c43b968bb396e625040de88f3b22673826f78e6b68c16c67d9",
+      "sha256": "469a954cf2fc9f90fc27426d3169cb1bcf97f88b482ccf864231e0e37d239d8c",
       "source": "tools/menu.py"
     },
     {
-      "bytes": 18004,
+      "bytes": 18238,
       "path": "tools/metadata_preparation.py",
-      "sha256": "a868fec3c4cc03f31e3fa55ab8b2bd07ec7ff59c8bc18dd6faeb10e8d4cef524",
+      "sha256": "89917f923fc83e58a813953a84dd876b9885e876fa370947ea4386ff5533b8d9",
       "source": "tools/metadata_preparation.py"
     },
     {
@@ -2773,9 +2953,9 @@
       "source": "tools/prop_activation_qualification.py"
     },
     {
-      "bytes": 17043,
+      "bytes": 17960,
       "path": "tools/public_source.py",
-      "sha256": "7dae658ab4ea0848410bdc748b588507d5d91233761d68e41affd0d7d59be1c6",
+      "sha256": "c450c2c299b10ad9e90d3c4ae7053d898cae1b64c5e6d815a80700805bb1a09f",
       "source": "tools/public_source.py"
     },
     {
@@ -2819,6 +2999,12 @@
       "path": "tools/savegarage_import.py",
       "sha256": "b9f4b577d763c1c76d23261abd227e94faa3507b7ec6440045f52e912f731a5c",
       "source": "tools/savegarage_import.py"
+    },
+    {
+      "bytes": 2685,
+      "path": "tools/sdk_session.py",
+      "sha256": "16720ddc4da1581198ce52fa58ea4ad27cbdd5f855171dee2c1ce944eb789325",
+      "source": "tools/sdk_session.py"
     },
     {
       "bytes": 1964,
@@ -2921,7 +3107,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "0d3d620b8efbc8c9d9db13f00d2033af084f8cca",
+  "source_commit": "a97bf96d6f7c2198e8a74472f5580c6de6a4c109",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

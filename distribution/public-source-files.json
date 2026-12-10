@@ -1946,6 +1946,130 @@
     {
       "source": "tools/weapon_swap_qualification.py",
       "path": "tools/weapon_swap_qualification.py"
+    },
+    {
+      "source": "docs/sdk/CREATOR_QUICKSTART.md",
+      "path": "docs/sdk/CREATOR_QUICKSTART.md"
+    },
+    {
+      "source": "docs/sdk/PACKAGE_FORMAT.md",
+      "path": "docs/sdk/PACKAGE_FORMAT.md"
+    },
+    {
+      "source": "examples/creator-starter/README.md",
+      "path": "examples/creator-starter/README.md"
+    },
+    {
+      "source": "examples/creator-starter/mandy.project.json",
+      "path": "examples/creator-starter/mandy.project.json"
+    },
+    {
+      "source": "examples/creator-starter/recipe.json",
+      "path": "examples/creator-starter/recipe.json"
+    },
+    {
+      "source": "python/projectmandy_packages/__init__.py",
+      "path": "python/projectmandy_packages/__init__.py"
+    },
+    {
+      "source": "python/projectmandy_packages/archive.py",
+      "path": "python/projectmandy_packages/archive.py"
+    },
+    {
+      "source": "python/projectmandy_packages/manifest.py",
+      "path": "python/projectmandy_packages/manifest.py"
+    },
+    {
+      "source": "python/projectmandy_packages/store.py",
+      "path": "python/projectmandy_packages/store.py"
+    },
+    {
+      "source": "python/projectmandy_sdk/__init__.py",
+      "path": "python/projectmandy_sdk/__init__.py"
+    },
+    {
+      "source": "python/projectmandy_sdk/client.py",
+      "path": "python/projectmandy_sdk/client.py"
+    },
+    {
+      "source": "python/projectmandy_sdk/errors.py",
+      "path": "python/projectmandy_sdk/errors.py"
+    },
+    {
+      "source": "python/projectmandy_sdk/recipes.py",
+      "path": "python/projectmandy_sdk/recipes.py"
+    },
+    {
+      "source": "python/projectmandy_sdk/registry.py",
+      "path": "python/projectmandy_sdk/registry.py"
+    },
+    {
+      "source": "python/projectmandy_simulator/__init__.py",
+      "path": "python/projectmandy_simulator/__init__.py"
+    },
+    {
+      "source": "python/projectmandy_simulator/host.py",
+      "path": "python/projectmandy_simulator/host.py"
+    },
+    {
+      "source": "python/projectmandy_simulator/world.py",
+      "path": "python/projectmandy_simulator/world.py"
+    },
+    {
+      "source": "sdk/API_REFERENCE.md",
+      "path": "sdk/API_REFERENCE.md"
+    },
+    {
+      "source": "sdk/README.md",
+      "path": "sdk/README.md"
+    },
+    {
+      "source": "sdk/mod-manifest.schema.json",
+      "path": "sdk/mod-manifest.schema.json"
+    },
+    {
+      "source": "tests/test_menu_transport.py",
+      "path": "tests/test_menu_transport.py"
+    },
+    {
+      "source": "tests/test_mod_packages.py",
+      "path": "tests/test_mod_packages.py"
+    },
+    {
+      "source": "tests/test_sdk_contract.py",
+      "path": "tests/test_sdk_contract.py"
+    },
+    {
+      "source": "tests/test_sdk_simulator.py",
+      "path": "tests/test_sdk_simulator.py"
+    },
+    {
+      "source": "tools/mandy.py",
+      "path": "tools/mandy.py"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/creator_tools.rs",
+      "path": "runtime/apps/victory/src/launcher/creator_tools.rs"
+    },
+    {
+      "source": "python/projectmandy_host/__init__.py",
+      "path": "python/projectmandy_host/__init__.py"
+    },
+    {
+      "source": "python/projectmandy_host/host.py",
+      "path": "python/projectmandy_host/host.py"
+    },
+    {
+      "source": "tools/sdk_session.py",
+      "path": "tools/sdk_session.py"
+    },
+    {
+      "source": "tests/test_sdk_host.py",
+      "path": "tests/test_sdk_host.py"
+    },
+    {
+      "source": "docs/sdk/LIVE_ADAPTER.md",
+      "path": "docs/sdk/LIVE_ADAPTER.md"
     }
   ]
 }
