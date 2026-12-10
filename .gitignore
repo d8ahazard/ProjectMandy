@@ -22,3 +22,6 @@ SARC*
 # Promotional captures stay local until separately approved.
 /marketing/screenshots/*
 !/marketing/screenshots/.gitkeep
+
+# Built website bundles stay outside published source.
+/site/dist/

@@ -107,6 +107,10 @@ Authored ProjectMandy code is GPL-3.0-or-later. Third-party components retain th
 
 ## Build and extend
 
+The [self-hosted website](site/README.md) includes a ready-to-build static page and
+Nginx Proxy Manager deployment guide for projectMandy.com. Hosting uses no game
+files, accounts, analytics or application backend.
+
 [Setup/build guide](docs/GETTING_STARTED.md) | [Public packaging](docs/PUBLIC_PORTABLE_PACKAGE.md) | [Native setup](docs/NATIVE_BINDING_PREPARATION.md) | [Typed demos](marketing/scripts/README.md)
 
 Contribute clearer names and controls, original scripts, adapter work, bug fixes or reproducible reports. Nonprogrammers can help with documentation and creative ideas. Please exclude game files, native/catalog dumps, private logs and saves from public issues.

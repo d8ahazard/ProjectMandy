@@ -25,9 +25,9 @@
       "source": ".github/ISSUE_TEMPLATE/feature_request.yml"
     },
     {
-      "bytes": 266,
+      "bytes": 334,
       "path": ".gitignore",
-      "sha256": "93e2f5a2988e3758af7835dfc39a2b7483ca719e5d8aa26fb32c6acd4fa72ba4",
+      "sha256": "b1d8846302cc115edf19d2339a5c4aaeb96719930fc506c5ce3562037ac8b427",
       "source": ".gitignore"
     },
     {
@@ -49,9 +49,9 @@
       "source": "NOTICE.txt"
     },
     {
-      "bytes": 11814,
+      "bytes": 12030,
       "path": "README.md",
-      "sha256": "d1d578a6b85b33236cd8576a512e77ea5c2e12b71770113b05c0738ef581503f",
+      "sha256": "cb75562ccbb07f5bf33fee85a1e43e003bedf48f9b7a158f67a8cb27de713461",
       "source": "README.md"
     },
     {
@@ -139,9 +139,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 60879,
+      "bytes": 61429,
       "path": "distribution/public-source-files.json",
-      "sha256": "7718107faaf8936064d2b0afa123f0f1d6aa29ac104b978108fd4d937bced766",
+      "sha256": "b6ac5c37aa5e30b1f09b7f780b709e0b39f18926a47905ead74b2d794efe5b1a",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -833,6 +833,48 @@
       "path": "sdk/mod-manifest.schema.json",
       "sha256": "053514ba399f37a532438edff9ce97459e29df1389cd49ee887261203881de66",
       "source": "sdk/mod-manifest.schema.json"
+    },
+    {
+      "bytes": 3694,
+      "path": "site/README.md",
+      "sha256": "c82c77515076c1cbb1d2bca0817d0d332745f37b716663f305a501e4b68c1c88",
+      "source": "site/README.md"
+    },
+    {
+      "bytes": 1441,
+      "path": "site/app.js",
+      "sha256": "44d2d8d743ad59c24fc997acbb5516b76125ab61f761e706005dc36a37a62db4",
+      "source": "site/app.js"
+    },
+    {
+      "bytes": 5572,
+      "path": "site/build.py",
+      "sha256": "648b73b051eeb27c00cb7e218dce49a6dfccb53ee681956a7a108b4d86e7bd51",
+      "source": "site/build.py"
+    },
+    {
+      "bytes": 418,
+      "path": "site/compose.yaml",
+      "sha256": "05e65939ecd1190765ca275971ef5275a4faeaa6c363e3deaf4caa98eede2553",
+      "source": "site/compose.yaml"
+    },
+    {
+      "bytes": 13830,
+      "path": "site/index.html",
+      "sha256": "a350110857b007ffb07b7d43b04c17449d504a1ae71aab99b25084999540207c",
+      "source": "site/index.html"
+    },
+    {
+      "bytes": 1326,
+      "path": "site/nginx.conf",
+      "sha256": "5a4c177a152a1d53900b2904270814f7247c89cd393af7019f91b5308993eb81",
+      "source": "site/nginx.conf"
+    },
+    {
+      "bytes": 18365,
+      "path": "site/styles.css",
+      "sha256": "c51eb542af884e3b11a5ac86b95778116fb681e04dbcab4523e5642e7c945039",
+      "source": "site/styles.css"
     },
     {
       "bytes": 17924,
@@ -2977,9 +3019,9 @@
       "source": "tools/prop_activation_qualification.py"
     },
     {
-      "bytes": 17960,
+      "bytes": 18122,
       "path": "tools/public_source.py",
-      "sha256": "c450c2c299b10ad9e90d3c4ae7053d898cae1b64c5e6d815a80700805bb1a09f",
+      "sha256": "859df32ea6350c7128be5f46623a65baf2a3be9f45df72b018d795d39e85d2c3",
       "source": "tools/public_source.py"
     },
     {
@@ -3137,7 +3179,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "7d0c56c506ebb241a16c72b695da5c371e9165bd",
+  "source_commit": "eee9aeb40a32bf2c740170480fced1e4f1cf7a7f",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

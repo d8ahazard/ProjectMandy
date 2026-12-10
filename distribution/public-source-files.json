@@ -2090,6 +2090,34 @@
     {
       "source": "tests/test_catalog_provenance.py",
       "path": "tests/test_catalog_provenance.py"
+    },
+    {
+      "source": "site/index.html",
+      "path": "site/index.html"
+    },
+    {
+      "source": "site/styles.css",
+      "path": "site/styles.css"
+    },
+    {
+      "source": "site/app.js",
+      "path": "site/app.js"
+    },
+    {
+      "source": "site/build.py",
+      "path": "site/build.py"
+    },
+    {
+      "source": "site/compose.yaml",
+      "path": "site/compose.yaml"
+    },
+    {
+      "source": "site/nginx.conf",
+      "path": "site/nginx.conf"
+    },
+    {
+      "source": "site/README.md",
+      "path": "site/README.md"
     }
   ]
 }

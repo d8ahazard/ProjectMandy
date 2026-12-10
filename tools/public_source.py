@@ -21,6 +21,8 @@ MAX_TOTAL = 24 * 1024 * 1024
 # Explicitly reviewed AI-generated branding, never arbitrary binary payloads.
 BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'b517b7d52709df654bfcbbf710d89f79caa5b6f1b1128202013cde8a3a9860c9','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b'}
 ROOT_FILES = {'README.md','README.txt','CONTRIBUTING.md','LICENSE','NOTICE.txt','.gitignore','.gitattributes'}
+SITE_FILES = {'site/index.html','site/styles.css','site/app.js','site/build.py',
+              'site/compose.yaml','site/nginx.conf','site/README.md'}
 DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md','docs/PLAYER_MODEL_TRANSFORM.md','docs/PED_MODEL_CATALOG.md','docs/PORTABLE.md',
         'docs/NATIVE_BINDING_PREPARATION.md','docs/TRANSLATED_SHADER_POLICY.md','docs/PUBLIC_PORTABLE_PACKAGE.md',
         'docs/NAMED_PLAYER_MODELS.md','docs/SANDBOX_OBSERVATION.md','docs/LIVE_TEST_TOOLS.md','docs/TELEKINESIS_TARGETING.md','docs/ANIMAL_BROWSER_REVIEW.md',
@@ -86,7 +88,7 @@ def boundary(name,*,source=False):
     if name in PRIVATE_ONLY_TOOLS:return False
     if name in ADAPTER_MAP:return source
     if name in ADAPTER_FILES:return True
-    if name in ROOT_FILES|DOCS|SPECIAL|RUNTIME_FILES|READER_NOTICES|COMMUNITY|CREATOR_FILES or name=='licenses/scripthook-vi/LICENSE':return True
+    if name in ROOT_FILES|DOCS|SPECIAL|RUNTIME_FILES|READER_NOTICES|COMMUNITY|CREATOR_FILES|SITE_FILES or name=='licenses/scripthook-vi/LICENSE':return True
     if name.startswith('runtime/crates/victory-core/src/'):
         return len(p.parts)==5 and p.suffix=='.rs'
     if name.startswith('launcher/'):
