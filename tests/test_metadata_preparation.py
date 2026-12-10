@@ -1,4 +1,5 @@
 import json
+import struct
 from pathlib import Path
 import sys
 import tempfile
@@ -6,12 +7,73 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from metadata_preparation import wait_ready,wait_prepared,continue_prepared,retry_generation_snapshot,registered_leaf_snapshot,SCHEMA
+from metadata_preparation import wait_ready,wait_prepared,continue_prepared,retry_generation_snapshot,registered_leaf_snapshot,wait_leaf_registry_quiet,preparation_leaf_options,SCHEMA
 from appearance_live_probe import Refusal,BudgetReader
 from pm_runtime import PRIVATE
 
 
 class MetadataPreparationTests(unittest.TestCase):
+    def test_only_explicit_preview_uses_per_record_metadata(self):
+        self.assertEqual(preparation_leaf_options('prepared'),{'allow_partial':True})
+        for mode in ('installation','qualification'):
+            self.assertEqual(preparation_leaf_options(mode),{'allow_partial':False})
+        for mode in ('legacy','',None,True):
+            with self.subTest(mode=mode),self.assertRaises(ValueError):preparation_leaf_options(mode)
+
+    def test_per_record_preview_never_claims_a_complete_generation(self):
+        row=dict(key='synthetic.item',snapshot_complete=False,record_snapshot_verified=True,
+            metadata_complete=True,ancestry_complete=True,qualifier_lookup_verified=True)
+        report=registered_leaf_snapshot([row],'synthetic-title')
+        self.assertEqual(report['consistency'],'per-record')
+        self.assertFalse(report['enumeration_complete']);self.assertFalse(report['complete'])
+        self.assertFalse(report['metadata_complete']);self.assertEqual(report['rows_unresolved'],0)
+        self.assertFalse(any(key in report for key in ('pid','address','mutation_authority')))
+
+    def quiet_fixture(self, sample):
+        now=[0.];reads=[]
+        def header(records=10,capacity=100,groups=1,marker=1):
+            raw=bytearray(48);struct.pack_into('<II',raw,8,capacity,records)
+            struct.pack_into('<I',raw,0x18,groups);raw[0x28]=marker
+            return bytes(raw)
+        def read(address,size):
+            reads.append((address,size));pointer,raw=sample(now[0],header)
+            if address==0x10000 and size==8:return struct.pack('<Q',pointer)
+            if address==pointer and size==48:return raw
+            self.fail('Readiness may read only the root and header')
+        return mock.Mock(read=read),now,reads
+
+    def wait_quiet(self,reader,now,**kwargs):
+        def sleep(seconds):now[0]+=seconds
+        return wait_leaf_registry_quiet(reader,0x10000,clock=lambda:now[0],sleep=sleep,**kwargs)
+
+    def test_leaf_readiness_waits_for_growth_to_stop_without_scanning_rows(self):
+        reader,now,reads=self.quiet_fixture(lambda t,h:(0x20000,h(records=10+min(int(t*4),3))))
+        messages=[];root,header=self.wait_quiet(reader,now,deadline=5,emit=lambda m,**_:messages.append(m))
+        self.assertEqual(now[0],1.75);self.assertEqual(struct.unpack('<Q',root)[0],0x20000)
+        self.assertEqual(struct.unpack_from('<I',header,12)[0],13)
+        self.assertTrue(messages);self.assertTrue(all(size in (8,48)for _,size in reads))
+
+    def test_leaf_readiness_growth_cannot_extend_registration_deadline(self):
+        reader,now,_=self.quiet_fixture(lambda t,h:(0x20000,h(records=10+int(t*4))))
+        with self.assertRaisesRegex(TimeoutError,'registration deadline'):
+            self.wait_quiet(reader,now,deadline=1.5)
+        self.assertEqual(now[0],1.5)
+
+    def test_leaf_readiness_root_or_ready_marker_change_restarts_quiet_interval(self):
+        samples=(lambda t,h:(0x20000 if t<.75 else 0x30000,h()),
+                 lambda t,h:(0x20000,h(marker=0 if t==.75 else 1)))
+        for sample in samples:
+            reader,now,_=self.quiet_fixture(sample)
+            self.wait_quiet(reader,now,deadline=4)
+            self.assertGreaterEqual(now[0],1.75)
+
+    def test_leaf_readiness_invalid_ready_header_bounds_are_immediately_fatal(self):
+        for fields in (dict(records=101),dict(capacity=131073),dict(groups=3),dict(groups=16384)):
+            reader,now,_=self.quiet_fixture(lambda t,h:(0x20000,h(**fields)))
+            with self.subTest(fields=fields),self.assertRaises(Refusal):
+                self.wait_quiet(reader,now,deadline=4)
+            self.assertEqual(now[0],0)
+
     def test_stable_enumeration_does_not_advertise_unresolved_qualifiers_as_complete_metadata(self):
         good=dict(key='synthetic.good',snapshot_complete=True,record_snapshot_verified=True,
             metadata_complete=True,ancestry_complete=True,qualifier_lookup_verified=True)

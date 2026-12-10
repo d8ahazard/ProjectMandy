@@ -4,6 +4,7 @@ No game code or catalog payload is included. These offsets describe only the
 separately fingerprinted runtime layout, not a portable title ABI.
 """
 import struct
+import hashlib
 from projectmandy_catalog import pedtype as policy_rules
 
 
@@ -17,6 +18,56 @@ def u64(data, at=0):
 
 def hx(value):
     return f'0x{value:08x}'
+
+
+_PARTIAL_RECORD_FAILURES = frozenset((
+    'registry-record-retired', 'registry-record-replaced', 'registry-record-changed',
+    'registry-storage-replaced', 'state-or-qualifier-changed',
+    'Catalog metadata changed during enumeration', 'State/tag enumeration exceeds its bounds',
+    'Duplicate leaf state keys', 'Leaf qualifier values exceed the bounded list',
+))
+
+
+def _recheck_observed(reader, observed, message, chunk_bytes=65536):
+    """Recheck the same bytes using bounded adjacent/overlapping reads.
+
+    Never bridge an unobserved gap or a chunk boundary. This changes syscall
+    granularity only: every original byte, including unused fields, remains
+    required to match. Contradictory overlapping observations also fail closed.
+    """
+    if type(chunk_bytes) is not int or chunk_bytes <= 0:
+        raise ValueError('Readback chunk size must be positive')
+    fragments = []
+    for address, raw in observed.items():
+        offset = 0
+        while offset < len(raw):
+            start = address + offset
+            length = min(len(raw) - offset, chunk_bytes - start % chunk_bytes)
+            fragments.append((start, raw[offset:offset + length]))
+            offset += length
+    fragments.sort(key=lambda row:row[0])
+    start = None
+    expected = bytearray()
+
+    def check():
+        if reader.read(start, len(expected)) != expected:
+            raise ValueError(message)
+
+    for address, raw in fragments:
+        if start is None:
+            start, expected = address, bytearray(raw)
+            continue
+        end = start + len(expected)
+        if address > end or address // chunk_bytes != start // chunk_bytes:
+            check()
+            start, expected = address, bytearray(raw)
+            continue
+        overlap = min(end - address, len(raw))
+        if expected[address - start:address - start + overlap] != raw[:overlap]:
+            raise ValueError(message)
+        expected.extend(raw[overlap:])
+    if start is not None:
+        check()
 
 
 def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, pedtype_policy=None, allow_partial=False,
@@ -39,10 +90,13 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
         raise ValueError('Unsupported or unavailable bounded leaf registry')
     # Callers may have performed other discovery since capturing this bucket.
     # Reject a stale index before following its captured flat-array pointer.
-    if not allow_partial:
-        bucket.stable()
+    bucket.stable()
     pointer = u64(bucket.header, 16)
     flat = reader.read(pointer, bucket.records * 88)
+    if allow_partial:
+        # Per-record capture still needs one coherent key/index census. This
+        # short check does not demand the index stay frozen during all decoding.
+        bucket.stable()
     entries = {}; indices={}
     for group in range(bucket.count):
         start = group * 208
@@ -93,17 +147,17 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
         bucket.stable()
         if reader.read(address, 88) != original:
             raise ValueError('Leaf registry changed during enumeration')
-        for at, raw in observed.items():
-            if reader.read(at, len(raw)) != raw:
-                raise ValueError('Leaf state/tag metadata changed during enumeration')
+        _recheck_observed(reader, observed, 'Leaf state/tag metadata changed during enumeration')
 
     def decode(key, record):
         nonlocal total_states
         count = u32(record, 12)
         tags = struct.unpack_from('<H', record, 0x38)[0]
-        total_states += count
-        if count > 128 or tags > 128 or total_states > max_states:
+        if count > 128 or tags > 128:
             raise ValueError('State/tag enumeration exceeds its bounds')
+        if total_states + count > max_states:
+            raise ValueError('State/tag enumeration budget exhausted')
+        total_states += count
         states = read(u64(record, 16), count * 184) if count else b''
         state_keys = [u32(states, i * 184) for i in range(count)]
         if len(set(state_keys)) != count:
@@ -122,7 +176,7 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
             # as a process pointer or inventing a value/name relationship.
             if storage_kind != 0:
                 qualifier_records.append(dict(key=hx(kind),ordinal=i,storage_kind=storage_kind,
-                    raw_payload=data[at+8:at+16].hex(),values=None,
+                    payload_sha256=hashlib.sha256(data[at+8:at+16]).hexdigest(),values=None,
                     error='Unsupported qualifier storage kind; value semantics are unqualified'))
                 metadata_errors.append(dict(qualifier=hx(kind),ordinal=i,storage_kind=storage_kind,
                     reason='unsupported-qualifier-storage'))
@@ -141,7 +195,7 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
                         or str(error) != 'Noncanonical/null pointer or invalid size'):
                     raise
                 qualifier_records.append(dict(key=hx(kind),ordinal=i,storage_kind=storage_kind,
-                    raw_payload=data[at+8:at+16].hex(),values=None,
+                    payload_sha256=hashlib.sha256(data[at+8:at+16]).hexdigest(),values=None,
                     error='Qualifier payload is unavailable; value semantics are unresolved'))
                 metadata_errors.append(dict(qualifier=hx(kind),ordinal=i,storage_kind=storage_kind,
                     reason='unavailable-qualifier-payload',detail=str(error),error_type=type(error).__name__))
@@ -183,20 +237,22 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
             # allocated. Do not follow pointers copied from the initial census.
             if hasattr(bucket,'address'):
                 header=reader.read(bucket.address,48)
-                if u64(header,16)!=pointer or indices[key]>=u32(header,12):raise ValueError('registry-record-retired')
+                if header[0x28]!=1 or u64(header,16)!=pointer or indices[key]>=u32(header,12):raise ValueError('registry-record-retired')
             address=pointer+indices[key]*88;record=reader.read(address,88)
             if u32(record)!=key:raise ValueError('registry-record-replaced')
             stage='state-or-qualifier';row=decode(key,record)
             stage='readback'
-            for at,raw in observed.items():
-                if reader.read(at,len(raw))!=raw:raise ValueError('state-or-qualifier-changed')
+            _recheck_observed(reader, observed, 'state-or-qualifier-changed')
             if reader.read(address,88)!=record:raise ValueError('registry-record-changed')
-            if hasattr(bucket,'address') and u64(reader.read(bucket.address,48),16)!=pointer:raise ValueError('registry-storage-replaced')
+            if hasattr(bucket,'address'):
+                header=reader.read(bucket.address,48)
+                if header[0x28]!=1 or u64(header,16)!=pointer or indices[key]>=u32(header,12):raise ValueError('registry-storage-replaced')
             values[key]=row
         except Exception as error:
-            # Exhausted global budgets still abort; partial mode never turns a
-            # bounded scan into an unbounded series of failed reads.
-            if 'budget exhausted' in str(error).lower():raise
+            # Only recognized catalog-row consistency/encoding failures are
+            # accounted locally. Reader Refusal, OS/permission/process errors,
+            # timeouts, global budgets and unexpected defects remain fatal.
+            if not isinstance(error,ValueError) or str(error) not in _PARTIAL_RECORD_FAILURES:raise
             values[key]={'key':hx(key),'category':hx(u32(original,0x18)),
                 'parent':u32(original,4),'own_states':[],'own_pedtypes':None,
                 'own_qualifiers':{},'qualifier_records':[],
@@ -248,9 +304,7 @@ def collect(reader, bucket, max_records=50000, max_states=262144, keys=None, ped
         bucket.stable()
         if reader.read(pointer, len(flat)) != flat:
             raise ValueError('Leaf registry changed during enumeration')
-        for address, raw in observed.items():
-            if reader.read(address, len(raw)) != raw:
-                raise ValueError('Leaf state/tag metadata changed during enumeration')
+        _recheck_observed(reader, observed, 'Leaf state/tag metadata changed during enumeration')
     return output
 
 

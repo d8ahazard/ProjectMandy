@@ -58,9 +58,18 @@ def census(reader,title,*,model_kinds=(5,)):
     statistics=dict(registered_keys=0,mode0_filtered=0,unresident=0,null_keys=0,resident_types={str(i):0 for i in range(8)})
     for bucket in range(count):
         header=headers[bucket*88:(bucket+1)*88];length=live.u32(header,12);excluded_count=live.u32(header,44)
+        if reader.read(bucket_base+bucket*88,88)!=header:
+            raise live.Refusal('Model registry/pool changed during full census')
         if length>65536 or excluded_count>65536 or statistics['registered_keys']+length>1048576:raise live.Refusal('Model registry key/exclusion bound exceeded')
-        values=reader.read(live.u64(header,16),length*8) if length else b'';tokens=reader.read(live.u64(header,32),length*4) if length else b''
-        excludes=reader.read(live.u64(header,48),excluded_count*4) if excluded_count else b'';excluded={live.u32(excludes,i*4)&0x3fffff for i in range(excluded_count)}
+        try:
+            values=reader.read(live.u64(header,16),length*8) if length else b'';tokens=reader.read(live.u64(header,32),length*4) if length else b''
+            excludes=reader.read(live.u64(header,48),excluded_count*4) if excluded_count else b''
+        except live.Refusal:
+            if (reader.read(bucket_base+bucket*88,88)!=header or reader.read(count_address,4)!=count_word
+                    or reader.read(pool_address,48)!=pool):
+                raise live.Refusal('Model registry/pool changed during full census') from None
+            raise
+        excluded={live.u32(excludes,i*4)&0x3fffff for i in range(excluded_count)}
         for address,data in [(live.u64(header,16),values),(live.u64(header,32),tokens),(live.u64(header,48),excludes)]:
             if data:stable.append((address,data))
         statistics['registered_keys']+=length
@@ -69,6 +78,10 @@ def census(reader,title,*,model_kinds=(5,)):
             if not key:statistics['null_keys']+=1;continue
             if key in keys_seen or key%count!=bucket:
                 changed=reader.read(bucket_base+bucket*88,88)!=header
+                if changed or reader.read(count_address,4)!=count_word or reader.read(pool_address,48)!=pool:
+                    raise live.Refusal('Model registry/pool changed during full census')
+                if reader.read(live.u64(header,16),len(values))!=values:
+                    raise live.Refusal('Model key/token/exclusion arrays changed during census')
                 raise live.Refusal(f'Duplicate/misplaced full64 model key bucket={bucket} key=0x{key:016X} expected_bucket={key%count} duplicate={key in keys_seen} header_changed={changed}')
             keys_seen.add(key);token=live.u32(tokens,i*4);index=token&0x3fffff
             if index in excluded:statistics['mode0_filtered']+=1;continue

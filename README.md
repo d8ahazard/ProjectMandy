@@ -77,6 +77,8 @@ If setup fails, use the launcher's reported log/error and [known issues](docs/KN
 
 Not all information is discovered live on every menu open. Preparation builds reusable metadata before ordinary browsing; session checks establish current actor/process eligibility. Unresolved names or mappings remain explicit rather than being invented.
 
+The portable's prepared preview observes streamed appearance definitions one record at a time, checking each record and its metadata before retaining it. It does not claim one simultaneous, complete registry snapshot. Changed rows and unresolved relationships remain unavailable; browsing metadata never grants permission to apply an item. Strict installation audits still require a consistent whole generation.
+
 ScriptHook VI provides the host ABI and native-call foundation. Setup fetches its pinned, **CC-BY-4.0 licensed NativeDB definitions**, retains attribution, and verifies handler identities against the local executable before staging them. These are external interoperability definitions, not a claim that we independently recovered every native or derive every semantic name from the game at runtime. Process-bound gameplay qualification remains separate.
 
 SaveGarage integration covers local exported saves; it does not ship someone else's save or connect to an Xbox account. The optional deeper save editor has its own dependency and qualification limits.

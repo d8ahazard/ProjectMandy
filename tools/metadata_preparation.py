@@ -72,8 +72,63 @@ def registered_leaf_snapshot(leaves,title_sha256):
     metadata_complete=enumeration_complete and unresolved==0
     return dict(schema='ProjectMandy.RegisteredLeaves',version=1,title_sha256=title_sha256,
         read_only=True,no_native_calls=True,enumeration_complete=enumeration_complete,
+        consistency='global-generation' if enumeration_complete else 'per-record',
         complete=enumeration_complete and metadata_complete,metadata_complete=metadata_complete,
         rows_discovered=len(leaves),rows_unresolved=unresolved,items=leaves)
+
+
+def preparation_leaf_options(catalog_mode):
+    """Only the explicit preview accepts individually verified streaming rows.
+
+    A partial observation cannot establish global coverage or application
+    authority. Strict installation and disposable qualification keep their
+    existing whole-generation contract.
+    """
+    if catalog_mode not in ('installation','qualification','prepared'):
+        raise ValueError('Unsupported preparation catalog mode')
+    return dict(allow_partial=catalog_mode=='prepared')
+
+
+def wait_leaf_registry_quiet(reader,root_address,*,deadline,emit=None,clock=time.monotonic,sleep=time.sleep):
+    """Observe one second of unchanged ready root/header, without scanning rows.
+
+    This is a bounded registration readiness condition, not an atomic snapshot.
+    The subsequent fresh Bucket and strict generation validation remain required.
+    The supplied reader retains its existing call/byte budget and deadline.
+    """
+    from appearance_live_probe import u32,u64,Refusal
+    previous=None;quiet_since=None;next_progress=clock()
+    while clock()<deadline:
+        root=reader.read(root_address,8);pointer=u64(root);header=None;records=capacity=0
+        if pointer:
+            header=reader.read(pointer,48)
+            records,capacity=u32(header,12),u32(header,8)
+            if header[0x28]==1:
+                groups=u32(header,0x18)
+                if records>capacity or capacity>131072:
+                    raise Refusal('Invalid or unbounded flat-array count/capacity')
+                if groups>8192 or (groups and groups & (groups-1)):
+                    raise Refusal('Unbounded or unsupported bucket group count')
+                ready=bool(records and groups)
+            else:ready=False
+            # Reject a torn root/header sample as unready, not as stability.
+            ready=ready and reader.read(root_address,8)==root
+        else:ready=False
+        now=clock();marker=(root,header)if ready else None
+        if marker is None:
+            previous=None;quiet_since=None
+        elif marker!=previous:
+            previous=marker;quiet_since=now
+        quiet=0 if quiet_since is None else now-quiet_since
+        if marker is not None and quiet>=1.0 and now<deadline:
+            if emit:emit(f'LARP_PROGRESS Catalogs: appearance registry settled ({records:,} records).',flush=True)
+            return root,header
+        if emit and now>=next_progress:
+            emit(f'LARP_PROGRESS Catalogs: waiting for appearance registry registration ({records:,} records, {capacity:,} capacity; {quiet:.1f}s unchanged).',flush=True)
+            next_progress=now+2
+        remaining=deadline-clock()
+        if remaining>0:sleep(min(.25,remaining))
+    raise TimeoutError('Appearance registry did not remain ready and unchanged for one second before the registration deadline')
 
 
 def _marker(value, pid, nonce, states):
@@ -156,7 +211,7 @@ def _mapped_title(reader, process, run_directory, jobdir, executable):
     return live.find_title(reader, process, acquisition/'state.private.json', size, tails)
 
 
-def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=None, timeout=180,registration_timeout=180,emit=None,locale="en-US"):
+def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=None, timeout=180,registration_timeout=180,emit=None,locale="en-US",catalog_mode='installation'):
     """Acquire exact ItemDB and leaf metadata during the runtime's preload hold.
 
     `receipt` is the unchanged root-owned metadata-bootstrap launch receipt.
@@ -164,7 +219,10 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
     failures; ordinary gameplay receipts are always refused.
     No live trainer qualification is required or borrowed. Static outputs carry
     no PID, address, creation time, resource handle or mutation authority.
+    The explicit prepared preview accepts per-record observations and reports
+    incomplete global coverage; it does not relax session/application checks.
     """
+    leaf_options=preparation_leaf_options(catalog_mode)
     sys.path.insert(0, str(REPO/'python'))
     import appearance_live_probe as live
     from projectmandy_catalog.itemdb import collect as collect_items, MetadataNotReady
@@ -214,13 +272,13 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
                     # Item discovery can span registration updates. Capture the
                     # leaf generation immediately before consuming it, rather
                     # than keeping an index captured before that slow scan.
-                    root=reader.read(title+live.LEAF_ROOT,8)
-                    if not live.u64(root): raise MetadataNotReady('Leaf metadata is not registered during this preload hold')
+                    root,quiet_header=wait_leaf_registry_quiet(reader,title+live.LEAF_ROOT,deadline=deadline,emit=emit)
                     bucket=live.Bucket(reader,live.u64(root),88)
+                    if bucket.header!=quiet_header:raise ValueError('Bucket changed during snapshot; discard graph')
                     if bucket.groups is None or not bucket.records:
                         raise MetadataNotReady('Leaf metadata buckets are not registered during this preload hold')
                     leaves=collect_leaves(reader,bucket,pedtype_policy=pedtype_policy,
-                        unavailable_qualifier_error=live.Refusal)
+                        unavailable_qualifier_error=live.Refusal,**leaf_options)
                     if not leaves: raise MetadataNotReady('Leaf metadata registry is empty during preload hold')
                     if reader.read(title+live.LEAF_ROOT,8)!=root: raise ValueError('Leaf metadata generation changed')
                     break

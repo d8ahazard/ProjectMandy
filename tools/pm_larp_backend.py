@@ -604,7 +604,8 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
         record()
         preparation_stage(emit,'catalogs','running','Preparing installed item metadata · select/load normally in the game')
         result=read_only_prepare(receipt,directory,nonce,Path(profile['game'])/'game_scarlett_master.exe',
-            run_directory=owned['run'],registration_timeout=1200,emit=emit,locale=profile.get('catalog_locale','en-US'))
+            run_directory=owned['run'],registration_timeout=1200,emit=emit,locale=profile.get('catalog_locale','en-US'),
+            catalog_mode=selected.get('catalog_mode','installation'))
         wait_prepared(receipt,directory,nonce)
         owned['continue_deadline']=time.monotonic()+180
         return result

@@ -8,11 +8,57 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from appearance_live_probe import BudgetReader, Refusal
-from projectmandy_wardrobe.registry import collect as raw_collect, item_definitions
+from projectmandy_wardrobe.registry import collect as raw_collect, item_definitions, _recheck_observed
 from projectmandy_catalog import pedtype
 POLICY=dict(schema="ProjectMandy.PedtypePolicy",version=1,read_only=True,no_native_calls=True,
     property_key="0x3a57a0fc",mode=0,guard_sha256=[row[2] for row in pedtype.GUARDS])
 def collect(*args, **kwargs):return raw_collect(*args, pedtype_policy=POLICY, **kwargs)
+
+
+class ReadbackBatchTests(unittest.TestCase):
+    def reader(self, data=b'abcdefghijklmnop'):
+        calls=[]
+        class Reader:
+            def read(self,address,size):
+                calls.append((address,size))
+                return data[address-0x10000:address-0x10000+size]
+        return Reader(),calls
+
+    def test_adjacent_ranges_share_one_read(self):
+        reader,calls=self.reader()
+        _recheck_observed(reader,{0x10000:b'abcd',0x10004:b'efgh',0x10008:b'ijkl'},'changed')
+        self.assertEqual(calls,[(0x10000,12)])
+
+    def test_gaps_never_read_unobserved_bytes(self):
+        reader,calls=self.reader()
+        _recheck_observed(reader,{0x10000:b'ab',0x10004:b'ef'},'changed')
+        self.assertEqual(calls,[(0x10000,2),(0x10004,2)])
+
+    def test_overlapping_consistent_bytes_share_one_read(self):
+        reader,calls=self.reader()
+        _recheck_observed(reader,{0x10000:b'abcdef',0x10004:b'efgh'},'changed')
+        self.assertEqual(calls,[(0x10000,8)])
+
+    def test_conflicting_overlap_is_rejected(self):
+        reader,calls=self.reader()
+        with self.assertRaisesRegex(ValueError,'changed'):
+            _recheck_observed(reader,{0x10000:b'abcdef',0x10004:b'XXgh'},'changed')
+        self.assertEqual(calls,[])
+
+    def test_change_in_merged_range_is_not_hidden(self):
+        reader,_=self.reader(b'abcdXfghijklmnop')
+        with self.assertRaisesRegex(ValueError,'changed'):
+            _recheck_observed(reader,{0x10000:b'abcd',0x10004:b'efgh'},'changed')
+
+    def test_large_ranges_remain_bounded(self):
+        reader,calls=self.reader()
+        _recheck_observed(reader,{0x10000:b'abcdefghijklmnop'},'changed',chunk_bytes=8)
+        self.assertEqual(calls,[(0x10000,8),(0x10008,8)])
+
+    def test_empty_observations_need_no_read(self):
+        reader,calls=self.reader()
+        _recheck_observed(reader,{},'changed')
+        self.assertEqual(calls,[])
 
 
 class RegistryTests(unittest.TestCase):
@@ -195,7 +241,8 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(row['metadata_complete']);self.assertEqual(len(row['metadata_errors']),1)
         record=row['qualifier_ancestry'][0]['qualifier_records'][0]
         self.assertEqual(record['storage_kind'],1);self.assertIsNone(record['values'])
-        self.assertEqual(record['raw_payload'],'0000003f01000000')
+        self.assertNotIn('raw_payload',record)
+        self.assertEqual(len(record['payload_sha256']),64)
         self.assertNotIn((0,4),reads);self.assertNotIn('0x00000123',row['qualifier_ancestry'][0]['qualifiers'])
         self.assertFalse(row['compatible']);self.assertFalse(row['ownership_known'])
 
@@ -255,14 +302,19 @@ class RegistryTests(unittest.TestCase):
             collect(BudgetReader(read),bucket,unavailable_qualifier_error=Refusal)
 
     def test_optional_runtime_snapshot_does_not_claim_one_complete_generation(self):
-        _,bucket,reader=self.fixture();bucket.stable=lambda:self.fail('runtime mode cannot require globally simultaneous registry')
+        _,bucket,reader=self.fixture();checks=[]
+        def initial_census_only():
+            checks.append(True)
+            if len(checks)>2:self.fail('runtime mode cannot require globally simultaneous registry after initial census')
+        bucket.stable=initial_census_only
         rows=collect(reader,bucket,allow_partial=True)
+        self.assertEqual(len(checks),2)
         self.assertEqual(len(rows),3);self.assertTrue(all(row['record_snapshot_verified']for row in rows))
         self.assertTrue(all(not row['snapshot_complete']and not row['compatible']and not row['ownership_known']for row in rows))
 
     def test_partial_snapshot_accounts_bad_row_and_dependants_without_dropping_other_rows(self):
         blocks,bucket,reader=self.fixture()
-        blocks[0x41000]=struct.pack('<IIIIQ',0x3a57a0fc,0,1,1,0)
+        blocks[0x41000]=struct.pack('<IIIIQ',0x3a57a0fc,0,1,257,0)
         rows={row['key']:row for row in collect(reader,bucket,allow_partial=True)}
         self.assertEqual(len(rows),3);bad=rows['0x00000101']
         self.assertFalse(bad['record_snapshot_verified']);self.assertFalse(bad['metadata_complete'])
@@ -270,7 +322,46 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(bad['metadata_errors'][0]['stage'],'state-or-qualifier')
         self.assertEqual(rows['0x00000100']['body'],'unknown');self.assertFalse(rows['0x00000100']['ancestry_complete'])
         self.assertEqual(rows['0x00000102']['body'],'male');self.assertTrue(rows['0x00000102']['record_snapshot_verified'])
-        with self.assertRaises(KeyError):collect(reader,bucket)
+        with self.assertRaisesRegex(ValueError,'Leaf qualifier values exceed the bounded list'):collect(reader,bucket)
+
+    def test_partial_initial_census_requires_stable_index_before_payload_reads(self):
+        _,bucket,reader=self.fixture();checks=[];reads=[];original=reader.read
+        def stable():
+            checks.append(True)
+            if len(checks)==2:raise Refusal('Hash index changed during snapshot; discard graph')
+        bucket.stable=stable
+        def read(address,size):reads.append(address);return original(address,size)
+        reader.read=read
+        with self.assertRaisesRegex(Refusal,'Hash index changed'):
+            collect(reader,bucket,allow_partial=True)
+        self.assertEqual(reads,[0x20000])
+
+    def test_partial_mode_never_swallows_infrastructure_or_unexpected_reader_errors(self):
+        for error in (PermissionError('access denied'),OSError('read failed'),TimeoutError('deadline'),
+                      Refusal('ReadProcessMemory failed: 5'),Refusal('PID identity mismatch'),
+                      Refusal('Noncanonical/null pointer or invalid size'),KeyError('reader defect'),
+                      ValueError('unexpected catalog defect')):
+            with self.subTest(error=type(error).__name__):
+                _,bucket,reader=self.fixture();original=reader.read
+                def read(address,size):
+                    if address==0x30000:raise error
+                    return original(address,size)
+                reader.read=read
+                with self.assertRaises(type(error)):
+                    collect(reader,bucket,allow_partial=True)
+
+    def test_partial_global_state_budget_remains_fatal(self):
+        _,bucket,reader=self.fixture()
+        with self.assertRaisesRegex(ValueError,'State/tag enumeration budget exhausted'):
+            collect(reader,bucket,allow_partial=True,max_states=1)
+
+    def test_partial_bad_row_count_does_not_poison_later_valid_rows(self):
+        blocks,bucket,reader=self.fixture();flat=bytearray(blocks[0x20000])
+        struct.pack_into('<I',flat,12,911468818);blocks[0x20000]=bytes(flat)
+        rows={row['key']:row for row in collect(reader,bucket,allow_partial=True)}
+        self.assertFalse(rows['0x00000100']['record_snapshot_verified'])
+        self.assertEqual(rows['0x00000101']['body'],'female')
+        self.assertEqual(rows['0x00000102']['body'],'male')
 
     def test_partial_row_eviction_during_payload_read_is_not_published_as_verified(self):
         blocks,bucket,reader=self.fixture();original=reader.read

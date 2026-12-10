@@ -48,7 +48,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         self.events.append('stage')
         block=profile['projectmandy_addon']
         return dict(profile,projectmandy_addon=dict(block,environment=dict(block['environment'],
-            PROJECTMANDY_CATALOG_MODE='installation',PROJECTMANDY_NATIVE_TRAINER='0')))
+            PROJECTMANDY_CATALOG_MODE=profile.get('catalog_mode','installation'),PROJECTMANDY_NATIVE_TRAINER='0')))
 
     def patches(self):
         stack=__import__('contextlib').ExitStack();self.addCleanup(stack.close)
@@ -59,7 +59,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         def qualify(*_):self.events.append('qualify');return {'state':'checking','synthetic_current_pid':731}
         stack.enter_context(mock.patch.object(backend,'start_addon_qualification',side_effect=qualify))
         stack.enter_context(mock.patch.object(backend.catalog_preparation,'start',side_effect=lambda *_:self.events.append('service')))
-        stack.enter_context(mock.patch.object(metadata,'read_only_prepare',side_effect=lambda *_,**__:self.events.append('snapshot') or {}))
+        self.snapshot=stack.enter_context(mock.patch.object(metadata,'read_only_prepare',side_effect=lambda *_,**__:self.events.append('snapshot') or {}))
         stack.enter_context(mock.patch.object(metadata,'wait_prepared',side_effect=lambda *_:self.events.append('acknowledged')))
         stack.enter_context(mock.patch.object(metadata,'wait_ready',side_effect=lambda *_:self.events.append('pipeline-ready')))
         stack.enter_context(mock.patch.object(metadata,'continue_prepared',side_effect=lambda *_,**kw:self.events.append('failed' if kw.get('failed') else 'continue')))
@@ -75,6 +75,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         self.assertEqual([e for e in self.events if isinstance(e,str)],
             ['prepare','pipeline-ready','qualify','snapshot','acknowledged','finalize','stage','service','continue'])
         self.assertEqual(self.events.count('qualify'),1)
+        self.assertEqual(self.snapshot.call_args.kwargs['catalog_mode'],'installation')
         self.assertTrue(result['single_process']);self.assertEqual(len(result['receipts']),1)
         self.assertTrue(self.receipt['startup_addon']['enabled'])
         self.assertEqual(self.receipt['catalog_readiness'],'validated')
@@ -87,6 +88,14 @@ class SingleProcessLaunchTests(unittest.TestCase):
         self.assertEqual((inspected['stage'],inspected['completed'],inspected['total']),('files',3,7))
         self.assertEqual(next(event['stage']for event in stages if event['message']=='Finalizing synthetic metadata'),'catalogs')
         for name in ('terminate','kill','wait'):getattr(self.child,name).assert_not_called()
+
+    def test_prepared_preview_explicitly_selects_partial_snapshot_policy(self):
+        profile=self.fixture();profile['catalog_mode']='prepared';self.patches()
+        with mock.patch('pm_larp_addon.validate_prepared_metadata',return_value={'mode':'prepared'}):
+            backend.session(profile,self.root/'prepared',starter=self.start,catalog_preparer=self.prepare_cold,
+                emit=lambda *_,**__:None)
+        self.assertEqual(self.snapshot.call_args.kwargs['catalog_mode'],'prepared')
+        self.assertEqual(self.events.count('snapshot'),1)
 
     def test_cache_hit_has_no_runtime_helper_and_preload_remains_play(self):
         for preload in (False,True):

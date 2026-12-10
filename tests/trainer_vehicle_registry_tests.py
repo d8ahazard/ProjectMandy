@@ -51,7 +51,21 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(vehicle.live.Refusal):vehicle.census(r,title)
     def test_wrong_bucket_full64_key(self):
         r,title=fixture();r.put(0x701000,struct.pack('<Q',0xfedcba9876543210))
-        with self.assertRaises(vehicle.live.Refusal):vehicle.census(r,title)
+        with self.assertRaisesRegex(vehicle.live.Refusal,'Duplicate/misplaced'):vehicle.census(r,title)
+    def test_changed_bucket_is_rejected_before_following_copied_values(self):
+        r,title=fixture();root=title+0x76d5cd0;followed=[]
+        def change(address,size):
+            if address==root+88 and size==88:r.put(address+8,struct.pack('<I',1))
+            if address==0x701000:followed.append(address)
+        r.before_read=change
+        with self.assertRaisesRegex(vehicle.live.Refusal,'Model registry/pool changed during full census'):vehicle.census(r,title)
+        self.assertEqual(followed,[])
+    def test_misplaced_key_with_changed_header_is_a_generation_change(self):
+        r,title=fixture();root=title+0x76d5cd0;r.put(0x701000,struct.pack('<Q',0xfedcba9876543210))
+        def change(address,size):
+            if address==0x701000:r.put(root+88+8,struct.pack('<I',1))
+        r.before_read=change
+        with self.assertRaisesRegex(vehicle.live.Refusal,'Model registry/pool changed during full census'):vehicle.census(r,title)
     def test_changed_type_refuses_complete_report(self):
         r,title=fixture()
         def change(address,size):

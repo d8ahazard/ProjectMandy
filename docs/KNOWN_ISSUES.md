@@ -20,6 +20,10 @@ proof that a particular model, item or scene works.
 - **Clothing/inventory:** some labels/mappings are unresolved. Presence does not
   establish ownership, fit or carrying compatibility. Identity/hair protection
   and correlated cleanup remain in force after failures.
+  Prepared preview catalogs contain individually checked streaming observations,
+  not a complete simultaneous registry generation. Changed rows and their
+  dependent mappings remain unresolved; every application still needs fresh
+  session qualification.
 - **Travel:** a building may lack a usable interior. Collision, mission and actor
   state can refuse a move. Verify released freeze/focus and actual movement;
   never resend an uncertain operation merely because it timed out.
