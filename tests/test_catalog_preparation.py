@@ -23,6 +23,50 @@ class PreparationTests(unittest.TestCase):
             'registry_owner':0,'title_sha256':'e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993',
             'rows':[{'key':'0x1001','category':service.hx(service.codec.signed_joaat(b'shirts')),'state_keys':['0x1'],'pedtype_values':[]}],**extra})
         return str(path)
+    def prepared_vehicle_projection(self,with_name=True):
+        from projectmandy_catalog.model_names import model_key
+        title='a'*64;key=model_key('invented_sedan');ledger=self.root/'installation-ledger.private.json'
+        registry=dict(schema='ProjectMandy.RegisteredVehicles',version=1,title_sha256=title,
+            registered_complete=True,read_only=True,no_native_calls=True,items=[dict(model_key=f'0x{key:016x}',model_type=5)])
+        names=dict(rows=[dict(key=f'0x{key:016x}',internal_name='invented_sedan',sources=[dict(archive='invented.rpf',entry='1')])]if with_name else[],unresolved=[])
+        domains={domain:dict(discovered=1,resolved=0,non_player=0,unresolved=1)for domain in('wardrobe','weapons','vehicles')}
+        document=dict(items=[dict(domain='vehicles',id='vehicle:invented',disposition='unresolved',
+            blockers=['Actual class unresolved'])],domains=domains,
+            coverage_report=dict(registered_vehicle_metadata=registry,installed_model_names=names))
+        c.write_json(ledger,document);before=ledger.read_bytes()
+        installation=dict(index_file=str(ledger),generation='invented-generation',game_identity=dict(title_sha256=title),domains=domains)
+        root=self.root/'preparation';root.mkdir();staging=self.root/'staging';staging.mkdir()
+        database=root/'empty.sqlite3';database.write_bytes(b'invented index')
+        def indexer(context,path):
+            return dict(context,catalog_index=str(database),catalog_item_count=0),dict(path=str(database),item_count=0)
+        with patch('installation_catalog.prepare_installation',return_value=installation),patch('projectmandy_wardrobe.installation.query',return_value=dict(status='verified_empty',items=[],caps=dict(browse=False))):
+            value=c.prepare_installed(dict(self.profile,catalog_mode='prepared'),root,staging,indexer=indexer)
+        self.assertEqual(ledger.read_bytes(),before)
+        return key,value
+
+    def test_named_vehicle_candidate_reaches_feature_catalog_without_promoting_coverage(self):
+        key,value=self.prepared_vehicle_projection()
+        entries=c.read_json(value['feature_catalogue'])['entries']
+        self.assertEqual(len(entries),1);self.assertEqual((entries[0]['kind'],entries[0]['key']),('vehicle',f'0x{key:016X}'))
+        self.assertTrue(entries[0]['requires_runtime_qualification']);self.assertFalse(entries[0]['category_verified'])
+        self.assertEqual(value['browser_counts'],dict(wardrobe=0,weapons=0,vehicles=1,models=0))
+        self.assertTrue(value['available']);self.assertFalse(value['wardrobe_available']);self.assertFalse(value['trainer_ready'])
+        browse=c.read_json(value['wardrobe_browse']);self.assertEqual(browse['status'],'verified_empty')
+        self.assertEqual(browse['total_items'],0);self.assertFalse(browse['trainer_ready'])
+
+    def test_all_empty_projection_is_not_advertised_available(self):
+        _,value=self.prepared_vehicle_projection(with_name=False)
+        self.assertFalse(value['available']);self.assertFalse(value['trainer_ready'])
+        self.assertEqual(c.read_json(value['feature_catalogue'])['entries'],[])
+        self.assertEqual(value['unavailable_domains'],['wardrobe','weapons','vehicles','models'])
+
+    def test_zero_item_healthy_service_is_explicitly_unavailable(self):
+        _,prepared=self.prepared_vehicle_projection()
+        context=c.read_json(prepared['context_file'])
+        status=c.status_document(self.state,context,dict(ready=True,healthy=True,generation=1),phase='prepared')
+        self.assertFalse(status['available']);self.assertFalse(status['trainer_ready']);self.assertEqual(status['phase'],'unavailable')
+        self.assertEqual(status['item_count'],0);self.assertEqual(status['browser_counts']['vehicles'],1)
+        self.assertIn('No usable prepared clothing',status['detail'])
     def test_empty_install_bootstraps_without_personal_context(self):
         profile=dict(self.profile,wardrobe_context=str(self.root/'does-not-exist'))
         value=c.prepare(profile)

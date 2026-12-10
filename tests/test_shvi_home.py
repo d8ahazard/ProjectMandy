@@ -28,6 +28,53 @@ class FakeJunctions:
 
 
 class HomeTests(unittest.TestCase):
+    def publish_metadata_then_move(self,*,legacy_newline=None,change=None):
+        old=self.home;manifest_path=old.parent/'staging-manifest.private.json'
+        base=json.loads(manifest_path.read_text())
+        if legacy_newline is not None:
+            manifest_path.write_bytes((json.dumps(base,indent=2)+'\n').replace('\n',legacy_newline).encode('utf-8'))
+        first=self.ensure();record_path=Path(first['receipt'])
+        if legacy_newline is not None:
+            record=json.loads(record_path.read_text());record.pop('ownership');home.write_json(record_path,record)
+        metadata=dict(generation='invented',files={})
+        published=dict(base,prepared_metadata=metadata)
+        if change is not None:change(published,old)
+        home.write_json(manifest_path,published)
+        self.root=self.base/'next-state';self.root.mkdir();self.home=self.stage('next')
+        return old,record_path
+
+    def test_stable_creation_ownership_survives_only_metadata_publication(self):
+        old,receipt=self.publish_metadata_then_move()
+        result=self.ensure(migration=True)
+        self.assertEqual(result['recognized_previous_installation']['manifest_match'],'stable-creation-manifest')
+        self.assertEqual(self.ops.target(Path(result['backup_entry'])),old)
+        self.assertTrue((old/'plugins/project_mandy.asi').is_file())
+
+    def test_legacy_crlf_receipt_matches_exact_pre_metadata_writer(self):
+        old,_=self.publish_metadata_then_move(legacy_newline='\r\n')
+        result=self.ensure(migration=True)
+        self.assertEqual(result['recognized_previous_installation']['manifest_match'],'legacy-prepared-metadata-publication')
+        self.assertEqual(self.ops.target(Path(result['backup_entry'])),old)
+
+    def test_legacy_lf_receipt_matches_exact_pre_metadata_writer(self):
+        self.publish_metadata_then_move(legacy_newline='\n')
+        self.assertEqual(self.ensure(migration=True)['recognized_previous_installation']['manifest_match'],'legacy-prepared-metadata-publication')
+
+    def test_metadata_reconstruction_never_ignores_other_manifest_fields(self):
+        old,_=self.publish_metadata_then_move(legacy_newline='\r\n',change=lambda value,old:value.update(files=['invented-foreign-creation-file']))
+        before=list(self.ops.operations)
+        with self.assertRaisesRegex(ValueError,'outside this state root'):self.ensure(migration=True)
+        self.assertEqual(self.ops.target(self.link),old);self.assertEqual(self.ops.operations,before)
+
+    def test_stable_fingerprint_rejects_rehashed_replacement_payload(self):
+        def replace(value,old):
+            payload=old/'plugins/project_mandy.asi';payload.write_bytes(b'invented replacement')
+            value['payloads']['trainer'].update(bytes=payload.stat().st_size,sha256=home.sha256(payload))
+        old,_=self.publish_metadata_then_move(change=replace)
+        before=list(self.ops.operations)
+        with self.assertRaisesRegex(ValueError,'outside this state root'):self.ensure(migration=True)
+        self.assertEqual(self.ops.target(self.link),old);self.assertEqual(self.ops.operations,before)
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.base=Path(self.temp.name);self.game=self.base/'game';self.root=self.base/'state'

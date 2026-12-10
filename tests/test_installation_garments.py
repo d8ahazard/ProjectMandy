@@ -5,6 +5,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 from projectmandy_catalog import garments as g
 from projectmandy_catalog import pedtype
+from unittest import mock
 
 POLICY=dict(schema="ProjectMandy.PedtypePolicy",version=1,read_only=True,no_native_calls=True,
     property_key="0x3a57a0fc",mode=1,guard_sha256=[row[2] for row in pedtype.GUARDS])
@@ -82,10 +83,54 @@ class GarmentDefinitionsTests(unittest.TestCase):
         self.assertTrue(row['proof']['item_alias_link']);self.assertFalse(row['proof']['family_link'])
         self.assertNotIn('compatible',row);self.assertFalse(result['unmatched_aliases'])
 
-    def test_finalize_same_key_label_without_alias_is_not_application_mapping(self):
+    def test_direct_composition_does_not_require_an_inventory_alias_or_invent_a_name(self):
         leaves,report,labels=self.prepared();report['items'][0]['item_key']='0x00000001';report['items'][0]['appearance_pairs']=[]
         result=g.finalize(leaves,report,labels,self.classify);self.assertFalse(result['complete'])
-        self.assertIn('No exact native ItemId-to-garment key/state mapping',result['items'][0]['blockers'])
+        row=result['items'][0]
+        self.assertTrue(row['application_mapped']);self.assertEqual(row['application_route'],'appearance_leaf')
+        self.assertTrue(row['proof']['composition_link']);self.assertFalse(row['proof']['item_alias_link'])
+        self.assertIsNone(row['native_item_id']);self.assertIsNone(row['label'])
+        self.assertEqual(row['disposition'],'unresolved')
+        self.assertIn('No exact garment display-name relationship is resolved',row['blockers'])
+
+    def test_direct_composition_keeps_body_state_category_and_qualifier_blockers(self):
+        for field,value in (('body','unknown'),('state_keys',[]),('ancestry_complete',False),
+                            ('metadata_complete',False),('qualifier_lookup_verified',False)):
+            with self.subTest(field=field):
+                leaves,report,labels=self.prepared();leaves[0][field]=value
+                report['items'][0]['appearance_pairs']=[]
+                row=g.finalize(leaves,report,labels,self.classify)['items'][0]
+                self.assertFalse(row['application_mapped']);self.assertFalse(row['proof']['composition_link'])
+                self.assertEqual(row['disposition'],'unresolved')
+        leaves,report,labels=self.prepared()
+        row=g.finalize(leaves,report,labels,lambda _:dict(kind='unknown',label='Unmapped'))['items'][0]
+        self.assertFalse(row['application_mapped'])
+
+    def test_reviewed_base_name_maps_direct_leaf_states_without_inventory_aliases(self):
+        leaves,report,labels=self.prepared();report['items'][0]['appearance_pairs']=[]
+        leaves[0]['state_keys'].append('0x0000000c')
+        entries=[dict(key='0x00000001',category='0x00000abc',label='Invented field jacket',scope='base_garment_key_category')]
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=entries)as load:
+            result=g.finalize(leaves,report,labels,self.classify,title_sha256='a'*64,locale='en-US')
+        load.assert_called_once_with('clothing',title_sha256='a'*64,locale='en-US')
+        self.assertEqual(result['counts']['resolved'],2)
+        for row in result['items']:
+            self.assertTrue(row['application_mapped']);self.assertFalse(row['proof']['item_alias_link'])
+            self.assertEqual(row['label'],'Invented field jacket')
+            self.assertEqual(row['label_source']['origin'],'bundled_clothing_mapping')
+            self.assertFalse(row['state_specific_label_verified']);self.assertFalse(row['visual_color_verified'])
+            self.assertFalse(row['proof']['family_link']);self.assertFalse(row['proof']['variant_link'])
+
+    def test_reviewed_base_names_never_override_runtime_body_or_qualifier_failures(self):
+        for field,value in (('body','unknown'),('metadata_complete',False),('ancestry_complete',False)):
+            with self.subTest(field=field):
+                leaves,report,labels=self.prepared();leaves[0][field]=value
+                report['items'][0]['appearance_pairs']=[]
+                entries=[dict(key='0x00000001',category='0x00000abc',label='Invented field jacket',scope='base_garment_key_category')]
+                with mock.patch('projectmandy_catalog.bundled.load',return_value=entries):
+                    row=g.finalize(leaves,report,labels,self.classify,title_sha256='a'*64,locale='en-US')['items'][0]
+                self.assertEqual(row['label'],'Invented field jacket')
+                self.assertFalse(row['application_mapped']);self.assertEqual(row['disposition'],'unresolved')
 
     def test_finalize_missing_name_and_unknown_body_remain_accounted(self):
         leaves,report,labels=self.prepared();leaves[0]['body']='unknown';labels.clear()

@@ -9,6 +9,7 @@ from unittest import mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import pm_larp_backend as backend
 import metadata_preparation as metadata
+import catalog_handoff as handoff
 import test_pm_larp_backend as fixtures
 
 
@@ -17,8 +18,21 @@ class SingleProcessLaunchTests(unittest.TestCase):
     prepare=fixtures.LarpAdapterTests.prepare
     addon=fixtures.LarpAdapterTests.addon
 
+    def test_completed_preparation_reports_empty_domains_instead_of_ready(self):
+        prepared={'mode':'prepared','trainer_ready':False,
+                  'browser_counts':{'wardrobe':0,'weapons':45,'vehicles':319,'models':0}}
+        message=backend.catalog_completion_message(prepared)
+        self.assertIn('Partial catalogs:',message)
+        self.assertIn('0 clothing',message);self.assertIn('319 vehicles',message)
+        self.assertIn('unavailable: clothing, models',message)
+        self.assertNotIn('ready',message.lower())
+        # A stale complete flag cannot turn empty menus into a successful claim.
+        prepared['trainer_ready']=True
+        self.assertTrue(backend.catalog_completion_message(prepared).startswith('Partial catalogs:'))
+        self.assertIn('not established',backend.catalog_completion_message({'mode':'prepared'}))
+
     def fixture(self):
-        self.exe.write_bytes(b'synthetic PROJECTMANDY_PREPARE_CONTINUE PROJECTMANDY_PRELOAD_CONTINUE')
+        self.exe.write_bytes(b'synthetic PROJECTMANDY_PREPARE_CONTINUE PROJECTMANDY_PRELOAD_CONTINUE PROJECTMANDY_CATALOG_ONLY')
         _,profile=self.prepare();self.addon(profile)
         self.job=self.root/'metadata-job';self.job.mkdir();self.events=[];self.messages=[]
         self.child=mock.Mock();self.child.poll.return_value=0
@@ -31,7 +45,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         self.receipt={k:v for k,v in spec.items() if k!='env'}
         self.receipt.update(pid=731,identity={'created':919,'image':'invented.exe'})
         if profile.get('_persistent_preparation'):
-            (self.job/'ready.json').write_text('{}')
+            (Path(profile['_metadata_preparation']['directory'])/'ready.json').write_text('{}')
         if profile.get('_persistent_preload'):
             (at/'stderr.log').write_text('blobs_not_written=0 pipelines: preload done, continuing in same process')
         return self.child,self.receipt
@@ -59,6 +73,12 @@ class SingleProcessLaunchTests(unittest.TestCase):
         def qualify(*_):self.events.append('qualify');return {'state':'checking','synthetic_current_pid':731}
         stack.enter_context(mock.patch.object(backend,'start_addon_qualification',side_effect=qualify))
         stack.enter_context(mock.patch.object(backend.catalog_preparation,'start',side_effect=lambda *_:self.events.append('service')))
+        self.cache_probe=stack.enter_context(mock.patch.object(handoff,'cached_generation_available',return_value=False))
+        stack.enter_context(mock.patch.object(handoff,'ProgressPublisher'))
+        stack.enter_context(mock.patch.object(handoff,'staged_counts',return_value=dict(wardrobe=7,models=3,weapons=2,vehicles=4,armor=0)))
+        stack.enter_context(mock.patch.object(handoff,'wait_installed',side_effect=lambda *_,**__:self.events.append('installed')))
+        stack.enter_context(mock.patch.object(handoff,'release_installed',side_effect=lambda *_,**__:self.events.append('released')))
+        stack.enter_context(mock.patch.object(handoff,'authorize_install_only',side_effect=lambda *_,**__:self.events.append('install-only')))
         self.snapshot=stack.enter_context(mock.patch.object(metadata,'read_only_prepare',side_effect=lambda *_,**__:self.events.append('snapshot') or {}))
         stack.enter_context(mock.patch.object(metadata,'wait_prepared',side_effect=lambda *_:self.events.append('acknowledged')))
         stack.enter_context(mock.patch.object(metadata,'wait_ready',side_effect=lambda *_:self.events.append('pipeline-ready')))
@@ -73,7 +93,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         selected=starts[0][2]
         self.assertEqual(selected['data'],profile['data']);self.assertFalse(selected['auto_start'])
         self.assertEqual([e for e in self.events if isinstance(e,str)],
-            ['prepare','pipeline-ready','qualify','snapshot','acknowledged','finalize','stage','service','continue'])
+            ['pipeline-ready','qualify','prepare','snapshot','acknowledged','finalize','stage','service','continue','installed','released'])
         self.assertEqual(self.events.count('qualify'),1)
         self.assertEqual(self.snapshot.call_args.kwargs['catalog_mode'],'installation')
         self.assertTrue(result['single_process']);self.assertEqual(len(result['receipts']),1)
@@ -85,7 +105,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         ranks={'files':0,'pipelines':1,'catalogs':2,'launch':3}
         self.assertEqual([ranks[event['stage']]for event in stages],sorted(ranks[event['stage']]for event in stages))
         inspected=next(event for event in stages if event['message']=='Inspecting synthetic definitions')
-        self.assertEqual((inspected['stage'],inspected['completed'],inspected['total']),('files',3,7))
+        self.assertEqual((inspected['stage'],inspected['completed'],inspected['total']),('catalogs',3,7))
         self.assertEqual(next(event['stage']for event in stages if event['message']=='Finalizing synthetic metadata'),'catalogs')
         for name in ('terminate','kill','wait'):getattr(self.child,name).assert_not_called()
 
@@ -102,13 +122,16 @@ class SingleProcessLaunchTests(unittest.TestCase):
             with self.subTest(preload=preload):
                 # A separate output folder is sufficient; no callback/job is used.
                 if not hasattr(self,'job'):profile=self.fixture();self.patches()
-                self.events.clear()
+                self.events.clear();self.cache_probe.return_value=True
                 def cached(selected,**_):return selected,{'mode':'installation'}
                 result=backend.session(profile,self.root/('warm'+str(preload)),preload_only=preload,
                     starter=self.start,catalog_preparer=cached,emit=lambda *_,**__:None)
                 starts=[e for e in self.events if isinstance(e,tuple)]
                 self.assertEqual(len(starts),1);self.assertEqual(starts[0][1],'play')
-                self.assertEqual(starts[0][2].get('_persistent_preload',False),preload)
+                self.assertFalse(starts[0][2].get('_persistent_preload',False))
+                self.assertTrue(starts[0][2]['_catalog_only'])
+                self.assertEqual(self.events.count('install-only'),1)
+                self.assertEqual(self.events.count('installed'),1);self.assertEqual(self.events.count('released'),1)
                 self.assertNotIn('snapshot',self.events);self.assertNotIn('continue',self.events)
                 self.assertTrue(result['single_process'])
 
@@ -125,6 +148,25 @@ class SingleProcessLaunchTests(unittest.TestCase):
         self.assertTrue(self.receipt['qualification_started']);self.assertNotIn('service',self.events)
         self.assertFalse(any('"stage":"launch","state":"ready"' in m for m in self.messages))
         for name in ('terminate','kill','wait'):getattr(self.child,name).assert_not_called()
+
+    def test_pending_native_install_never_releases_or_restarts(self):
+        profile=self.fixture();self.patches();self.cache_probe.return_value=True
+        with mock.patch.object(handoff,'wait_installed',side_effect=TimeoutError('installation still pending')),\
+                mock.patch.object(handoff,'release_installed')as release:
+            with self.assertRaisesRegex(TimeoutError,'pending'):
+                backend.session(profile,self.root/'pending',starter=self.start,
+                    catalog_preparer=lambda selected,**_:(selected,{'mode':'installation'}),emit=lambda *_,**__:None)
+        release.assert_not_called();self.assertEqual(self.events.count('install-only'),1)
+        self.assertEqual(len([event for event in self.events if isinstance(event,tuple)]),1)
+        self.assertNotIn('snapshot',self.events)
+
+    def test_corrupt_warm_generation_cannot_fall_back_to_runtime_discovery(self):
+        profile=self.fixture();self.patches();self.cache_probe.return_value=True
+        with self.assertRaisesRegex(ValueError,'cannot export or restart'):
+            backend.session(profile,self.root/'corrupt-warm',starter=self.start,
+                catalog_preparer=self.prepare_cold,emit=lambda *_,**__:None)
+        self.assertNotIn('snapshot',self.events);self.assertNotIn('released',self.events)
+        self.assertEqual(len([event for event in self.events if isinstance(event,tuple)]),1)
 
     def test_pending_display_does_not_bypass_payload_or_environment_checks(self):
         profile=self.fixture();profile['projectmandy_addon']['environment']['PROJECTMANDY_CATALOG_MODE']='installation'

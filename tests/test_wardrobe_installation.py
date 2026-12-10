@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 from projectmandy_wardrobe import service, index
@@ -48,9 +49,62 @@ class InstallationTests(unittest.TestCase):
             self.assertNotIn('runtime_mapping_pid', item)
         self.assertEqual({row['variant_label'] for row in result['items']}, {'Red', 'Blue'})
 
+    def test_registered_states_group_only_by_exact_category_and_key(self):
+        self.report['items'][0]['proof'].update(family_link=False,variant_link=False)
+        self.report['items'][1]['proof'].update(family_link=False,variant_link=False)
+        self.write();items=self.query()['result']['items']
+        self.assertEqual({row['variant_group']for row in items},{'0x00000201:0x00000101'})
+        self.assertTrue(all(row['variant_group_verified']for row in items))
+        self.assertTrue(all(not row.get('variant_verified',False)for row in items))
+        self.report['items'][1]['native_key']='0x102';self.write();items=self.query()['result']['items']
+        self.assertEqual(len({row['variant_group']for row in items}),2)
+        # Matching display names and native keys cannot cross garment slots.
+        self.report['items'][1]['native_key']='0x101';self.report['items'][1]['slot']='0x202'
+        self.write();items=self.query()['result']['items']
+        self.assertEqual(len({row['variant_group']for row in items}),2)
+        self.assertEqual(len({row['label']for row in items}),1)
+
     def test_missing_state_relationship_fails_not_guessing_same_key(self):
         self.report['items'][0]['proof']['state_link'] = False; self.write()
         self.assertFalse(self.query()['ok'])
+
+    def test_prepared_textstore_names_do_not_require_fabricated_archive_paths(self):
+        title='1'*64;self.context.update(catalog_mode='prepared',game_identity={'title_sha256':title})
+        self.report.update(title_sha256=title,catalog_mode='prepared',status='prepared',prepared_metadata_only=True,
+            coverage_complete=False,trainer_ready=False)
+        source=dict(kind='localized',origin='preparation_textstore',domain='wardrobe',
+            producer='read_only_typed_TextStore',runtime_text_verified=True,title_sha256=title,
+            locale='en-US',key=123,producer_sha256='2'*64,item_projection_sha256='3'*64)
+        for row in self.report['items']:row.update(application_mapped=True,label_source=dict(source))
+        self.write();reply=self.query();self.assertTrue(reply['ok'],reply)
+        self.assertEqual(len(reply['result']['items']),2)
+        for field,value in (('locale','wrong'),('title_sha256','4'*64),('runtime_text_verified',False),
+                            ('producer_sha256','missing'),('key','0x7b')):
+            with self.subTest(field=field):
+                bad=dict(source);bad[field]=value
+                # An archive-shaped escape hatch must not bypass a declared
+                # preparation TextStore producer's qualification checks.
+                bad.update(archive='invented.rpf',entry='1')
+                self.report['items'][0]['label_source']=bad;self.write()
+                self.assertFalse(self.query()['ok'])
+
+    def test_bundled_base_names_require_exact_table_key_category_label_and_scope(self):
+        title='1'*64;self.context.update(catalog_mode='prepared',game_identity={'title_sha256':title})
+        self.report.update(title_sha256=title,catalog_mode='prepared',status='prepared',prepared_metadata_only=True,
+            coverage_complete=False,trainer_ready=False)
+        source=dict(kind='bundled_mapping',origin='bundled_clothing_mapping',scope='base_garment_key_category',
+            title_sha256=title,locale='en-US',key=0x101,category=0x201)
+        entries=[dict(key='0x00000101',category='0x00000201',label='Invented Coat',scope='base_garment_key_category')]
+        for row in self.report['items']:row.update(application_mapped=True,label_source=dict(source))
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=entries)as load:
+            self.write();reply=self.query();self.assertTrue(reply['ok'],reply)
+            self.assertEqual(len(reply['result']['items']),2);self.assertEqual(load.call_count,1)
+            for field,value in (('key',0x102),('category',0x202),('scope','state_color'),('title_sha256','2'*64),('locale','de-DE')):
+                with self.subTest(field=field):
+                    bad=dict(source);bad[field]=value;self.report['items'][0]['label_source']=bad;self.write()
+                    self.assertFalse(self.query()['ok'])
+            self.report['items'][0]['label_source']=dict(source)
+            self.report['items'][0]['label']='Different name';self.write();self.assertFalse(self.query()['ok'])
 
     def test_unresolved_definition_blocks_even_if_other_items_are_readable(self):
         self.report['items'].append(dict(id='broken', domain='vehicles', disposition='unresolved'))

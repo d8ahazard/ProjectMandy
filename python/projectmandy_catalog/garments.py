@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from . import pedtype as policy_rules
 
 LEAF_STRUCT = 'f795e8ba'
@@ -209,6 +210,11 @@ def finalize(leaves, itemdb, labels, category_info, *, title_sha256=None, locale
     items = itemdb.get('items')
     if not isinstance(items, list) or len(items) > 131072:
         raise ValueError('Unbounded prepared ItemId definitions')
+    bundled_names={}
+    if isinstance(title_sha256,str) and re.fullmatch('[0-9a-f]{64}',title_sha256) and isinstance(locale,str):
+        from .bundled import load as load_bundled
+        bundled_names={(int(entry['key'],16),int(entry['category'],16)):entry['label']
+            for entry in load_bundled('clothing',title_sha256=title_sha256,locale=locale)}
     aliases = {}; seen_items = set()
     for item in items:
         ident = u32(item.get('item_key'))
@@ -281,21 +287,31 @@ def finalize(leaves, itemdb, labels, category_info, *, title_sha256=None, locale
                 body = leaf.get('body')
                 if body not in ('female', 'male', 'any'):
                     blockers.append('Definition has no proved supported player body assignment')
-                name = qualifier = None; label_source = None
+                name = qualifier = None; label_source = None;name_blockers=[];bundled_label=False
                 if item is None:
-                    blockers.append('No exact native ItemId-to-garment key/state mapping')
+                    # ItemId aliases establish inventory/name relationships;
+                    # direct composition consumes the independently registered
+                    # leaf key/state/category instead. Missing names still keep
+                    # this row out of ordinary selectable browsing.
+                    name_blockers.append('No exact garment display-name relationship is resolved')
                 else:
                     used_aliases.add((ident, key, state, owner))
                     if owner != 0:
-                        blockers.append('Alias belongs to another native appearance registry owner')
-                    name_record = localized(item.get('primary_label_key'))
+                        name_blockers.append('Alias belongs to another native appearance registry owner')
+                    name_record = localized(item.get('primary_label_key')) if owner==0 else None
                     if name_record: name, label_source = name_record
-                    else: blockers.append('Exact ItemId primary label is not resolved in the selected locale')
+                    else: name_blockers.append('Exact ItemId primary label is not resolved in the selected locale')
                     values = item.get('qualifier_labels', {}).get('0x73186832', [])
                     if values:
                         qualifier_record = localized(values[0])
                         if qualifier_record: qualifier = qualifier_record[0]
-                        else: blockers.append('Exact ItemId qualifier label is not resolved in the selected locale')
+                        else: name_blockers.append('Exact ItemId qualifier label is not resolved in the selected locale')
+                if name is None and (key,category)in bundled_names:
+                    name=bundled_names[(key,category)];qualifier=None;name_blockers=[];bundled_label=True
+                    label_source=dict(kind='bundled_mapping',origin='bundled_clothing_mapping',
+                        scope='base_garment_key_category',key=key,category=category,
+                        title_sha256=title_sha256,locale=locale)
+                blockers.extend(name_blockers)
                 label = name + (' — ' + qualifier if qualifier else '') if name else None
                 if label and len(label.encode('utf-8')) > 240:
                     blockers.append('Resolved item label exceeds the display text bound')
@@ -303,20 +319,25 @@ def finalize(leaves, itemdb, labels, category_info, *, title_sha256=None, locale
                 if not isinstance(category_label, str) or not category_label or category_label.startswith('0x'):
                     blockers.append('Actual garment category has no readable name')
                 token = f'wardrobe:{hx(key)}:{hx(state)}' + (f':{hx(ident)}:{owner}' if ident else '')
+                composition_mapped=bool(qualifier_metadata_verified and leaf.get('ancestry_complete')is True
+                    and info.get('kind')=='clothing' and category and state and body in ('female','male','any'))
                 row = dict(id=token, domain='wardrobe', native_key=hx(key), state=hx(state),
                     slot=hx(category), category=hx(category), category_label=category_label,
                     body=body, label=label, label_source=label_source,
                     definition_source=dict(kind='preparation_registry', native_key=hx(key)),
                     native_item_id=hx(ident) if ident else None,
+                    application_route='appearance_leaf',application_mapped=composition_mapped,
                     disposition='non_player' if qualifier_metadata_verified and leaf.get('supported_body_excluded') is True and policy_rules.qualified(leaf.get('pedtype_policy')) and leaf.get('ancestry_complete') is True and info.get('kind') == 'clothing' else 'unresolved' if blockers else 'selectable', blockers=blockers,
                     pedtype_values=leaf.get('pedtype_values', []), qualifier_ancestry_keys=ancestry_keys,
                     metadata_errors=copy.deepcopy(leaf.get('metadata_errors', [])),
                     pedtype_policy_key=policy_key,
                     proof=dict(definition_link=True, category_link=info.get('kind') == 'clothing' and bool(category),
                         state_link=bool(state), body_link=qualifier_metadata_verified and body in ('female', 'male', 'any'),
+                        composition_link=composition_mapped,
                         item_alias_link=item is not None and owner == 0,
                         family_link=False, variant_link=False, style_link=False))
                 if qualifier: row['item_qualifier_label'] = qualifier
+                if bundled_label:row.update(label_scope='base_garment_key_category',state_specific_label_verified=False,visual_color_verified=False)
                 output.append(row)
                 if len(output) > 262144: raise ValueError('Prepared garment expansion exceeds its item bound')
     unmatched = [dict(native_item_id=hx(ident), native_key=hx(key), state=hx(state), native_owner=owner)

@@ -206,12 +206,14 @@ def finalize(request,directory,runtime,*,preparsed=None):
             if key in labels and labels[key]['text']!=named['text']:
                 raise ValueError('Prepared wardrobe text contradicts an exact installed label')
             labels[key]=named
-    weapon_records=[];vehicle_records=[];offline_garments=[];model_references=[];ped_records=[]
+    weapon_records=[];vehicle_records=[];offline_garments=[];model_references=[];ped_records=[];species_names=[]
     for document,source in documents:
         if '_projectmandy_model_xml'in document:
             from projectmandy_catalog import model_names
             try:model_references.extend(model_names.xml_references(document['_projectmandy_model_xml'],source))
             except ValueError as error:errors.append(dict(source,error='Model reference XML: '+str(error)))
+            try:species_names.extend(ped_models.species_references(document['_projectmandy_model_xml'],source))
+            except ValueError as error:errors.append(dict(source,error='Species reference XML: '+str(error)))
         ped_records.extend(ped_models.collect(document,source))
         weapon_records.extend(weapons.collect(document,source))
         vehicle_records.extend(vehicles.collect(document,source))
@@ -224,13 +226,15 @@ def finalize(request,directory,runtime,*,preparsed=None):
             if isinstance(row[name],str):row[name]=int(row[name],0)
         if row['native_key']in conflicts:
             row['blockers'].extend(conflicts[row['native_key']]);row['disposition']='unresolved'
-        row['application_mapped']=row['disposition']=='selectable'and all(row['proof'].get(name)is True
-            for name in ('definition_link','category_link','state_link','body_link','item_alias_link'))
+        # Composition is a leaf-key/state operation, not an inventory ItemId
+        # transaction. Selectability still independently requires exact names.
+        row['application_mapped']=row['native_key']not in conflicts and row.get('application_route')=='appearance_leaf'and all(row['proof'].get(name)is True
+            for name in ('definition_link','category_link','state_link','body_link','composition_link'))
     ped_ledger=None
     if runtime.get('registered_ped_models'):
         registered_peds=_runtime_report(runtime,'registered_ped_models','ProjectMandy.RegisteredPedModels',title)
         if registered_peds.get('model_kind_predicate_verified')is not True or registered_peds.get('name_alias_layout_verified')is not True:raise ValueError('Prepared ped aliases lack their original predicate/layout proof')
-        ped_ledger=ped_models.resolve(ped_records,registered_peds['items'],model_references)
+        ped_ledger=ped_models.resolve(ped_records,registered_peds['items'],model_references,species_names=species_names)
     weapon_labels=dict(labels)
     for row in registered['items']:
         key=int(row['key'],0);primary=int(row['primary_label_key'],0)

@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import zipfile
+import importlib.util
 
 ROOT_FILES = {'README.md', 'README.txt', 'CONTRIBUTING.md', 'LICENSE', 'NOTICE.txt',
               'AGENTS.md', '.gitignore', '.gitattributes', 'Start-ProjectMandy.cmd',
@@ -34,6 +35,8 @@ SECRET_PATTERNS = (
     re.compile(r'(?i)\b(?:authorization\s*:\s*bearer)\s+[A-Za-z0-9._-]{24,}'),
 )
 MAX_FILE = 768 * 1024
+BUNDLED_MAPPING_FILES=frozenset('data/catalogs/'+name+'.json'for name in('vehicles','models','clothing'))
+BUNDLED_MAPPING_LIMIT=4 << 20
 MAX_TOTAL = 16 * 1024 * 1024
 REVIEW_MANIFEST = 'distribution/source-files.txt'
 MANDATORY = {'README.md', 'LICENSE', 'NOTICE.txt', 'tools/package_source.py', REVIEW_MANIFEST}
@@ -61,6 +64,7 @@ def boundary_allowed(name):
         return False
     if name == REVIEW_MANIFEST:
         return True
+    if name in BUNDLED_MAPPING_FILES:return True
     if name in ROOT_FILES or name in DOC_JSON or name in ORIGINAL_ART or name in COMMUNITY_DOCS or name in CATALOG_READER_SOURCES:
         return True
     if path.parts[0] in {'src', 'tests', 'python', 'tools'}:
@@ -76,6 +80,22 @@ def boundary_allowed(name):
     if name.startswith('.github/discussions/'):
         return path.suffix == '.md'
     return False
+
+
+def validate_bundled_mapping(source_root,name,raw):
+    """Only three reviewed factual metadata schemas cross the data boundary."""
+    if name not in BUNDLED_MAPPING_FILES:raise PackageError('Unreviewed bundled mapping filename')
+    if not 0<len(raw)<=BUNDLED_MAPPING_LIMIT:raise PackageError('Bundled mapping exceeds4MiB')
+    try:
+        document=json.loads(raw.decode('utf-8'))
+        validator=Path(__file__).resolve().parents[1]/'python/projectmandy_catalog/bundled.py'
+        spec=importlib.util.spec_from_file_location('_mandy_mapping_package_validator',validator)
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        module.load(Path(name).stem,title_sha256=document.get('title_sha256'),locale=document.get('locale'),
+            root=Path(source_root)/'data/catalogs')
+        if (Path(source_root)/name).read_bytes()!=raw:raise ValueError('Bundled mapping changed during validation')
+    except (OSError,ValueError,TypeError,AttributeError,RecursionError)as error:
+        raise PackageError('Bundled mapping failed its metadata-only schema: '+name)from error
 
 
 def reviewed_sources(source_root):
@@ -132,11 +152,12 @@ def validated_payloads(source_root, names):
             raise PackageError('Reviewed source file is missing: ' + name) from error
         if path.is_symlink() or not resolved.is_relative_to(source_root) or not resolved.is_file():
             raise PackageError('Source payload must be a regular file inside source root: ' + name)
-        if resolved.stat().st_size > MAX_FILE:
+        maximum=BUNDLED_MAPPING_LIMIT if name in BUNDLED_MAPPING_FILES else MAX_FILE
+        if resolved.stat().st_size > maximum:
             raise PackageError('Source payload exceeds size limit: ' + name)
         raw = resolved.read_bytes()
         total += len(raw)
-        if len(raw) > MAX_FILE or total > MAX_TOTAL or b'\x00' in raw:
+        if len(raw) > maximum or total > MAX_TOTAL or b'\x00' in raw:
             raise PackageError('Source payload is binary or exceeds size limits: ' + name)
         try:
             text = raw.decode('utf-8-sig')
@@ -145,6 +166,7 @@ def validated_payloads(source_root, names):
         if any(pattern.search(text) for pattern in SECRET_PATTERNS):
             # Never echo the matched value into a log.
             raise PackageError('Potential secret in source payload: ' + name)
+        if name in BUNDLED_MAPPING_FILES:validate_bundled_mapping(source_root,name,raw)
         if name in ORIGINAL_ART and re.search(r'<(?:image|script|foreignObject)\b|(?:href|src)\s*=', text, re.I):
             raise PackageError('Original SVG must not embed external or raster content: ' + name)
         payloads.append((name, raw))

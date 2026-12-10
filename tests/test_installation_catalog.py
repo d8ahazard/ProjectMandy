@@ -33,6 +33,23 @@ def report(title='abc', generation='generation'):
 
 
 class InstallationCatalogTests(unittest.TestCase):
+    def test_bundled_name_requires_exact_table_tuple_and_independent_application(self):
+        title='a'*64;value=report(title=title);item=value['items'][0]
+        item['label_source']=dict(kind='bundled_mapping',origin='bundled_clothing_mapping',scope='base_garment_key_category',
+                                  title_sha256=title,locale='en-US',key=11,category=13)
+        entries=[dict(key='0x0000000b',category='0x0000000d',label='Invented shirt',scope='base_garment_key_category')]
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=entries):
+            validate_report(value,title_sha256=title,locale='en-US')
+            for mutation in ('name','key','category','body','application'):
+                bad=copy.deepcopy(value);row=bad['items'][0]
+                if mutation=='name':row['label']='Another invented shirt'
+                elif mutation=='key':row['native_key']=44
+                elif mutation=='category':row['slot']=44
+                elif mutation=='body':row['proof']['body_link']=False
+                else:row['application_mapped']=False
+                with self.subTest(mutation=mutation),self.assertRaises(CatalogPreparationError):
+                    validate_report(bad,title_sha256=title,locale='en-US')
+
     def test_prepared_deferred_archives_require_exact_current_header_evidence(self):
         value=report();value.update(catalog_mode='prepared',status='prepared',prepared_metadata_only=True,
             trainer_ready=False,coverage_complete=False,archive_inventory_complete=False)

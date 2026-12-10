@@ -38,7 +38,7 @@ OBSERVATION_SPANS = (
 # Actual synchronous player recreation path, independently qualified from the
 # dormant SET_PLAYER_MODEL queue. Native cells are index, GUID16, three bools.
 RECREATION_SPANS = (
-    ('_0x0AB768C90340657C', 0x44FCEA0, 6, 124, '83e6397b0e4e40f8db005f2e939be9032dde97bd0874d66aa1950a3dc83b0bfc'),
+    ('_CHANGE_PLAYER_TO_PED', 0x44FCEA0, 6, 124, '83e6397b0e4e40f8db005f2e939be9032dde97bd0874d66aa1950a3dc83b0bfc'),
     ('player-actor-guid-replacement', 0x451BC50, None, 114, '4ffbd9a3b68a0baa62d71982e6782f1b4c8060b29a65f5604fe6208ac36c31e7'),
     ('player-actor-transfer-manager', 0x284A940, None, 204, '13e20070e9e9303f8cbb691710fe8abefe5f489346652cdbcd2af572efa74e0d'),
     ('player-actor-transfer-boundary', 0x5C72EF0, None, 28, '0a6ebc8cfe3d9f2dfa03ead6d6e3fee29d523e2639a827b51dcdb0fb9ed99e52'),

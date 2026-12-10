@@ -12,6 +12,16 @@ SPEC.loader.exec_module(package)
 
 
 class SourcePackageTests(unittest.TestCase):
+    def test_exact_mapping_tables_require_their_metadata_only_schema(self):
+        name='data/catalogs/vehicles.json';path=self.root/name;path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(dict(schema='ProjectMandy.BundledMappings',version=1,domain='vehicles',
+            title_sha256='a'*64,locale='und',entries=[])))
+        self.review(self.names+[name]);package.validated_payloads(self.root,self.names+[name])
+        self.assertFalse(package.boundary_allowed('data/catalogs/runtime-index.json'))
+        value=json.loads(path.read_text());value['save_bytes']='invented';path.write_text(json.dumps(value))
+        with self.assertRaisesRegex(package.PackageError,'metadata-only schema'):
+            package.validated_payloads(self.root,self.names+[name])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

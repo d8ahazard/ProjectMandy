@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import zipfile
-from package_source import SECRET_PATTERNS, PackageError
+from package_source import SECRET_PATTERNS, PackageError,BUNDLED_MAPPING_FILES,BUNDLED_MAPPING_LIMIT,validate_bundled_mapping
 
 REVIEW = 'distribution/public-source-files.json'
 MARKER = 'source-publication.json'
@@ -88,7 +88,7 @@ def boundary(name,*,source=False):
     if name in PRIVATE_ONLY_TOOLS:return False
     if name in ADAPTER_MAP:return source
     if name in ADAPTER_FILES:return True
-    if name in ROOT_FILES|DOCS|SPECIAL|RUNTIME_FILES|READER_NOTICES|COMMUNITY|CREATOR_FILES|SITE_FILES or name=='licenses/scripthook-vi/LICENSE':return True
+    if name in ROOT_FILES|DOCS|SPECIAL|RUNTIME_FILES|READER_NOTICES|COMMUNITY|CREATOR_FILES|SITE_FILES|BUNDLED_MAPPING_FILES or name=='licenses/scripthook-vi/LICENSE':return True
     if name.startswith('runtime/crates/victory-core/src/'):
         return len(p.parts)==5 and p.suffix=='.rs'
     if name.startswith('launcher/'):
@@ -126,10 +126,11 @@ def read_source(root,name,*,source=False):
         if len(raw)>4*1024*1024 or not valid_header or digest(raw)!=BRANDING_ASSETS[name]:
             raise PackageError('Branding image differs from the reviewed original: '+name)
         return raw
-    if len(raw)>MAX_FILE or b'\0'in raw:raise PackageError('Binary or oversized public source: '+name)
+    if len(raw)>(BUNDLED_MAPPING_LIMIT if name in BUNDLED_MAPPING_FILES else MAX_FILE) or b'\0'in raw:raise PackageError('Binary or oversized public source: '+name)
     try:text=raw.decode('utf-8-sig')
     except UnicodeError as e:raise PackageError('Public source must be UTF-8: '+name)from e
     if any(pattern.search(text)for pattern in SECRET_PATTERNS):raise PackageError('Potential secret in public source: '+name)
+    if name in BUNDLED_MAPPING_FILES:validate_bundled_mapping(root,name,raw)
     if name.endswith('.svg')and re.search(r'<(?:image|script|foreignObject)\b|(?:href|src)\s*=',text,re.I):raise PackageError('Public SVG must be self-contained original vectors')
     return raw
 

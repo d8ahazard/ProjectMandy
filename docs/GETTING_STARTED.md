@@ -8,13 +8,13 @@ LARP-based runtime/core. It is not an official PC release or a universal adapter
 
 Download the versioned portable from the ProjectMandy GitHub release. Extract it, keep ProjectMandy.exe beside Data, choose the supported local game folder and click Launch. Optional Preload prepares and keeps the same game window open. Python and the compatible backend are included. Settings, catalogs, caches and logs default to %LOCALAPPDATA%/ProjectMandy.
 
-Setup needs internet access for the pinned, licensed ScriptHook interoperability definitions on first use. It verifies them against the local executable and retains their CC-BY attribution. Installation-driven item metadata is generated locally; no game, saves or private development catalogs ship in the package. Preload reports shader/pipeline and catalog work separately. Initial v1.3.0 cache preparation may be slow; subsequent compatible launches reuse it.
+Setup needs internet access for the pinned, licensed ScriptHook interoperability definitions on first use. It verifies them against the local executable and retains their CC-BY attribution. Versioned name/hash mapping tables ship with the app; preparation joins them to local definitions and registered metadata. No game executable, assets, saves or private development captures ship. Preload reports shader/pipeline and catalog work separately. Initial v1.3.0 cache preparation may be slow; subsequent compatible launches reuse it.
 
 ## Building the source
 
 The reviewed source repository contains the addon/framework and narrow adapters. The matching corresponding-source release archive also contains the modified GPL runtime/core inputs required to reproduce distributed components. Follow component notices; do not rebuild by copying private setup files.
 
-Development needs Windows x64, Git, Python3.10+ for source helpers, MSVC C++20/Windows SDK, and the Rust toolchains recorded in Cargo manifests. The host DLL uses the documented external MinHook build dependency. Public preparation and source archives do not contain game files, personal saves or generated item catalogs.
+Development needs Windows x64, Git, Python3.10+ for source helpers, MSVC C++20/Windows SDK, and the Rust toolchains recorded in Cargo manifests. The host DLL uses the documented external MinHook build dependency. Public preparation and source archives include reviewed display mappings, with no game assets, personal saves or process-bound indexes.
 
 ## Public source versus internal development
 

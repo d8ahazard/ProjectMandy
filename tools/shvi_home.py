@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import uuid
+import hashlib
 from pm_runtime import active_titles, sha256, write_json
 
 PAYLOADS={'core':'addon/shvi_core.dll','host_dll':'addon/ProjectMandyHost.dll',
@@ -36,6 +37,7 @@ def validate_home(home,state_root):
     if not manifest.is_file() or manifest.resolve().parent!=session or not 0<manifest.stat().st_size<=256*1024:
         raise ValueError('Addon home needs its bounded same-session staging manifest')
     raw=manifest.read_bytes();value=json.loads(raw.decode('utf-8-sig'))
+    if not isinstance(value,dict):raise ValueError('Addon staging manifest must be an object')
     if value.get('version')!=1 or value.get('no_old_identity_receipts') is not True or value.get('no_pending_requests_copied') is not True:
         raise ValueError('Addon home staging manifest must exclude old process receipts and pending requests')
     rows=value.get('payloads')
@@ -54,6 +56,47 @@ def validate_home(home,state_root):
             raise ValueError('Exact staged payload path/SHA/size differs: '+name)
     if manifest.read_bytes()!=raw:raise ValueError('Addon staging manifest changed during validation')
     return home,{'path':str(manifest),'sha256':sha256(manifest)}
+
+
+def _manifest_ownership(manifest):
+    """Bind every creation field except the one later metadata publication."""
+    path=Path(manifest['path']);raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=manifest['sha256']:
+        raise ValueError('Addon staging manifest changed before ownership capture')
+    value=json.loads(raw.decode('utf-8-sig'))
+    if not isinstance(value,dict):raise ValueError('Addon staging manifest must be an object')
+    base={key:entry for key,entry in value.items()if key!='prepared_metadata'}
+    stable=hashlib.sha256(json.dumps(base,sort_keys=True,separators=(',',':'),
+        ensure_ascii=False,allow_nan=False).encode('utf-8')).hexdigest()
+    return value,dict(schema='ProjectMandy.AddonHomeOwnership',version=1,
+        creation_manifest_sha256=manifest['sha256'],stable_manifest_sha256=stable)
+
+
+def _manifest_match(record,manifest):
+    """Accept exact identity, or prove only prepared_metadata was published.
+
+    Legacy receipts lack a stable fingerprint. Reconstruct only the two known
+    JSON writers and their LF/Windows-CRLF serialization, removing precisely
+    the later prepared_metadata field. Every remaining field must reproduce
+    the original SHA; current payload path/size/content checks still run first.
+    """
+    stored=record.get('manifest')
+    if not isinstance(stored,dict)or stored.get('path')!=manifest['path']or not re.fullmatch('[0-9a-f]{64}',str(stored.get('sha256'))):return None
+    if stored==manifest:return 'exact-manifest'
+    value,current=_manifest_ownership(manifest)
+    if 'prepared_metadata'in value and not isinstance(value['prepared_metadata'],dict):return None
+    ownership=record.get('ownership')
+    if ownership is not None:
+        expected=dict(current,creation_manifest_sha256=stored['sha256'])
+        return 'stable-creation-manifest'if ownership==expected else None
+    if not isinstance(value.get('prepared_metadata'),dict):return None
+    base={key:entry for key,entry in value.items()if key!='prepared_metadata'}
+    for ascii_only in (True,False):
+        text=json.dumps(base,indent=2,ensure_ascii=ascii_only,allow_nan=False)+'\n'
+        for newline in ('\n','\r\n'):
+            digest=hashlib.sha256(text.replace('\n',newline).encode('utf-8')).hexdigest()
+            if digest==stored['sha256']:return 'legacy-prepared-metadata-publication'
+    return None
 
 
 class WindowsJunctions:
@@ -103,8 +146,9 @@ def recognized_previous_home(old,game,link):
                 if absolute(record.get('game',''))!=game or absolute(record.get('link',''))!=link:continue
                 if absolute(record.get('target','')).resolve(strict=True)!=old:continue
                 _,manifest=validate_home(old,root)
-                if record.get('manifest')!=manifest:continue
-                return {'root':str(root),'receipt':str(receipt),'receipt_sha256':sha256(receipt)}
+                basis=_manifest_match(record,manifest)
+                if not basis:continue
+                return {'root':str(root),'receipt':str(receipt),'receipt_sha256':sha256(receipt),'manifest_match':basis}
             except (OSError,ValueError,TypeError):continue
     return None
 
@@ -124,9 +168,10 @@ def ensure_home(game,home,state_root,*,allow_recognized_migration=False,_ops=Non
     if not game.is_dir() or not root.is_dir() or inside(root,game) or inside(game,root):
         raise ValueError('Game and private state root must be separate existing directories')
     home,manifest=validate_home(home,root);link=game/'shvi'
+    _,ownership=_manifest_ownership(manifest)
     job=uuid.uuid4().hex;receipt=root/'shvi-home-links'/(job+'.json')
     record={'schema':'ProjectMandy.OwnedAddonHome','version':1,'game':str(game),'link':str(link),
-            'target':str(home),'manifest':manifest,'receipt':str(receipt),'status':'validated'}
+            'target':str(home),'manifest':manifest,'ownership':ownership,'receipt':str(receipt),'status':'validated'}
     old=None;backup=None
     if ops.exists(link):
         try:old=ops.target(link).resolve(strict=True)

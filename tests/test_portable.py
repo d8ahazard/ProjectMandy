@@ -23,6 +23,10 @@ class PortableTests(unittest.TestCase):
         environment.start();self.addCleanup(environment.stop)
         for name in builder.HELPERS+builder.PYTHON_PACKAGES+builder.CREATOR_DOCUMENTS+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
             p=self.source/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('# invented fixture\n')
+        for name in builder.BUNDLED_MAPPINGS:
+            p=self.source/name;p.parent.mkdir(parents=True,exist_ok=True)
+            p.write_text(json.dumps(dict(schema='ProjectMandy.BundledMappings',version=1,domain=p.stem,
+                title_sha256='a'*64,locale='und',entries=[])))
         self.app=self.root/'original-app';self.binary=self.create(self.app/'bin/larp.exe',b'invented executable')
         self.create(self.app/'bin/dlss/test.dll',b'invented library')
         self.front=self.create(self.app/'ProjectMandyLauncher.exe',b'invented launcher')
@@ -92,6 +96,13 @@ class PortableTests(unittest.TestCase):
         for key in builder.PATH_SETTINGS:self.assertFalse(launcher.load(self.bundle/'Data/portable-settings.json').get(key))
         self.assertNotIn('Do not redistribute',(self.bundle/'Data/README.txt').read_text())
         launcher.verify(self.bundle)
+        for name in builder.BUNDLED_MAPPINGS:
+            self.assertEqual((self.bundle/'Data'/name).read_bytes(),(self.source/name).read_bytes())
+
+    def test_bundle_rejects_unreviewed_mapping_authority(self):
+        table=self.source/'data/catalogs/vehicles.json';value=json.loads(table.read_text());value['process_address']='0x12345'
+        table.write_text(json.dumps(value))
+        with self.assertRaisesRegex(ValueError,'metadata-only schema'):self.assemble()
 
     def test_public_package_requires_reviewed_binary_coverage(self):
         review=self.public_inputs();review['components'][0]['payloads']=['ProjectMandy.exe']

@@ -65,6 +65,15 @@ class PreparedMetadataTests(unittest.TestCase):
         standalone=addon.stage_prepared_metadata(dict(self.profile,native_trainer=False),self.prepared)
         self.assertFalse(standalone['native_trainer'])
 
+    def test_verified_empty_is_only_a_partial_unavailable_domain(self):
+        value={'status':'verified_empty','items':[],'total_items':0,'caps':{'browse':False},
+               'trainer_ready':False,'coverage_complete':False}
+        self.assertTrue(addon.wardrobe_display_status(value,partial=True))
+        self.assertFalse(addon.wardrobe_display_status(value,partial=False))
+        for key,bad in (('items',[{'id':'invented'}]),('total_items',1),('trainer_ready',True),
+                        ('coverage_complete',True),('caps',{'browse':True})):
+            with self.subTest(key=key):self.assertFalse(addon.wardrobe_display_status(dict(value,**{key:bad}),partial=True))
+
 class GeneratedModelTests(PreparedMetadataTests):
     def setUp(self):
         super().setUp()
@@ -85,7 +94,7 @@ class GeneratedModelTests(PreparedMetadataTests):
     def test_named_projection_staged_once_and_rechecked(self):
         addon.stage_prepared_metadata(self.profile,self.prepared)
         path=self.home/'user_models.json';doc=addon.read_json(path)
-        self.assertEqual(doc['models'][0]['label'],'invented actor')
+        self.assertEqual(doc['models'][0]['label'],'Invented Actor')
         self.assertEqual(doc['models'][0]['category'],'Other models')
         self.assertNotIn('spawn_blocked_reason',doc['models'][0])
         stamp=path.stat().st_mtime_ns
@@ -100,12 +109,13 @@ class GeneratedModelTests(PreparedMetadataTests):
         addon.stage_prepared_metadata(self.profile,self.prepared)
         self.assertEqual(addon.read_json(self.home/'user_models.json'),user)
         self.assertNotIn('user_models',self.validate()['files'])
-    def test_unresolved_name_accounted_without_unknown_menu_row(self):
+    def test_name32_does_not_gate_an_exact_full64_display_candidate(self):
         self.model['name32']='0x1';self.publish()
         addon.stage_prepared_metadata(self.profile,self.prepared)
-        self.assertFalse((self.home/'user_models.json').exists())
+        self.assertTrue((self.home/'user_models.json').exists())
         coverage=addon.read_json(self.home/'model-name-coverage.private.json')
-        self.assertEqual(coverage['unresolved'],1)
+        self.assertEqual(coverage['named'],1)
+        self.assertFalse(coverage['items'][0]['name32_contract_verified'])
         self.assertFalse(coverage['playability_verified'])
     def test_negative_qualification_preserved(self):
         self.model.update(disposition='unresolved',blockers=['Definition unresolved'],spawn_blocked_reason='Missing movement component',player_substitution_verified=False)
@@ -120,7 +130,12 @@ class GeneratedModelTests(PreparedMetadataTests):
         self.assertEqual(models['models'][0]['category'],'Other models')
         self.model['species_verified']=True;self.publish()
         models,_=addon.prepared_user_models(self.prepared,title=self.document['title_sha256'],generation='invented-generation')
-        self.assertEqual(models['models'][0]['category'],'Animals / Invented Species')
+        self.assertEqual(models['models'][0]['category'],'Other models') # A bare label is not a verified species source.
+        from projectmandy_catalog.ped_models import name_key
+        self.model.update(species_name='SPECIES_INVENTED_BIRD',species_key=hex(name_key('SPECIES_INVENTED_BIRD')),
+            species_sources=[{'archive':'invented.rpf','entry':4,'field':'SpeciesName'}])
+        self.publish();models,_=addon.prepared_user_models(self.prepared,title=self.document['title_sha256'],generation='invented-generation')
+        self.assertEqual(models['models'][0]['category'],'Animals / Birds')
     def test_wrong_title_generation_and_repeated_identity_rejected(self):
         for field in ('generation','title_sha256'):
             old=self.document[field];self.document[field]='other';self.publish()

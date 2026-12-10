@@ -491,7 +491,7 @@ public:
         if(!q.process_token||creation.process_token!=q.process_token)return "Creation and player replacement belong to different process qualifications";
         if(const auto why=observation_.observation_blocker();!why.empty())return why;
         if(const auto why=creator_.blocker(SpawnKind::Ped);!why.empty())return why;
-        if(!native_.available("_0x0AB768C90340657C"))return "Original six-cell player-actor replacement binding is unavailable";
+        if(!native_.available("_CHANGE_PLAYER_TO_PED"))return "Original six-cell player-actor replacement binding is unavailable";
         return {};
     }
 private:
@@ -523,7 +523,7 @@ private:
         // direct actor/global-pointer write is supplied by the addon.
         invocation_.attempted=true;invocation_.stage="invocation-started";
         invocation_.message="Original handoff invocation started; outcome not yet observed";
-        const auto result=native_.call("_0x0AB768C90340657C",{expected.player_index,candidate.lo,candidate.hi,0,0,0})[0];
+        const auto result=native_.call("_CHANGE_PLAYER_TO_PED",{expected.player_index,candidate.lo,candidate.hi,0,0,0})[0];
         invocation_.returned=true;invocation_.result=result;
         if(result){invocation_.stage="invocation-returned-nonzero";invocation_.message="Handoff invocation returned nonzero; waiting for current-player readback";return PlayerTransformSubmission::Attempted;}
         current=observation_.snapshot();

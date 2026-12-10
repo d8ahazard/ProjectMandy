@@ -1,10 +1,10 @@
 ![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.3.0-r2
+# ProjectMandy 1.3.0-r5
 
 **Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
 
-[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0-r2) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0-r5) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
@@ -14,9 +14,9 @@
 
 No CMD launcher or separate Python installation is needed. Public builds use the normal game menus; automatic A-button/player-selection input is disabled, and developer test pages are hidden. The LARP backend and trainer are included. This ProjectMandy revision targets the **LARP v1.3.0** backend. The product revision and SDK version are recorded separately from that backend baseline.
 
-Preload prepares pipelines and addon catalogs in the game process, then leaves that same window open for play. It does not close and relaunch the engine.
+The in-game loading sequence is **Pipelines → Catalog preparation → Gameplay**. Catalog preparation has its own progress display. Normal gameplay and trainer shortcuts remain held until the trainer has installed its catalogs and the launcher has verified their counts. The same game window continues into play.
 
-The first v1.3.0 preload can take tens of minutes: upstream changed shader-cache identity. Keep the cache; subsequent starts reuse compatible results. Performance depends on hardware, settings and scene. There is no promised native FPS.
+This revision integrates upstream fixes through `491a9eb2141b`, including NVIDIA sun-shadow sampling and mesh-shader root-data repairs. Changed shader translations need fresh cache entries; first preparation can take tens of minutes. Keep the cache; subsequent starts reuse compatible results. Performance depends on hardware, settings and scene. There is no promised native FPS.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ The first v1.3.0 preload can take tens of minutes: upstream changed shader-cache
 ## Things to try
 
 - **Telekinesis:** equip powers, grab NPCs/vehicles/objects, adjust distance, pull, throw, drop and send a bounded force blast. Grab reach is capped at 500 m and still depends on streamed collision. Walls block targeting; water surfaces are excluded from grab rays.
-- **Models and animals:** Mandy/Vicki appearance options for Lucia, searchable playable models, animal families and favorites. Model behavior varies; some forms lack compatible attacks or animations. Known incompatible models remain unavailable with reasons.
+- **Models and animals:** restored the named actor-switch binding used by animal replacement. Mandy/Vicki appearance options for Lucia, searchable playable models, animal families and favorites. Model behavior varies; some forms lack compatible attacks or animations. Known incompatible models remain unavailable with reasons.
 - **Vehicles:** spawn available models, enter them, repair, upright, stop, boost and hop. Vehicle ownership and persistence are separate from spawning.
 - **Wardrobe and loadout:** categorized clothing, verified variants, clear/restore, weapon selection, ammunition and armor tools. Metadata presence does not prove physical fit or equip compatibility.
 - **Character and world:** health, invincibility, stamina/ammo controls, wanted level, time, supported weather controls, super jump, air dash and camera/movement tools.
@@ -73,9 +73,9 @@ If setup fails, use the launcher's reported log/error and [known issues](docs/KN
 
 ## How setup gets its information
 
-**No game executable, assets, saves, extracted item/localization catalogs, private profiles or warm pipeline cache are bundled.** Original tools read the user's installation and registered runtime metadata to create local indexes. Those indexes, settings, caches and logs normally live under `%LOCALAPPDATA%/ProjectMandy`; the storage root can be changed.
+**Small name/hash mapping tables are bundled for the supported executable.** They supply clothing base names, model identifiers and vehicle names when installation metadata lacks readable strings. These tables contain display metadata, not textures, meshes, audio, saves, process addresses or native-binding authority. No game executable, private profiles or warm pipeline cache are bundled. Preparation combines these mappings with the user's installation and registered runtime metadata to create local indexes. Those indexes, settings, caches and logs normally live under `%LOCALAPPDATA%/ProjectMandy`; the storage root can be changed.
 
-Not all information is discovered live on every menu open. Preparation builds reusable metadata before ordinary browsing; session checks establish current actor/process eligibility. Unresolved names or mappings remain explicit rather than being invented.
+Not all information is discovered live. Bundled mappings are versioned display inputs; preparation validates their installation identity and combines them with observed definitions before ordinary browsing. Session checks establish current actor/process eligibility. A base garment name does not identify a color variant, establish ownership or prove physical fit. Unresolved names or mappings remain explicit rather than being invented.
 
 The portable's prepared preview observes streamed appearance definitions one record at a time, checking each record and its metadata before retaining it. It does not claim one simultaneous, complete registry snapshot. Changed rows and unresolved relationships remain unavailable; browsing metadata never grants permission to apply an item. Strict installation audits still require a consistent whole generation.
 

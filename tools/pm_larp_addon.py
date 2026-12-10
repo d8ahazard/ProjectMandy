@@ -35,12 +35,23 @@ def metadata_files(mode):
     return rows+(('audit_weapon_ids','weapon-audit-input.json',1<<20),) if mode=='qualification' else rows
 
 
+def wardrobe_display_status(document, *, partial):
+    if document.get('status')=='available':return True
+    # Empty is an explicit unavailable domain, not a failed launch or authority
+    # to treat unresolved records as clothing choices.
+    return (partial and document.get('status')=='verified_empty'
+            and document.get('items')==[] and type(document.get('total_items'))is int
+            and document['total_items']==0 and document.get('trainer_ready')is False
+            and document.get('coverage_complete')is False
+            and isinstance(document.get('caps'),dict) and document['caps'].get('browse')is False)
+
+
 def prepared_user_models(prepared, *, title, generation):
     """Project display-only model metadata; never infer playable authority.
 
-    The existing browser checks full model identity and the observed Name alias.
-    Unresolved rows remain accounted; only exact named joins become menu rows.
-    Categories here use installed verified species metadata, not token guesses.
+    Reviewed factual names, exact installed strings or independently verified
+    species label registered full64 ped identities. Missing original names stay unresolved;
+    native qualification and concrete rejection metadata remain independent.
     """
     source=prepared.get('disposition_ledger') or (prepared.get('installation') or {}).get('index_file')
     if not source:return None,None
@@ -54,39 +65,14 @@ def prepared_user_models(prepared, *, title, generation):
     if ledger is None:return None,None
     if not isinstance(ledger,dict) or not isinstance(ledger.get('items'),list) or len(ledger['items'])>4096:
         raise ValueError('Prepared ped model ledger exceeds its bound')
-    from projectmandy_catalog.ped_names import browser
-    from projectmandy_catalog.ped_models import name_key
-    references=[]
-    for item in ledger['items']:
-        for candidate in item.get('name_candidates',[]):
-            name=candidate.get('internal_name')
-            if not isinstance(name,str) or not re.fullmatch('[A-Za-z0-9_]{1,128}',name):
-                raise ValueError('Prepared model name candidate is malformed')
-            references.append(dict(model_key=item['model_key'],name32=hex(name_key(name)),
-                internal_name=name,source=candidate.get('source',{})))
-        if len(references)>65536:raise ValueError('Prepared model name references exceed their bound')
-    projection,coverage=browser(ledger,references,include_unresolved=False)
-    originals={int(item['model_key'],0):item for item in ledger['items']}
-    if len(originals)!=len(ledger['items']):raise ValueError('Prepared ped ledger repeats a model identity')
-    names={int(item['model_key'],0):item for item in coverage['items'] if item.get('display_resolved')}
-    for row in projection['models']:
-        key=int(row['key'],0);item=originals[key]
-        # Exact installed identifier is readable without inventing breed names.
-        row['label']=names[key]['internal_name'].replace('_',' ')
-        for field in ('family_id','family_label','variant_label'):row.pop(field,None)
-        row['category']='Other models'
-        if item.get('species_verified')is True and item.get('species_kind')=='animal':
-            species=item.get('species_label')
-            if isinstance(species,str) and 0<len(species.encode('utf-8'))<=76 and not any(ord(c)<32 for c in species):
-                row['category']='Animals / '+species
-        reasons=[]
-        if item.get('disposition')!='resolved':reasons.extend(item.get('blockers') or ['Installed model definition remains unresolved'])
-        if item.get('spawn_blocked_reason'):reasons.append(item['spawn_blocked_reason'])
-        if item.get('player_substitution_verified') is False:reasons.append('Player substitution was explicitly rejected for this model')
-        if reasons:row['spawn_blocked_reason']='; '.join(str(reason) for reason in reasons).encode('utf-8')[:384].decode('utf-8',errors='ignore')
+    from projectmandy_catalog.ped_models import browser_projection
+    from projectmandy_catalog.bundled import load
+    entries=load('models',title_sha256=title,locale='en-US')
+    projection,coverage=browser_projection(ledger,entries)
     if sha256(source)!=identity:raise ValueError('Prepared model ledger changed during projection')
     coverage.update(source_sha256=identity,generation=generation,title_sha256=title,
-        taxonomy_basis='Verified installed species only; otherwise Other models')
+        taxonomy_basis=coverage['taxonomy_basis'])
+    prepared.setdefault('browser_counts',{})['models']=coverage['selectable_candidates']
     return projection,coverage
 
 
@@ -123,7 +109,7 @@ def stage_prepared_metadata(profile,prepared):
         if not source.is_file() or source.stat().st_size>bound:raise ValueError('Prepared metadata missing or exceeds bound: '+key)
         expected=sha256(source);document=read_json(source)
         if key=='wardrobe_browse':
-            if document.get('schema')!='ProjectMandy.PreparedWardrobe' or document.get('version')!=1 or document.get('title_sha256')!=title or document.get('catalog_id')!=generation or document.get('status')!='available':
+            if document.get('schema')!='ProjectMandy.PreparedWardrobe' or document.get('version')!=1 or document.get('title_sha256')!=title or document.get('catalog_id')!=generation or not wardrobe_display_status(document,partial=partial):
                 raise ValueError('Prepared wardrobe identity or readiness differs')
             if partial and (document.get('coverage_complete')is not False or document.get('trainer_ready')is not False):
                 raise ValueError('Partial prepared wardrobe cannot claim complete coverage or trainer readiness')

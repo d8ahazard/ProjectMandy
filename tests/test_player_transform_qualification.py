@@ -93,6 +93,18 @@ class QualificationTests(unittest.TestCase):
         with patch.object(q, 'RECREATION_SPANS', (native,)), self.assertRaisesRegex(ValueError, 'binding differs'):
             q.verify_recreation(reader, title, table)
 
+    def test_named_recreation_binding_requires_exact_six_cell_contract(self):
+        title, _, original, reader, spans = self.tls_fixture()
+        reader.code = original
+        native = ('_CHANGE_PLAYER_TO_PED', spans[0][1], 6, 2109, spans[0][4])
+        table = {'natives': {'_CHANGE_PLAYER_TO_PED': {'rva': hex(spans[0][1]), 'args': 6}}}
+        with patch.object(q, 'RECREATION_SPANS', (native,)):
+            self.assertEqual(q.verify_recreation(reader, title, table), ['_CHANGE_PLAYER_TO_PED'])
+            table['natives']['_CHANGE_PLAYER_TO_PED']['args'] = 5
+            with self.assertRaisesRegex(ValueError, 'binding differs'):
+                q.verify_recreation(reader, title, table)
+        self.assertEqual(q.RECREATION_SPANS[0][0], '_CHANGE_PLAYER_TO_PED')
+
     def snapshot(self, count, tail, *, model=7, player=5, token=0x1FFFF, flag=0):
         raw = bytearray(396)
         struct.pack_into('<III', raw, 384, tail, 0, count)

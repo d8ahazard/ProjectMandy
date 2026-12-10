@@ -9,6 +9,15 @@ int main(){try{
     auto parsed=parse_prepared_wardrobe(json::dump(doc),"synthetic-title");check(parsed.items.size()==80&&parsed.total_items==80,"complete batch is not restricted to one old broker page");
     check(!parsed.items[0].compatible&&!parsed.items[0].owned&&!parsed.items[0].runtime_mapping_verified&&!parsed.caps.apply,"JSON cannot establish runtime ownership or compatibility");
     auto rejects=[&](const json::Value& value,const char* expected){bool rejected=false;try{(void)parse_prepared_wardrobe(json::dump(value),"synthetic-title");}catch(const std::runtime_error&){rejected=true;}check(rejected,expected);};
+    auto empty=doc;auto& empty_fields=std::get<json::Value::Object>(empty.data);
+    empty_fields["status"]="verified_empty";empty_fields["total_items"]=0;empty_fields["items"]=json::Value::Array{};
+    empty_fields["trainer_ready"]=false;empty_fields["coverage_complete"]=false;empty_fields["caps"]=json::Value::Object{{"browse",false}};
+    auto no_choices=parse_prepared_wardrobe(json::dump(empty),"synthetic-title");
+    check(no_choices.status==WardrobeStatus::VerifiedEmpty&&!no_choices.caps.browse&&!no_choices.caps.apply,"empty domain stays unavailable without blocking other trainer categories");
+    WardrobeModel empty_model;auto installed_empty=empty_model.install_prepared_catalog(no_choices);
+    check(installed_empty.ok&&!empty_model.capabilities().browse&&empty_model.message().find("No named clothing choices")!=std::string::npos,"installing empty metadata cannot turn browsing on or report clothing ready");
+    empty_fields["items"]=items;rejects(empty,"empty status cannot hide usable rows or a count mismatch");
+    empty_fields["items"]=json::Value::Array{};empty_fields["trainer_ready"]=true;rejects(empty,"empty domain cannot advertise trainer readiness");
     auto changed=doc;std::get<json::Value::Object>(changed.data)["title_sha256"]="other-title";rejects(changed,"wrong installation rejected");
     changed=doc;std::get<json::Value::Object>(changed.data)["total_items"]=79;rejects(changed,"partial generation rejected");
     changed=doc;std::get<json::Value::Object>(changed.data)["has_more"]=true;rejects(changed,"paged data cannot pretend to be complete");

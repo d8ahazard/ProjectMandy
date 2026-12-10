@@ -73,3 +73,13 @@ handler identities, and retains original confidence and denied-entry markings.
 No database payload is embedded in this source or portable application.
 Source: https://github.com/modpapi/scripthook-vi/tree/bfb9a3e3b48bc6299fcce8296d1768f9ef941de9/nativedb/db
 License: https://creativecommons.org/licenses/by/4.0/
+
+The reviewed data/catalogs display mappings contain names, identifiers and
+categories only. Clothing base-name and vehicle mappings derive from local
+definition and localization observations. Model identifiers were compiled using
+the ScriptHook VI entity-name tooling and its credited ragetools/vi-data
+83e3ab2 observations. Those contributors retain credit for the source
+observations; ProjectMandy does not claim their discovery as its own. No donor
+implementation code, textures, meshes, audio, saves, SDK files, process addresses
+or native-binding database are included in these display mappings. They do not
+establish ownership, physical compatibility or permission to mutate a process.

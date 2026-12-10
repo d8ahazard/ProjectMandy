@@ -179,13 +179,14 @@ public:
         catalog_id_=std::move(reply.catalog_id);selections_.clear();category_index_=item_index_=0;
         for(std::size_t i=0;i<categories_.size();++i)if(categories_[i].id==previous_category){category_index_=i;break;}
         if(!previous_item.empty())select_item_id(previous_item);
-        caps_={};caps_.browse=true;catalog_ready_=supplied_loaded_=auto_requested_=prepared_installed_=true;automatic_=false;
+        caps_={};caps_.browse=!items_.empty();catalog_ready_=supplied_loaded_=auto_requested_=prepared_installed_=true;automatic_=false;
         auto_next_=warming_=pending_background_=false;prefetch_categories_.clear();prefetch_cursor_=prefetch_offset_=0;
         browse_total_=total_items_=static_cast<std::uint32_t>(items_.size());page_offset_=0;has_more_=false;
         complete_categories_.clear();for(const auto& category:categories_)if(category.kind==WardrobeKind::Clothing)complete_categories_.insert(category.id);
         binding_scope_ready_=false;binding_scope_body_=WardrobeBodyTag::Unknown;binding_scope_epoch_=0;
         unavailable_=recovery_waiting_=recovery_request_=false;++catalog_generation_;++revision_;
-        return done("Prepared clothing index ready; selected items are validated against the current player on apply");
+        return done(items_.empty()?"No named clothing choices prepared; see the catalog preparation report":
+            "Prepared clothing index ready; selected items are validated against the current player on apply");
     }
     bool set_binding_scope(bool qualified,WardrobeBodyTag body,std::uint64_t actor_epoch=0){
         if(binding_scope_ready_==qualified&&binding_scope_body_==body&&binding_scope_epoch_==actor_epoch)return false;

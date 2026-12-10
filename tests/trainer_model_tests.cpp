@@ -812,6 +812,21 @@ void startup_catalog_gate_tests(){
     check(mandy::startup_catalog_gate("{}",123,nonce)==StartupCatalogGate::Failed,"Malformed handoff fails closed");
     check(mandy::startup_catalog_gate(std::string(4097,'x'),123,nonce)==StartupCatalogGate::Failed,"Startup handoff extent is bounded");
     check(mandy::startup_catalog_gate("",123,"invalid")==StartupCatalogGate::Failed,"Invalid local rendezvous configuration fails closed");
+    check(mandy::startup_catalog_gate(ack("released"),123,nonce,"released")==StartupCatalogGate::Ready,"Only matching backend release permits gameplay input");
+    check(mandy::startup_catalog_gate(ack("continue"),123,nonce,"released")==StartupCatalogGate::Failed,"Install authorization is not gameplay release");
+    check(mandy::startup_catalog_gate(ack("installed"),123,nonce,"released")==StartupCatalogGate::Failed,"Native installation acknowledgement is not backend release");
+    check(mandy::startup_catalog_gate(ack("released",124),123,nonce,"released")==StartupCatalogGate::Failed,"Another process cannot release queued input");
+    mandy::StartupCatalogInputGate input;input.prepare(true);
+    check(input.blocked()&&input.keyboard(0x73,true),"Pending catalogs consume and queue F4");
+    check(input.keyboard(0x71,true)&&input.keyboard('O',true),"Power equip and gameplay shortcuts cannot queue mutations during loading");
+    check(input.release()&&!input.blocked(),"One queued F4 is released after preparation");
+    check(input.keyboard(0x73,true)&&input.keyboard(0x71,true)&&input.keyboard('O',true),"Held loading keys cannot replay after input release");
+    check(input.keyboard(0x73,false)&&input.keyboard(0x71,false)&&input.keyboard('O',false),"Loading key releases drain without triggering actions");
+    check(!input.keyboard(0x73,true)&&!input.keyboard(0x71,true),"Fresh presses work after their physical release");
+    check(!input.release(),"Repeated release cannot reopen the trainer");
+    input.prepare(true);std::array<std::uint32_t,4> held{{1,2,0,0}},neutral{};
+    check(input.pads(held),"Preparation consumes held controller shortcuts");input.release();
+    check(input.pads(held)&&input.pads(neutral)&&!input.pads(held),"Controller shortcuts require a neutral input boundary after loading");
 }
 
 int main(int argc,char** argv){try{model_metadata_refresh_tests();startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

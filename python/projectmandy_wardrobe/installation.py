@@ -76,6 +76,23 @@ def token(value):
     return value
 
 
+def verified_bundled_clothing_source(row,*,title_sha256,locale,entries):
+    """Exact reviewed display mapping only; this does not qualify application."""
+    if not isinstance(row,dict) or not isinstance(entries,dict):return False
+    source=row.get('label_source')
+    if not isinstance(source,dict):return False
+    try:
+        key=int(identity(row.get('native_key')),16)
+        category=int(identity(row.get('slot',row.get('category'))),16)
+    except (ValueError,TypeError):return False
+    return (source.get('kind')=='bundled_mapping' and source.get('origin')=='bundled_clothing_mapping'
+        and source.get('scope')=='base_garment_key_category' and source.get('title_sha256')==title_sha256
+        and source.get('locale')==locale and type(source.get('key'))is int and source['key']==key
+        and type(source.get('category'))is int and source['category']==category
+        and entries.get((key,category))==row.get('label') and row.get('state_specific_label_verified')is not True
+        and row.get('visual_color_verified')is not True)
+
+
 def load(request):
     path = Path(request['installation_catalog']).resolve()
     with path.open('rb') as stream:
@@ -132,11 +149,14 @@ def load(request):
                     'generation': generation, 'locale': locale, 'qualification':qualification, 'partial':partial, 'scope': 'Static local definitions, not runtime mutation authority'}
 
 
-def wardrobe_item(row):
+def wardrobe_item(row,*,bundled_names=None,title_sha256=None,locale=None):
     ident = token(row['id']); label = text(row.get('label'))
     if row.get('application_mapped') is False:raise ValueError('Selectable clothing lacks an application mapping')
     label_source = row.get('label_source', {})
-    if label_source.get('kind') not in ('localized', 'internal_name'):
+    if label_source.get('origin')=='bundled_clothing_mapping':
+        if not verified_bundled_clothing_source(row,title_sha256=title_sha256,locale=locale,entries=bundled_names):
+            raise ValueError('Selectable clothing does not match its reviewed bundled base-name mapping')
+    elif label_source.get('kind') not in ('localized', 'internal_name'):
         raise ValueError('Selectable clothing has no exact localized/internal name provenance')
     if label_source['kind'] == 'internal_name' and row.get('internal_name') != label:
         raise ValueError('Internal-name fallback must preserve the exact game name')
@@ -151,6 +171,7 @@ def wardrobe_item(row):
     value = dict(id=ident, label=label, item_name=label, label_source=label_source, label_status=label_source['kind'],
                  category=slot, category_label=category_label, category_kind='clothing', body=body,
                  key=key, state=state, kit=key, application_mapped=True, application_blocker='',
+                 variant_group=slot+':'+key,variant_group_verified=True,
                  compatible=False, ownership_known=False, owned=False, scene=False, identity_protected=False,
                  availability='prepared_installation', compatibility_status='Exact static definition; current actor/native validation required')
     if proof.get('family_link') is True:
@@ -166,9 +187,23 @@ def wardrobe_item(row):
 def query(request):
     report, receipt = load(request)
     selected=[row for row in report['items'] if row['domain']=='wardrobe' and row['disposition']=='selectable']
-    if receipt['partial'] and any(row.get('application_mapped')is not True or not row.get('label_source',{}).get('archive') or not row.get('label_source',{}).get('entry') for row in selected):
+    bundled_names={}
+    if any(row.get('label_source',{}).get('origin')=='bundled_clothing_mapping'for row in selected):
+        from projectmandy_catalog.bundled import load as load_bundled
+        bundled_names={(int(entry['key'],16),int(entry['category'],16)):entry['label']
+            for entry in load_bundled('clothing',title_sha256=report['title_sha256'],locale=report['locale'])}
+    def sourced(row):
+        source=row.get('label_source',{})
+        if not isinstance(source,dict):return False
+        if source.get('origin')=='bundled_clothing_mapping':
+            return verified_bundled_clothing_source(row,title_sha256=report['title_sha256'],locale=report['locale'],entries=bundled_names)
+        if source.get('origin')=='preparation_textstore':
+            from projectmandy_catalog.prepared_garment_names import verified_name_source
+            return verified_name_source(source,title_sha256=report['title_sha256'],locale=report['locale'],label_key=source.get('key'))
+        return bool(source.get('archive') and source.get('entry'))
+    if receipt['partial'] and any(row.get('application_mapped')is not True or not sourced(row) for row in selected):
         raise ValueError('Qualification browsing requires fully mapped and sourced ordinary items')
-    items = [wardrobe_item(row) for row in selected]
+    items = [wardrobe_item(row,bundled_names=bundled_names,title_sha256=report['title_sha256'],locale=report['locale']) for row in selected]
     categories = {}
     styles = {}
     for row in items:

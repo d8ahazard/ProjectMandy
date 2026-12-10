@@ -67,6 +67,7 @@ def mapping_identity():
     paths += [REPO/'tools'/name for name in ('installation_catalog.py','installation_mapping.py','metadata_preparation.py','ped_model_metadata.py',
         'weapon_names_probe.py','feature_vehicle_registry.py','wardrobe_names_probe.py')]
     paths += [REPO/'python/projectmandy_wardrobe'/name for name in ('installation.py','registry.py')]
+    paths += list((REPO/'data/catalogs').glob('*.json'))
     return {path.relative_to(REPO).as_posix():sha256(path)for path in sorted(paths)if path.is_file()}
 
 
@@ -162,6 +163,7 @@ def validate_report(value, *, title_sha256, locale, generation=None, allow_unres
     if str(REPO/'python')not in sys.path:sys.path.insert(0,str(REPO/'python'))
     from projectmandy_catalog.prepared_names import verified_name_source
     from projectmandy_catalog.prepared_garment_names import verified_name_source as verified_garment_name_source
+    bundled_clothing=None
     counts = {name: {'selectable': 0, 'non_player': 0, 'unresolved': 0} for name in DOMAINS}
     ids = set()
     for item in items:
@@ -180,6 +182,13 @@ def validate_report(value, *, title_sha256, locale, generation=None, allow_unres
         name_verified=verified_name_source(source,title_sha256=title_sha256)
         if domain=='wardrobe'and isinstance(source,dict)and source.get('origin')=='preparation_textstore':
             name_verified=verified_garment_name_source(source,title_sha256=title_sha256,locale=locale,label_key=source.get('key'))
+        elif domain=='wardrobe'and isinstance(source,dict)and source.get('origin')=='bundled_clothing_mapping':
+            from projectmandy_catalog.bundled import load
+            from projectmandy_wardrobe.installation import verified_bundled_clothing_source
+            if bundled_clothing is None:
+                bundled_clothing={(int(row['key'],0),int(row['category'],0)):row['label']
+                    for row in load('clothing',title_sha256=title_sha256,locale=locale)}
+            name_verified=verified_bundled_clothing_source(item,title_sha256=title_sha256,locale=locale,entries=bundled_clothing)
         if (not isinstance(name, str) or not name.strip() or len(name.encode()) > 4096 or
                 name.lower().startswith(('unknown ', 'unidentified ', 'unlabeled ')) or
                 not name_verified or

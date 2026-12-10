@@ -1,11 +1,11 @@
 """Synthetic installation relationships; no recovered game fixtures."""
 from pathlib import Path
-import importlib.util
+import sys
 import unittest
+from unittest import mock
 
-spec = importlib.util.spec_from_file_location('installation_vehicles', Path(__file__).resolve().parents[1] / 'python/projectmandy_catalog/vehicles.py')
-vehicles = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(vehicles)
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'python'))
+from projectmandy_catalog import vehicles
 
 KEY = 0xabc1230000000123
 SOURCE = dict(archive='invented.rpf', entry='7')
@@ -27,6 +27,117 @@ def classes():
 
 
 class VehicleTests(unittest.TestCase):
+    def browser_reports(self):
+        from projectmandy_catalog.model_names import model_key
+        key=model_key('invented_sedan')
+        registry=dict(schema='ProjectMandy.RegisteredVehicles',version=1,title_sha256='a'*64,
+            registered_complete=True,read_only=True,no_native_calls=True,
+            items=[dict(model_key=f'0x{key:016x}',model_type=5)])
+        names=dict(rows=[dict(key=f'0x{key:016x}',internal_name='invented_sedan',sources=[SOURCE])],unresolved=[])
+        return key,registry,names
+
+    def test_browser_requires_identity_but_not_unused_class_relationship(self):
+        key,registry,names=self.browser_reports()
+        rows=vehicles.browser_candidates(registry,names,title_sha256='a'*64)
+        self.assertEqual(len(rows),1);self.assertEqual(rows[0]['key'],f'0x{key:016X}')
+        self.assertEqual(rows[0]['category'],'Unclassified vehicles')
+        self.assertFalse(rows[0]['category_verified']);self.assertTrue(rows[0]['requires_runtime_qualification'])
+        self.assertNotIn('application_mapped',rows[0]);self.assertNotIn('vehicle_class',rows[0])
+
+    def test_browser_drops_unnamed_unregistered_and_explicitly_unresolved(self):
+        from projectmandy_catalog.model_names import model_key
+        key,registry,names=self.browser_reports()
+        registry['items'].append(dict(model_key=f'0x{model_key("invented_unnamed"):016x}',model_type=5))
+        names['rows'].append(dict(key=f'0x{model_key("invented_unregistered"):016x}',internal_name='invented_unregistered',sources=[SOURCE]))
+        self.assertEqual(len(vehicles.browser_candidates(registry,names,title_sha256='a'*64)),1)
+        names['unresolved']=[dict(key=f'0x{key:016x}',reason='Conflicting installed names')]
+        self.assertEqual(vehicles.browser_candidates(registry,names,title_sha256='a'*64),[])
+
+    def test_browser_never_accepts_nonvehicle_or_wrong_name_hash(self):
+        _,registry,names=self.browser_reports()
+        registry['items'][0]['model_type']=6
+        with self.assertRaises(ValueError):vehicles.browser_candidates(registry,names,title_sha256='a'*64)
+        registry['items'][0]['model_type']=5;names['rows'][0]['internal_name']='invented_other'
+        with self.assertRaisesRegex(ValueError,'full64 identity'):vehicles.browser_candidates(registry,names,title_sha256='a'*64)
+
+    def test_browser_ambiguous_exact_names_are_not_selected(self):
+        key,registry,names=self.browser_reports()
+        names['rows'].append(dict(key=f'0x{key:016x}',internal_name='invented_collision',sources=[SOURCE]))
+        with mock.patch('projectmandy_catalog.model_names.model_key',return_value=key):
+            self.assertEqual(vehicles.browser_candidates(registry,names,title_sha256='a'*64),[])
+
+    def test_browser_rejects_stale_title_and_duplicate_registry(self):
+        _,registry,names=self.browser_reports()
+        with self.assertRaises(ValueError):vehicles.browser_candidates(registry,names,title_sha256='b'*64)
+        registry['items'].append(dict(registry['items'][0]))
+        with self.assertRaises(ValueError):vehicles.browser_candidates(registry,names,title_sha256='a'*64)
+
+    def test_bundle_fills_missing_local_names_only_for_registered_models(self):
+        from projectmandy_catalog.model_names import model_key
+        key,registry,names=self.browser_reports();names=dict(rows=[],unresolved=[dict(key=f'0x{key:016x}',reason='No exact installed model reference')])
+        bundle=[dict(key=f'0x{key:016x}',name='invented_sedan'),dict(key=f'0x{model_key("invented_unregistered"):016x}',name='invented_unregistered')]
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=bundle):
+            rows=vehicles.browser_candidates(registry,names,title_sha256='a'*64)
+        self.assertEqual(len(rows),1);self.assertEqual(rows[0]['key'],f'0x{key:016X}')
+        self.assertEqual(rows[0]['name_origin'],'bundled');self.assertTrue(rows[0]['requires_runtime_qualification'])
+
+    def test_bundle_never_overrides_verified_local_name_or_local_conflict(self):
+        key,registry,names=self.browser_reports()
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=[dict(key=f'0x{key:016x}',name='wrong_bundled_name')]):
+            self.assertEqual(vehicles.browser_candidates(registry,names,title_sha256='a'*64)[0]['name_origin'],'installation')
+            names=dict(rows=[],unresolved=[dict(key=f'0x{key:016x}',reason='Conflicting exact installed names')])
+            self.assertEqual(vehicles.browser_candidates(registry,names,title_sha256='a'*64),[])
+
+    def test_reviewed_vehicle_table_projects_all_named_models_into_broad_groups(self):
+        from projectmandy_catalog.bundled import load
+        title='e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993'
+        table=load('vehicles',title_sha256=title)
+        registry=dict(schema='ProjectMandy.RegisteredVehicles',version=1,title_sha256=title,
+                      registered_complete=True,read_only=True,no_native_calls=True,
+                      items=[dict(model_key=row['key'],model_type=5)for row in table])
+        rows=vehicles.browser_candidates(registry,None,title_sha256=title)
+        self.assertEqual(len(rows),319)
+        expected={'Cars & ground vehicles':226,'Boats':32,'Motorcycles':20,'Planes':11,
+                  'Helicopters':11,'Trains':9,'Bicycles':7,'Special ground vehicles':3}
+        from collections import Counter
+        self.assertEqual(dict(Counter(row['category']for row in rows)),expected)
+        self.assertTrue(all(row['category_verified']and row['requires_runtime_qualification']for row in rows))
+        self.assertTrue(all(row['category_scope']=='model-kind'for row in rows))
+
+    def test_measured_grouping_applies_to_local_name_without_weakening_spawn_guard(self):
+        key,registry,names=self.browser_reports()
+        bundle=[dict(key=f'0x{key:016x}',name='invented_sedan',category='Synthetic ground vehicles',
+                     model_kind=0,category_basis='Synthetic measured model-kind predicate')]
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=bundle):
+            row=vehicles.browser_candidates(registry,names,title_sha256='a'*64)[0]
+        self.assertEqual(row['name_origin'],'installation')
+        self.assertEqual(row['category'],'Synthetic ground vehicles')
+        self.assertEqual(row['category_scope'],'model-kind')
+        self.assertTrue(row['requires_runtime_qualification'])
+        self.assertTrue(row['category_verified'])
+        registry['items']=[]
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=bundle):
+            self.assertEqual(vehicles.browser_candidates(registry,names,title_sha256='a'*64),[])
+
+    def test_grouping_requires_exact_name_and_typed_kind(self):
+        key,registry,names=self.browser_reports()
+        for kind in (True,None,'0',-1):
+            bundle=[dict(key=f'0x{key:016x}',name='invented_sedan',category='Ground',
+                         model_kind=kind,category_basis='Synthetic predicate')]
+            with mock.patch('projectmandy_catalog.bundled.load',return_value=bundle):
+                with self.assertRaises(ValueError):vehicles.browser_candidates(registry,names,title_sha256='a'*64)
+        bundle=[dict(key=f'0x{key:016x}',name='wrong_name',category='Boat',model_kind=9,category_basis='Synthetic')]
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=bundle):
+            row=vehicles.browser_candidates(registry,names,title_sha256='a'*64)[0]
+        self.assertFalse(row['category_verified'])
+        self.assertEqual(row['category'],'Unclassified vehicles')
+
+    def test_bundle_rechecks_full64_name_hash_before_becoming_candidate(self):
+        key,registry,_=self.browser_reports()
+        with mock.patch('projectmandy_catalog.bundled.load',return_value=[dict(key=f'0x{key:016x}',name='wrong_bundled_name')]):
+            with self.assertRaisesRegex(ValueError,'Bundled vehicle name'):
+                vehicles.browser_candidates(registry,None,title_sha256='a'*64)
+
     def test_new_pso_block_identity_uses_its_declared_low32_schema(self):
         record={'_struct':vehicles.MODEL_REFERENCE,vehicles.MODEL_NAME:f'{KEY:016x}'}
         rows=vehicles.collect(dict(objects={'12345678'+vehicles.MODEL_REFERENCE:[record]}),SOURCE)

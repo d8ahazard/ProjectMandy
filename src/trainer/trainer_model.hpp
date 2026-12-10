@@ -1242,6 +1242,8 @@ public:
     void configure_user_models(std::vector<UserModel> models,std::function<ActionResult(const UserModel&,std::uint64_t)> spawn){
         model_spawn_=std::move(spawn);refresh_user_model_metadata(std::move(models));
     }
+    std::size_t model_catalog_count()const{return user_models_.size();}
+    std::size_t model_candidate_count()const{return static_cast<std::size_t>(std::count_if(user_models_.begin(),user_models_.end(),[](const auto& row){return row.second.spawn_blocked_reason.empty();}));}
     void refresh_user_model_metadata(std::vector<UserModel> models){
         auto& rows=pages_["world.spawn"];rows.clear();user_models_.clear();
         auto& rejected=pages_["world.spawn.unavailable"];rejected.clear();

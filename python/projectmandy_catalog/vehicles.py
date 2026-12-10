@@ -229,3 +229,86 @@ def resolve(records, labels, *, model_registry=None, model_bindings=(), class_na
         item.update(disposition='unresolved' if blockers else 'selectable', blockers=list(dict.fromkeys(blockers)))
         output.append(item)
     return output
+
+
+def browser_candidates(registry, names, *, title_sha256):
+    """Named streaming candidates, independent of strict definition coverage.
+
+    Full64 installed-name hashing plus a measured registered type5 predicate
+    establish display identity only. The existing native streaming/creation
+    qualification remains mandatory for every selected candidate. Missing class
+    metadata uses a presentation bucket; it never invents a game class value.
+    """
+    from .model_names import model_key
+    if registry is None:return []
+    if names is None:names=dict(rows=[],unresolved=[])
+    if (not isinstance(registry,dict) or registry.get('schema')!='ProjectMandy.RegisteredVehicles'
+            or registry.get('version')!=1 or registry.get('title_sha256')!=title_sha256
+            or registry.get('registered_complete')is not True or registry.get('read_only')is not True
+            or registry.get('no_native_calls')is not True or not isinstance(registry.get('items'),list)
+            or len(registry['items'])>MAX_RECORDS or not isinstance(names,dict)
+            or not isinstance(names.get('rows'),list) or len(names['rows'])>MAX_RECORDS):
+        raise ValueError('Vehicle browser requires bounded, matching read-only registered metadata')
+    registered=set()
+    for row in registry['items']:
+        if not isinstance(row,dict) or type(row.get('model_type'))is not int or row['model_type']!=5:
+            raise ValueError('Vehicle browser registry contains an unqualified model kind')
+        key=_integer(row.get('model_key'),64)
+        if key in registered:raise ValueError('Vehicle browser registry repeats a full64 model identity')
+        registered.add(key)
+    unresolved=names.get('unresolved',[])
+    if not isinstance(unresolved,list) or len(unresolved)>MAX_RECORDS:
+        raise ValueError('Vehicle browser unresolved names exceed their bound')
+    blocked=set()
+    for row in unresolved:
+        if not isinstance(row,dict):raise ValueError('Vehicle browser unresolved name is invalid')
+        # Missing local XML naming can use reviewed bundled facts. Conflicting
+        # or otherwise rejected local naming cannot be repaired by a fallback.
+        if row.get('reason')!='No exact installed model reference':
+            blocked.add(_integer(row.get('key'),64))
+    candidates=defaultdict(list)
+    for row in names['rows']:
+        if not isinstance(row,dict):raise ValueError('Vehicle browser contains an invalid installed name')
+        key=_integer(row.get('key'),64);name=row.get('internal_name')
+        if key not in registered or key in blocked:continue
+        if not isinstance(name,str) or model_key(name)!=key:
+            raise ValueError('Vehicle browser name does not match its registered full64 identity')
+        sources=row.get('sources')
+        if not isinstance(sources,list) or not sources or len(sources)>4096:
+            raise ValueError('Vehicle browser name lacks bounded installed provenance')
+        # Keep the source proof, without copying arbitrary process fields.
+        source=[_source(value)for value in sources]
+        candidates[key].append((name.lower(),source,'installation'))
+    from .bundled import load as bundled_mappings
+    categories={}
+    for row in bundled_mappings('vehicles',title_sha256=title_sha256):
+        key=_integer(row.get('key'),64);name=row.get('name')
+        # The reviewed table supplies broad model-kind grouping only. It is
+        # independent of both local naming and strict localized class coverage.
+        if key in registered and isinstance(name,str) and model_key(name)==key:
+            if row.get('category') is not None:
+                category=row.get('category');basis=row.get('category_basis');kind=row.get('model_kind')
+                if (not isinstance(category,str) or not category or len(category)>64
+                    or not isinstance(basis,str) or not basis or len(basis)>256
+                    or type(kind)is not int or not 0<=kind<=65535):
+                    raise ValueError('Bundled vehicle grouping lacks measured model-kind provenance')
+                categories[key]=(name.lower(),category,basis,kind)
+        if key not in registered or key in blocked or key in candidates:continue
+        if not isinstance(name,str) or model_key(name)!=key:
+            raise ValueError('Bundled vehicle name does not match its registered full64 identity')
+        candidates[key].append((name.lower(),[],'bundled'))
+    result=[]
+    for key,rows in sorted(candidates.items()):
+        if len({name for name,_,_ in rows})!=1:continue
+        name=rows[0][0];label=name.replace('_',' ')
+        if len(label)>120:label=label[:117]+'...'
+        grouping=categories.get(key)
+        if grouping is not None and grouping[0]!=name:grouping=None
+        result.append(dict(kind='vehicle',key=f'0x{key:016X}',label=label,
+            category=grouping[1]if grouping else'Unclassified vehicles',source='Reviewed model-name mapping and measured registered vehicle identity',
+            label_basis='Exact model-name/full64 relationship; current-session streaming and creation checks required',
+            category_basis=grouping[2]if grouping else'Presentation bucket only; actual vehicle class is unresolved',
+            model_kind=grouping[3]if grouping else None,category_scope='model-kind'if grouping else'unclassified',
+            internal_name=name,name_origin=rows[0][2],model_type_verified=True,category_verified=grouping is not None,
+            spawn_candidate=True,requires_runtime_qualification=True))
+    return result

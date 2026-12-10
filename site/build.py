@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = 'v1.3.0-r2'
+VERSION = 'v1.3.0-r5'
 SOURCES = ('index.html', 'styles.css', 'app.js')
 DEPLOY = ('compose.yaml', 'nginx.conf', 'README.md')
 ASSETS = {

@@ -14,6 +14,16 @@ public=importlib.util.module_from_spec(spec);spec.loader.exec_module(public)
 
 
 class PublicSourceTests(unittest.TestCase):
+    def test_only_reviewed_metadata_tables_cross_data_boundary(self):
+        name='data/catalogs/vehicles.json';path=self.root/name;path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(dict(schema='ProjectMandy.BundledMappings',version=1,domain='vehicles',
+            title_sha256='a'*64,locale='und',entries=[])))
+        self.review(self.rows+[dict(source=name,path=name)])
+        self.export();self.assertTrue((self.output/name).is_file())
+        self.assertFalse(public.boundary('data/catalogs/private-index.json'))
+        value=json.loads(path.read_text());value['asset_data']='invented base64 payload';path.write_text(json.dumps(value))
+        with self.assertRaisesRegex(public.PackageError,'metadata-only schema'):public.read_source(self.root,name)
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.base=Path(self.temp.name);self.root=self.base/'private-source';self.root.mkdir()

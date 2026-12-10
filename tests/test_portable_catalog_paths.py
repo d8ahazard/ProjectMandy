@@ -72,6 +72,17 @@ page=index.query(dict(second,body='current'))
 assert len(page['items'])==1 and not page['catalog_complete'], page
 ''')
 
+    def test_relocated_bundled_names_resolve_relative_to_the_data_folder(self):
+        self.run_child('''
+import json
+from projectmandy_catalog.bundled import load
+table=data/'data/catalogs/vehicles.json'
+table.parent.mkdir(parents=True)
+table.write_text(json.dumps(dict(schema='ProjectMandy.BundledMappings',version=1,domain='vehicles',title_sha256='a'*64,locale='und',entries=[dict(key='0x0000000000000001',name='invented_sedan')])))
+assert load('vehicles',title_sha256='a'*64)==[dict(key='0x0000000000000001',name='invented_sedan')]
+assert load('vehicles',title_sha256='b'*64)==[]
+''')
+
     def test_snapshot_output_uses_same_portable_boundary(self):
         self.run_child('''
 report={'selected_kits':[{'key':'0x1001','selected_state':'0x1'}]}

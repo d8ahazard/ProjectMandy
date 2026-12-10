@@ -1,7 +1,7 @@
 {
   "schema": "ProjectMandy.PublicSourceReview",
   "version": 1,
-  "scope": "Experimental source framework and original adapter tooling; external runtime, core, local game, bindings and catalogs are not distributed",
+  "scope": "Experimental source framework, original adapter tooling and explicitly reviewed factual display mappings; external runtimes, game assets, native bindings and private generated catalogs are not distributed",
   "files": [
     {
       "source": "distribution/public.gitattributes",
@@ -2118,6 +2118,34 @@
     {
       "source": "site/README.md",
       "path": "site/README.md"
+    },
+    {
+      "source": "data/catalogs/vehicles.json",
+      "path": "data/catalogs/vehicles.json"
+    },
+    {
+      "source": "data/catalogs/models.json",
+      "path": "data/catalogs/models.json"
+    },
+    {
+      "source": "data/catalogs/clothing.json",
+      "path": "data/catalogs/clothing.json"
+    },
+    {
+      "source": "python/projectmandy_catalog/bundled.py",
+      "path": "python/projectmandy_catalog/bundled.py"
+    },
+    {
+      "source": "tests/test_bundled_catalogs.py",
+      "path": "tests/test_bundled_catalogs.py"
+    },
+    {
+      "source": "tools/catalog_handoff.py",
+      "path": "tools/catalog_handoff.py"
+    },
+    {
+      "source": "tests/test_catalog_handoff.py",
+      "path": "tests/test_catalog_handoff.py"
     }
   ]
 }

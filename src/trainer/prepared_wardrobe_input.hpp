@@ -71,14 +71,20 @@ inline WardrobeReply parse_prepared_wardrobe(std::string_view raw,std::string_vi
     auto flag=[](const json::Value& value,const char* name){const auto* item=value.get(name);return item&&item->boolean();};
     auto number=[](const json::Value& value,const char* name,double fallback=-1){const auto* item=value.get(name);return item?item->number(fallback):fallback;};
     auto key=[&](const json::Value& value,const char* name){const auto token=text(value,name);std::string_view digits=token;if(digits.starts_with("0x"))digits.remove_prefix(2);std::uint32_t result{};const auto parsed=std::from_chars(digits.data(),digits.data()+digits.size(),result,16);if(digits.empty()||parsed.ec!=std::errc{}||parsed.ptr!=digits.data()+digits.size()||!result)throw std::runtime_error("Prepared wardrobe requires exact nonzero item/state keys");return result;};
+    const bool empty=text(document,"status")=="verified_empty";
     if(text(document,"schema")!="ProjectMandy.PreparedWardrobe"||number(document,"version")!=1||
-       text(document,"title_sha256")!=title_sha256||text(document,"status")!="available")
+       text(document,"title_sha256")!=title_sha256||(!empty&&text(document,"status")!="available"))
         throw std::runtime_error("Prepared wardrobe schema, installation or readiness differs");
     const auto count=number(document,"total_items");
     if(count<0||count>131072||count!=std::trunc(count)||number(document,"offset")!=0||flag(document,"has_more"))
         throw std::runtime_error("Prepared wardrobe is not one complete bounded generation");
+    const auto* caps=document.get("caps");
+    if(empty&&(count!=0||!document.get("trainer_ready")||flag(document,"trainer_ready")||
+               !document.get("coverage_complete")||flag(document,"coverage_complete")||!caps||
+               !caps->get("browse")||flag(*caps,"browse")))
+        throw std::runtime_error("Empty wardrobe must explicitly retain unavailable partial coverage");
     WardrobeReply reply;reply.ok=true;reply.status=count==0?WardrobeStatus::VerifiedEmpty:WardrobeStatus::Available;
-    reply.catalog_id=text(document,"catalog_id");reply.total_items=static_cast<std::uint32_t>(count);reply.caps.browse=true;
+    reply.catalog_id=text(document,"catalog_id");reply.total_items=static_cast<std::uint32_t>(count);reply.caps.browse=count>0;
     if(reply.catalog_id.empty()||reply.catalog_id.size()>128)throw std::runtime_error("Prepared wardrobe generation is missing");
     std::set<std::string> category_ids,item_ids;
     prepared_json_detail::each(split.categories,1024,[&](const auto& entry){
@@ -100,7 +106,8 @@ inline WardrobeReply parse_prepared_wardrobe(std::string_view raw,std::string_vi
         reply.items.push_back(std::move(item));
     });
     if(reply.items.size()!=reply.total_items)throw std::runtime_error("Prepared wardrobe item count differs from its generation");
-    reply.message="Prepared clothing names and categories ready; each selection binds to the current player before applying";
+    reply.message=count>0?"Prepared clothing names and categories ready; each selection binds to the current player before applying":
+        "No named clothing choices prepared; see the catalog preparation report";
     return reply;
 }
 }

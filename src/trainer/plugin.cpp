@@ -95,6 +95,8 @@ std::unique_ptr<HostPort> native;
 std::unique_ptr<Trainer> trainer;
 std::atomic<bool> trainer_input_ready{};
 bool launch_catalog_required{},launch_catalog_install_attempted{},launch_catalog_install_failed{};
+bool launch_catalog_ack_written{},launch_catalog_released{};
+StartupCatalogInputGate launch_catalog_inputs;
 StartupCatalogGate launch_catalog_state{StartupCatalogGate::Ready};
 std::filesystem::path launch_catalog_directory;std::string launch_catalog_nonce,launch_catalog_message;
 bool catalog_display_authorized(){return (!launch_catalog_required||launch_catalog_state==StartupCatalogGate::Ready)&&!launch_catalog_install_failed;}
@@ -275,7 +277,9 @@ bool wardrobe_candidate_current(){
 }
 void poll_feature_files(){
     if(!trainer||trainer->features().active()||trainer->owned_armor().active())return;
-    if(catalog_display_authorized()&&(!launch_catalog_required||launch_catalog_install_attempted)&&!trainer->open()){
+    // The initial read-only snapshot may arrive while F4 is already open.
+    // Subsequent replacements keep the existing closed-menu boundary.
+    if(catalog_display_authorized()&&(!launch_catalog_required||launch_catalog_install_attempted)&&(feature_catalogue_text.empty()||!trainer->open())){
         const auto catalog=read_file(home/L"feature_catalogue.json",1048576);if(!catalog.empty()&&catalog!=feature_catalogue_text&&!trainer->features().active()&&!trainer->weapon_selection_pending()&&!trainer->owned_armor().active()&&!trainer->armor_profile().active()){
             struct Selection{CatalogueKind kind;const char* id;std::uint64_t key;std::uint32_t state;};std::array<Selection,3> selections{{{CatalogueKind::Weapon,"weapons.item",0,0},{CatalogueKind::Vehicle,"vehicle.item",0,0},{CatalogueKind::Armor,"armor.item",0,0}}};
             for(auto& selection:selections)if(const auto* entry=trainer->features().catalogue().at(selection.kind,static_cast<std::size_t>(trainer->number(selection.id)))){selection.key=entry->key;selection.state=entry->state;}
@@ -1013,25 +1017,17 @@ void refresh_native_menu_context(std::uint64_t now,bool force=false){
         if(bits!=native_context_caps){native_context_caps=bits;trainer->update_wardrobe_caps(caps);native_menu_changed();}
     }
 }
-bool install_prepared_wardrobe_from_launch(){
-    const auto catalog_mode=replacement_setting(L"PROJECTMANDY_CATALOG_MODE");
-    if(catalog_mode.empty()||catalog_mode==L"legacy")return true;
+void install_prepared_wardrobe_from_launch(WardrobeReply reply,GarmentCatalog staged){
     trainer->wardrobe().automatic_catalog(false);
-    const auto raw=read_file(home/L"wardrobe-prepared.json",64u<<20);
-    if(raw.empty()){
-        if(!catalog_display_authorized())return false;
-        throw std::runtime_error("Prepared wardrobe file is missing after catalog readiness");
-    }
-    auto reply=parse_prepared_wardrobe(raw,"e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993");
-    if(!garment_catalog.ingest_prepared(reply,WardrobeSource::FullCompatibleCatalog,false,WardrobeBodyTag::Unknown,native_actor_epoch))
-        throw std::runtime_error(reply.message.empty()?"Prepared garment definitions could not be staged":reply.message);
     const auto installed=trainer->install_prepared_wardrobe(std::move(reply));
     if(!installed.ok)throw std::runtime_error(installed.message);
+    garment_catalog=std::move(staged);
     prepared_wardrobe_installed=true;native_context_caps=UINT32_MAX;native_menu_changed();
-    log("Prepared wardrobe generation installed; no broker warmup or game-file scans required");return true;
+    log("Prepared wardrobe generation installed; no broker warmup or game-file scans required");
 }
 void configure_launch_catalog_readiness(){
     launch_catalog_required=replacement_setting(L"PROJECTMANDY_PREPARE_CONTINUE")==L"1";
+    launch_catalog_inputs.prepare(launch_catalog_required);
     if(!launch_catalog_required)return;
     launch_catalog_state=StartupCatalogGate::Pending;
     launch_catalog_directory=std::filesystem::path(replacement_setting(L"PROJECTMANDY_METADATA_PREPARE_DIR"));
@@ -1041,24 +1037,59 @@ void configure_launch_catalog_readiness(){
     if(!launch_catalog_directory.is_absolute()||!startup_catalog_nonce(launch_catalog_nonce)){
         launch_catalog_state=StartupCatalogGate::Failed;
         launch_catalog_message="Item catalogs unavailable: invalid preparation identity";
-    }else launch_catalog_message="Preparing item catalogs; trainer controls remain available";
+    }else launch_catalog_message="Preparing item catalogs before gameplay";
     log(launch_catalog_message);
 }
-void refresh_prepared_model_metadata(){
-    auto path=home/L"user_models.json";const auto configured=replacement_setting(L"PROJECTMANDY_USER_MODELS");
-    if(!configured.empty())path=std::filesystem::path(configured);
-    const auto raw=read_file(path,1048576);std::vector<UserModel> models;
-    if(!raw.empty())models=parse_user_models(json::parse(raw,1048576));
+void refresh_prepared_model_metadata(std::vector<UserModel> models){
     auto playable=models;playable.insert(playable.begin(),{{"ped","Lucia",0x6b13b6b43f959856ull},{"ped","Jason",0xfbf1dae41545b75dull}});
     trainer->refresh_player_model_metadata(playable);trainer->refresh_user_model_metadata(std::move(models));
 }
+void publish_catalog_installation(bool installed){
+    if(!launch_catalog_required||launch_catalog_ack_written||!startup_catalog_nonce(launch_catalog_nonce)||!launch_catalog_directory.is_absolute())return;
+    json::Value::Object receipt{{"schema","ProjectMandy.MetadataPreparation"},{"version",1},{"pid",static_cast<double>(GetCurrentProcessId())},{"nonce",launch_catalog_nonce},{"state",installed?"installed":"failed"}};
+    if(installed)receipt.emplace("counts",json::Value::Object{
+        {"wardrobe",static_cast<int>(trainer->wardrobe().browse_items())},{"models",static_cast<int>(trainer->model_catalog_count())},
+        {"weapons",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Weapon))},
+        {"vehicles",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Vehicle))},
+        {"armor",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Armor))}});
+    else receipt.emplace("reason",launch_catalog_message.substr(0,512));
+    const auto target=launch_catalog_directory/L"installed.json";const auto encoded=json::dump(receipt)+'\n';
+    std::error_code error;const bool exists=std::filesystem::exists(target,error);
+    if(error)throw std::runtime_error("Cannot inspect catalog installation acknowledgement");
+    if(exists){if(read_file(target,4096)!=encoded)throw std::runtime_error("Catalog installation acknowledgement already differs; start a fresh launch");}
+    else{
+        // Atomic create-once publication: never replace an existing ACK, even
+        // if another writer appeared after the existence check above.
+        auto pending=target;pending+=L".native-part";
+        std::ofstream file(pending,std::ios::binary|std::ios::trunc);
+        if(!file)throw std::runtime_error("Cannot stage catalog installation acknowledgement");
+        file.write(encoded.data(),static_cast<std::streamsize>(encoded.size()));file.close();
+        if(!file)throw std::runtime_error("Cannot flush catalog installation acknowledgement");
+        if(!MoveFileExW(pending.c_str(),target.c_str(),MOVEFILE_WRITE_THROUGH)){
+            std::error_code ignored;std::filesystem::remove(pending,ignored);
+            if(read_file(target,4096)!=encoded)throw std::runtime_error("Cannot publish immutable catalog installation acknowledgement");
+        }
+    }
+    launch_catalog_ack_written=true;
+}
+void poll_catalog_release(){
+    if(!launch_catalog_required||launch_catalog_released||!launch_catalog_install_attempted||launch_catalog_install_failed||!launch_catalog_ack_written)return;
+    const auto release=startup_catalog_gate(read_file(launch_catalog_directory/L"release.json",4096),GetCurrentProcessId(),launch_catalog_nonce,"released");
+    if(release==StartupCatalogGate::Pending)return;
+    if(release==StartupCatalogGate::Failed){launch_catalog_install_failed=true;launch_catalog_message="Catalog loading release failed or its launch identity differs";log(launch_catalog_message);return;}
+    launch_catalog_released=true;menu_input.reset();sandbox_hotkeys.clear();sandbox_keyboard.clear();
+    const bool open=launch_catalog_inputs.release();
+    if(open){details_open=false;menu_search.end();trainer->show(true);menu_input.show(true,GetTickCount64());}
+    log("Catalog installation acknowledged; gameplay and trainer input released");
+}
 void poll_launch_catalogs(){
     if(!trainer)return;
+    if(launch_catalog_install_attempted){poll_catalog_release();return;}
     if(launch_catalog_required&&!launch_catalog_nonce.empty()&&launch_catalog_directory.is_absolute()){
         const auto state=startup_catalog_gate(read_file(launch_catalog_directory/L"continue.json",4096),GetCurrentProcessId(),launch_catalog_nonce);
         if(state!=launch_catalog_state||launch_catalog_message.empty()){
             launch_catalog_state=state;
-            launch_catalog_message=state==StartupCatalogGate::Pending?"Preparing item catalogs; trainer controls remain available":
+            launch_catalog_message=state==StartupCatalogGate::Pending?"Preparing item catalogs before gameplay":
                 state==StartupCatalogGate::Ready?"Item metadata ready; waiting for current operation to finish":
                 "Item catalogs unavailable: preparation failed or its identity differs";
             if(state==StartupCatalogGate::Failed){
@@ -1071,24 +1102,62 @@ void poll_launch_catalogs(){
         catalog_phase=launch_catalog_state==StartupCatalogGate::Pending?1u:4u;
         trainer->wardrobe().automatic_catalog(false);
         trainer->wardrobe().set_preparation("startup",false,launch_catalog_message,false);
-        trainer->set_catalog_preparation_message(launch_catalog_message);return;
+        trainer->set_catalog_preparation_message(launch_catalog_message);
+        if(launch_catalog_state==StartupCatalogGate::Failed){
+            launch_catalog_install_failed=true;
+            try{publish_catalog_installation(false);}catch(const std::exception& error){log(std::string("Catalog failure acknowledgement: ")+error.what());}
+        }
+        return;
     }
     if(launch_catalog_install_attempted)return;
     if(appearance_busy()||wardrobe_gameplay_pending||trainer->wardrobe().pending()||trainer->travel().active()||feature_work_active()||
        (player_transform_controller&&player_transform_controller->active())||(sandbox_spawner&&sandbox_spawner->busy())||
        (sandbox_controller&&sandbox_controller->active())||(vehicle_hop_controller&&vehicle_hop_controller->active()))return;
-    launch_catalog_install_attempted=true;
     try{
-        if(!install_prepared_wardrobe_from_launch())return;
-        if(launch_catalog_required)refresh_prepared_model_metadata();
-        trainer->set_catalog_preparation_message("No models or items in the prepared data");
+        // Capture immutable input strings and validate every domain before any
+        // menu publication. No native work, yielding, archive scans or pointers
+        // into these temporary parsers cross the script-thread boundary.
+        const auto mode=replacement_setting(L"PROJECTMANDY_CATALOG_MODE");
+        const bool prepared=!mode.empty()&&mode!=L"legacy";
+        const auto feature_raw=read_file(home/L"feature_catalogue.json",1048576);
+        auto model_path=home/L"user_models.json";const auto configured=replacement_setting(L"PROJECTMANDY_USER_MODELS");
+        if(!configured.empty())model_path=std::filesystem::path(configured);
+        const auto model_raw=read_file(model_path,1048576);
+        const auto wardrobe_raw=prepared?read_file(home/L"wardrobe-prepared.json",64u<<20):std::string{};
+        FeatureCatalogue feature_check;
+        if((prepared||launch_catalog_required)&&feature_raw.empty())throw std::runtime_error("Prepared feature catalogue is missing after catalog readiness");
+        if(!feature_raw.empty()&&!feature_check.load(feature_raw))throw std::runtime_error(feature_check.message());
+        if((prepared||launch_catalog_required)&&model_raw.empty())throw std::runtime_error("Prepared model catalogue is missing after catalog readiness; an empty catalogue must be explicit");
+        auto models=model_raw.empty()?std::vector<UserModel>{}:parse_user_models(json::parse(model_raw,1048576));
+        WardrobeReply wardrobe_reply;auto staged_garments=garment_catalog;
+        if(prepared){
+            if(wardrobe_raw.empty())throw std::runtime_error("Prepared wardrobe file is missing after catalog readiness");
+            wardrobe_reply=parse_prepared_wardrobe(wardrobe_raw,"e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993");
+            if(!staged_garments.ingest_prepared(wardrobe_reply,WardrobeSource::FullCompatibleCatalog,false,WardrobeBodyTag::Unknown,native_actor_epoch))
+                throw std::runtime_error(wardrobe_reply.message.empty()?"Prepared garment definitions could not be staged":wardrobe_reply.message);
+            WardrobeModel wardrobe_check;const auto checked=wardrobe_check.install_prepared_catalog(wardrobe_reply);
+            if(!checked.ok)throw std::runtime_error(checked.message);
+        }
+        // All parsers have accepted the same captured inputs. Publish once on
+        // the owning script thread, including when the initial F4 is open.
+        if(!feature_raw.empty()){
+            if(!trainer->load_feature_catalogue(feature_raw))throw std::runtime_error(trainer->features().message());
+            feature_catalogue_text=feature_raw;
+        }
+        if(launch_catalog_required||prepared)refresh_prepared_model_metadata(std::move(models));
+        if(prepared)install_prepared_wardrobe_from_launch(std::move(wardrobe_reply),std::move(staged_garments));
+        launch_catalog_install_attempted=true;
+        publish_catalog_installation(true);
+        trainer->set_catalog_preparation_message("No choices prepared for this category; see the catalog preparation report");
         launch_catalog_message="Prepared item metadata installed; application still requires current-player qualification";
         log(launch_catalog_message);
+        poll_catalog_release();
     }catch(const std::exception& error){
         launch_catalog_install_failed=true;catalog_phase=4;
         launch_catalog_message=std::string("Item catalogs unavailable: ")+error.what();
         trainer->wardrobe().automatic_catalog(false);trainer->wardrobe().set_preparation("startup",false,launch_catalog_message,false);
         trainer->set_catalog_preparation_message(launch_catalog_message);log(launch_catalog_message);
+        try{publish_catalog_installation(false);}catch(const std::exception& failure){log(std::string("Catalog failure acknowledgement: ")+failure.what());}
     }
 }
 WardrobeReply scene_wardrobe(const WardrobeRequest& query){
@@ -1440,10 +1509,13 @@ json::Value status() {
         {"weapon_grants",weapon_grant_status(false)},
         {"weapon_audit",weapon_audit_status(false)},
         {"weapon_swap",weapon_swap_status()},
-        {"catalog_display",json::Value::Object{{"ready",catalog_display_authorized()&&launch_catalog_install_attempted},{"pending",launch_catalog_required&&launch_catalog_state==StartupCatalogGate::Pending},{"message",launch_catalog_message}}},
+        {"catalog_display",json::Value::Object{{"ready",catalog_display_authorized()&&launch_catalog_install_attempted&&!launch_catalog_install_failed},{"pending",launch_catalog_required&&launch_catalog_state==StartupCatalogGate::Pending},{"message",launch_catalog_message},{"input_blocked",launch_catalog_inputs.blocked()},{"installation_acknowledged",launch_catalog_ack_written},{"released",!launch_catalog_required||launch_catalog_released},
+            {"wardrobe",static_cast<int>(trainer->wardrobe().browse_items())},{"models",static_cast<int>(trainer->model_catalog_count())},
+            {"weapons",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Weapon))},{"vehicles",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Vehicle))},{"armor",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Armor))}}},
         {"catalogue_features",json::Value::Object{{"active",trainer->features().active()},{"stage",trainer->features().stage()},{"message",trainer->features().message()},
             {"fault_id_observed",trainer->features().last_fault_id_observed()},{"published_fault_id",std::to_string(trainer->features().last_fault_id())},{ "vehicle_result_observed",trainer->features().vehicle_result_observed()},{"vehicle_word20",std::to_string(trainer->features().vehicle_result_words()[0])},{"vehicle_word28",std::to_string(trainer->features().vehicle_result_words()[1])},{"vehicle_word30",std::to_string(trainer->features().vehicle_result_words()[2])},{ "vehicle_failure",trainer->features().vehicle_failure()},{"vehicle_actual_model",std::to_string(trainer->features().vehicle_actual_model())},{"weapon_ammo_verified",feature_qualification.weapon_ammo_verified},{"navigation_profile_verified",feature_qualification.navigation_profile_verified},
             {"weapons",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Weapon))},{"vehicles",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Vehicle))},{"armor",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Armor))},
+            {"models",static_cast<int>(trainer->model_catalog_count())},{"model_candidates",static_cast<int>(trainer->model_candidate_count())},
             {"native_profile_verified",feature_qualification.native_profile_verified},{"item_wrapper_verified",feature_qualification.item_wrapper_verified},{"vehicle_wrapper_verified",feature_qualification.vehicle_wrapper_verified},{ "vehicle_context_verified",feature_qualification.vehicle_context_verified},{"armor_index_verified",feature_qualification.armor_index_verified},
             {"task_object",std::to_string(trainer->features().task_object())},{"confirmed",static_cast<int>(trainer->features().confirmed())},{"skipped",static_cast<int>(trainer->features().skipped())},{"rejected",static_cast<int>(trainer->features().rejected())},{"item_result",std::to_string(trainer->features().item_result())},{"last_task_status",static_cast<int>(trainer->features().last_task_status())},{"vehicle_wrapper_offset",std::to_string(feature_qualification.vehicle_wrapper_offset)},{"verified",trainer->features().verified()}}},
         {"weapon_selection",json::Value::Object{{"key",std::to_string(trainer->selected_weapon_key())},{"index",static_cast<int>(trainer->selected_weapon_index())},{"pending",trainer->weapon_selection_pending()},{"verified",trainer->weapon_selection_verified()},{"message",trainer->weapon_selection_message()}}},
@@ -1666,6 +1738,10 @@ void finish_native_operation_owner(){
 void advance_native_menu_commands(){
     NativeMenuCommandV1 command;std::uint64_t expected_generation{};std::vector<NativeMenuDraftV2> drafts;
     if(!native_menu_commands.take(command,&expected_generation,&drafts))return;
+    if(launch_catalog_inputs.blocked()){
+        native_menu_commands.dispatched(command.id,{false,false,"Catalog preparation must finish before trainer actions; no action was submitted"});
+        return;
+    }
     try{
         refresh_native_menu_context(GetTickCount64(),true);
         refresh_wardrobe_recovery_readiness();
@@ -1711,6 +1787,10 @@ void poll_ui() {
         if(!claimed)return;request_claim_logged=false;
         if(id==last_ui_id){publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",false},{"error","Duplicate request id; action was not repeated"}});return;}
         last_ui_id=id;
+        if(launch_catalog_inputs.blocked()&&field(q,"action")!="status"){
+            publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",false},{"pending",false},{"completed",true},{"message","Catalog preparation must finish before trainer actions; no action was submitted"},{"result",status()}});
+            publish_ui(UiCommit::Status,status());return;
+        }
         // The explicit diagnostic transport may dispatch one semantic grab
         // without arming any OS input. Normal UI/hotkeys retain foreground rules.
         struct HoldDispatchGuard {bool previous{diagnostic_hold_dispatch};~HoldDispatchGuard(){diagnostic_hold_dispatch=previous;}} hold_dispatch_guard;
@@ -1822,6 +1902,7 @@ bool host_settings_open(){
 }
 void keyboard(std::uint32_t key,int is_down,void*) {
     if(!trainer_input_ready.load(std::memory_order_acquire))return;
+    if(launch_catalog_inputs.keyboard(key,is_down!=0))return;
     // The native settings pane owns foreground input; releases still drain.
     const auto now=GetTickCount64();
     sandbox_keyboard.keyboard(key,is_down!=0);
@@ -2330,9 +2411,9 @@ void script(void*) {
             if(background&&active&&!semantic_hold)sandbox_controller->stop(now,"Game lost focus and no diagnostic action lease remains");
             if(active&&!trainer->toggled("settings.experimental"))sandbox_controller->stop(now,"Experimental powers disabled");
             const bool settings_open=host_settings_open();
-            const bool input_owned=(background&&!semantic_hold)||trainer->open()||settings_open||menu_input.blocks_game(now)||(native_trainer_enabled&&native_input_mode.load()!=0);
+            const bool input_owned=launch_catalog_inputs.blocked()||(background&&!semantic_hold)||trainer->open()||settings_open||menu_input.blocks_game(now)||(native_trainer_enabled&&native_input_mode.load()!=0);
             if(input_owned||background)sandbox_keyboard.clear();
-            const bool controls_enabled=!background&&trainer->toggled("settings.experimental")&&trainer->toggled("sandbox.shortcuts");
+            const bool controls_enabled=!launch_catalog_inputs.blocked()&&!background&&trainer->toggled("settings.experimental")&&trainer->toggled("sandbox.shortcuts");
             const bool shortcuts=!input_owned&&controls_enabled;
             sandbox_hotkeys.configure(controls_enabled,shortcuts);
             if(background)sandbox_hotkeys.clear();
@@ -2531,6 +2612,15 @@ extern "C" __declspec(dllexport) int pm_trainer_gamepad_input_v1(std::uint32_t c
     for(std::size_t i=0;i<4;++i)masks[i]=0;
     if(!raw||(flags&~1u))return -1;
     try{
+        std::array<std::uint32_t,4> preparation_buttons{};std::copy_n(raw,4,preparation_buttons.begin());
+        if(launch_catalog_inputs.pads(preparation_buttons)){
+            // These masks REMOVE physical buttons before the runtime's own
+            // loading filter. While preparing, leave them untouched so the
+            // runtime can allow account/player confirmation before world load.
+            // After release, drain buttons held through loading to neutral.
+            if(!launch_catalog_inputs.blocked())std::copy_n(raw,4,masks);
+            sandbox_hotkeys.clear();return 0;
+        }
         const auto now=GetTickCount64(),deadline=sandbox_pad_deadline.load();
         if(!deadline||deadline<=now||deadline-now>2000){sandbox_hotkeys.clear();return -1;}
         SandboxHotkeys::PadButtons buttons{};for(std::size_t i=0;i<4;++i)buttons[i]=raw[i];

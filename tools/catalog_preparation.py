@@ -97,6 +97,7 @@ def prepare(profile,*,directory=None,emit=None,indexer=_index,runtime_prepare=No
     for key in ('expected_pid','expected_creation'):context.pop(key,None)
     if context.get('scene_input'):context['historical_scene_input']=context.pop('scene_input')
     context.pop('scene_origin',None)
+    if emit:emit('LARP_STAGE '+json.dumps(dict(stage='catalogs',state='running',message='Indexing prepared clothing choices')),flush=True)
     context,index=indexer(context,root)
     digest=hashlib.sha256(json.dumps(context,sort_keys=True).encode()).hexdigest()
     folder=staging/digest;folder.mkdir(exist_ok=True);path=folder/'context.private.json'
@@ -126,20 +127,23 @@ def prepare_installed(profile,root,staging,*,emit=None,indexer=_index,runtime_pr
     if qualification:context.update(qualification_session=True,disposable_data=True)
     # The legacy index adapter is reused as a readonly query backend; it does
     # not discover names, addresses or new definitions in this mode.
+    if emit:emit('LARP_STAGE '+json.dumps(dict(stage='catalogs',state='running',message='Indexing prepared clothing choices')),flush=True)
     context,index=indexer(context,root)
     folder=staging/installation['generation'];folder.mkdir(exist_ok=True)
     path=folder/'context.private.json';write_json(path,context)
     sys.path.insert(0,str(REPO/'python'))
     from projectmandy_wardrobe.installation import query
+    if emit:emit('LARP_STAGE '+json.dumps(dict(stage='catalogs',state='running',message='Projecting prepared clothing choices')),flush=True)
     browse=query(dict(context,op='catalog',body='current',_index_build=True))
     browse.update(schema='ProjectMandy.PreparedWardrobe',version=1,
         title_sha256=installation['game_identity']['title_sha256'],catalog_id=installation['generation'],
-        status='available',total_items=len(browse.get('items',[])),offset=0,has_more=False,
-        coverage_complete=not partial,trainer_ready=not partial)
+        status='available'if browse.get('items')else'verified_empty',total_items=len(browse.get('items',[])),offset=0,has_more=False,
+        coverage_complete=not partial,trainer_ready=not partial and bool(browse.get('items')))
     if len(browse.get('items',[]))>131072:raise ValueError('Prepared wardrobe exceeds the bounded native browse count')
     raw=json.dumps(browse,separators=(',',':'),ensure_ascii=False).encode('utf-8')
     if len(raw)>64<<20:raise ValueError('Prepared wardrobe exceeds the native browse byte bound')
     browse_path=folder/'wardrobe-browse.private.json';browse_path.write_bytes(raw)
+    if emit:emit('LARP_STAGE '+json.dumps(dict(stage='catalogs',state='running',message='Projecting prepared weapons and vehicles')),flush=True)
     report=read_json(installation['index_file']);entries=[]
     for item in report['items']:
         if item['disposition']!='selectable' or item['domain']=='wardrobe':continue
@@ -152,6 +156,19 @@ def prepare_installed(profile,root,staging,*,emit=None,indexer=_index,runtime_pr
             group=item['weapon_group'];group=int(group,0)if isinstance(group,str)else group
             entry.update(group_key=f'0x{group:08X}',category_basis='Exact installed weapon-group definition')
         entries.append(entry)
+    # Browser identities have a smaller contract than strict definition/class
+    # coverage. Keep the disposition ledger unchanged and retain native checks.
+    from projectmandy_catalog.vehicles import browser_candidates
+    coverage=report.get('coverage_report')or{}
+    candidate_vehicles=browser_candidates(coverage.get('registered_vehicle_metadata'),coverage.get('installed_model_names'),
+        title_sha256=installation['game_identity']['title_sha256'])
+    strict_vehicle_keys={entry['key']for entry in entries if entry['kind']=='vehicle'}
+    entries.extend(entry for entry in candidate_vehicles if entry['key']not in strict_vehicle_keys)
+    browser_counts=dict(wardrobe=len(browse.get('items',[])),weapons=sum(entry['kind']=='weapon'for entry in entries),
+        vehicles=sum(entry['kind']=='vehicle'for entry in entries),models=0)
+    context['browser_counts']=dict(browser_counts)
+    context['metadata_prepared']=True
+    write_json(path,context)
     features=folder/'feature-catalogue.private.json'
     write_json(features,{'version':1,'build':1794606036,'entries':entries,'installation_generation':installation['generation'],
         'catalog_complete':not partial,'catalog_mode':mode,'source':'Prepared installation; current-session registration remains separately qualified'})
@@ -169,7 +186,9 @@ def prepare_installed(profile,root,staging,*,emit=None,indexer=_index,runtime_pr
             discovered=report['domains']['weapons']['discovered'],identified=len(keys),
             scope='All discovered exact weapon identities for fresh process binding; names and fit are not asserted.'))
     result={'version':1,'mode':mode,'state':mode if partial else'ready','context_file':str(path),'directory':str(root),
-        'index':index,'labels':None,'available':True,'catalog_complete':not partial,'trainer_ready':not partial,'prepared_utc':now(),
+        'index':index,'labels':None,'available':any(browser_counts.values()),'catalog_complete':not partial,
+        'trainer_ready':not partial and all(browser_counts.values()),'browser_counts':browser_counts,
+        'wardrobe_available':bool(browser_counts['wardrobe']),'metadata_prepared':True,'prepared_utc':now(),
         'source':'local installation before gameplay','installation':installation,'wardrobe_browse':str(browse_path),
         'feature_catalogue':str(features),'disposition_ledger':installation['index_file'],
         'scope':'Static names/relationships ready; current actor, ownership, availability and fit are checked separately'}
@@ -183,6 +202,9 @@ def prepare_installed(profile,root,staging,*,emit=None,indexer=_index,runtime_pr
         result.update(prepared_metadata_only=True,coverage_complete=False,
             preparation_summary=f'Prepared metadata: {ready} ready / {unresolved} unresolved')
         context['preparation_summary']=result['preparation_summary'];write_json(path,context)
+    result['browser_summary']='Prepared browser: '+', '.join(f'{count:,} {domain}'for domain,count in browser_counts.items())
+    result['unavailable_domains']=[domain for domain,count in browser_counts.items()if not count]
+    if emit:emit('LARP_PROGRESS '+result['browser_summary']+'. Empty domains remain unavailable; current-session gameplay qualification is separate.',flush=True)
     write_json(folder/'preparation.private.json',result)
     if emit:emit('LARP_PROGRESS '+result.get('qualification_summary',result.get('preparation_summary','Clothing, weapons and vehicles prepared before gameplay.')),flush=True)
     return result
@@ -307,12 +329,21 @@ def refresh_registered(state_path,context_path,*,alive=identity,runner=_run_expo
     return {'status':'partial','index':index,'registered_complete':manifest.get('registered_registry_complete')is True,'catalog_complete':False,'scene_error':scene_error,'manifest':str(output/'manifest.private.json')}
 
 def status_document(state,context,broker,*,phase='preparing',detail='',runtime=None):
-    index=context.get('catalog_index');available=bool(index and Path(index).is_file() and broker.get('ready') and broker.get('healthy'))
+    index=context.get('catalog_index');item_count=context.get('catalog_item_count',0)
+    item_count=item_count if type(item_count)is int and 0<=item_count<=1_000_000 else 0
+    service_available=bool(index and Path(index).is_file() and broker.get('ready') and broker.get('healthy'))
+    available=service_available and item_count>0
+    counts=context.get('browser_counts')
+    counts={key:(counts.get(key,0)if type(counts.get(key,0))is int and 0<=counts.get(key,0)<=1_000_000 else 0)
+        for key in ('wardrobe','weapons','vehicles','models')}if isinstance(counts,dict)else dict(wardrobe=item_count,weapons=0,vehicles=0,models=0)
+    if service_available and not item_count and phase not in('error','failed') and context.get('catalog_mode')in('installation','qualification','prepared'):
+        phase='unavailable';detail=(detail+' No usable prepared clothing entries; see the metadata coverage report.').strip()
     epoch=str(context.get('catalog_index_fingerprint',''))+':'+str(broker.get('generation',0))
     complete=context.get('catalog_mode')=='installation' and bool(context.get('installation_catalog'))
     return {'schema':SCHEMA,'version':1,'pid':state['pid'],'identity':state['identity'],'creation_filetime':str(state['identity']['created']),'updated_utc':now(),
-            'phase':phase,'available':available,'epoch':epoch,'catalog_complete':complete,'trainer_ready':complete,'detail':detail,
-            'item_count':max(0,min(1_000_000,int(context.get('catalog_item_count',0)))),
+            'phase':phase,'available':available,'epoch':epoch,'catalog_complete':complete,
+            'trainer_ready':complete and all(counts.values()),'detail':detail,'browser_counts':counts,
+            'item_count':item_count,
             'wardrobe':{'index':index,'fingerprint':context.get('catalog_index_fingerprint'),'catalog_complete':complete},
             'broker':broker,'runtime':runtime}
 
@@ -352,6 +383,9 @@ def supervise(state_path,*,alive=identity,popen=subprocess.Popen,sleeper=time.sl
     installation_mode=prepared.get('mode') in ('installation','qualification','prepared')
     if state_path.resolve().parent!=run.resolve() or alive(state['pid'])!=state['identity']:raise ValueError('Catalog supervisor requires its exact owned play')
     context_path=run/'wardrobe-context.json';context=read_json(prepared['context_file'])
+    # Model projection is staged after the static wardrobe index. Publish its
+    # final counts rather than the earlier placeholder zero in broker status.
+    if isinstance(prepared.get('browser_counts'),dict):context['browser_counts']=dict(prepared['browser_counts'])
     status=home/'catalog_status.json';env=dict(os.environ,PROJECTMANDY_PRIVATE_DIR=str(run),PYTHONIOENCODING='utf-8')
     jobs={};restarts=0;generation=previous_broker_generation(status,state);runtime={};worker=None;attempts=0;retry_at=0;weapons_done=False
     # A launcher session directory may be reused after a failed/ended play.
