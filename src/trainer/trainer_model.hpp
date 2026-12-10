@@ -1150,9 +1150,17 @@ public:
     void configure_player_models(const std::vector<UserModel>& models,std::function<ActionResult(std::uint64_t)> apply,std::function<ActionResult()> restore,std::function<ActionResult()> recover,std::function<std::string()> status,std::function<std::string()> blocked,std::function<bool()> pending){
         player_model_result_waiting_=false;player_model_result_footer_.clear();
         player_model_apply_=std::move(apply);player_model_restore_=std::move(restore);player_model_recover_=std::move(recover);player_model_status_=std::move(status);player_model_blocked_=std::move(blocked);player_model_pending_=std::move(pending);
+        refresh_player_model_metadata(models);
+    }
+    // Metadata refresh does not replace callbacks, favorites or transaction state.
+    void refresh_player_model_metadata(const std::vector<UserModel>& models){
         player_models_.clear();player_model_choices_.clear();player_model_rejections_.clear();
         for(const auto& model:models)if(model.kind=="ped"&&model.key&&!model.label.empty()){const auto id="player.model."+hex64(model.key);if(player_models_.emplace(id,model.key).second){player_model_choices_.push_back(model);if(!model.spawn_blocked_reason.empty())player_model_rejections_.emplace(id,model.spawn_blocked_reason);}}
         refresh_player_model_pages();
+    }
+    void set_catalog_preparation_message(std::string message){
+        if(message==catalog_preparation_message_)return;catalog_preparation_message_=std::move(message);
+        for(auto& [page,rows]:pages_)for(auto& row:rows)if(row.id.ends_with(".catalog.empty")||row.id=="world.spawn.empty"||(row.id.starts_with("character.playas.")&&row.id.ends_with(".empty")&&row.id!="player.model.search.empty"))row.label=catalog_preparation_message_;
     }
     void configure_model_favorites(std::vector<std::uint64_t> keys,std::function<void(const std::vector<std::uint64_t>&)> save={}){player_model_favorites_=std::move(keys);model_favorites_save_=std::move(save);model_favorites_configured_=true;refresh_player_model_pages();}
     bool set_model_favorite(std::uint64_t key,bool enabled){
@@ -1203,12 +1211,15 @@ public:
         families(favorites,favorite_models);pages_[favorites].push_back({"models.favorite.add","Add current model to favorites",Kind::Action,{"PLAYER_PED_ID","GET_ENTITY_MODEL"}});pages_[favorites].push_back({"models.favorite.remove","Remove current model from favorites",Kind::Action,{"PLAYER_PED_ID","GET_ENTITY_MODEL"}});
         auto unknown_rows=std::move(pages_[unknown]);pages_[unknown].clear();paginate(unknown,std::move(unknown_rows));sort_rows(pages_[search]);
         sort_rows(pages_[unavailable]);
-        for(const auto& page:{animals,people,unknown,creatures,unavailable})if(pages_[page].empty())pages_[page].push_back({page+".empty","No models in the prepared data",Kind::Info});
+        for(const auto& page:{animals,people,unknown,creatures,unavailable})if(pages_[page].empty())pages_[page].push_back({page+".empty",catalog_preparation_message_,Kind::Info});
         if(pages_[search].empty())pages_[search].push_back({"player.model.search.empty","No matching named models",Kind::Info});reconcile_navigation();
     }
 
     void configure_user_models(std::vector<UserModel> models,std::function<ActionResult(const UserModel&,std::uint64_t)> spawn){
-        model_spawn_=std::move(spawn);auto& rows=pages_["world.spawn"];rows.clear();user_models_.clear();
+        model_spawn_=std::move(spawn);refresh_user_model_metadata(std::move(models));
+    }
+    void refresh_user_model_metadata(std::vector<UserModel> models){
+        auto& rows=pages_["world.spawn"];rows.clear();user_models_.clear();
         auto& rejected=pages_["world.spawn.unavailable"];rejected.clear();
         presentation_titles_["world.spawn.unavailable"]="Unavailable models";
         for(auto& model:models){const auto id="world.spawn."+model.kind+"."+hex64(model.key);
@@ -1216,7 +1227,7 @@ public:
             target.push_back({id,model.label+" ("+model.kind+")",Kind::Action,{},true,!model.spawn_blocked_reason.empty()?model.spawn_blocked_reason:model.kind=="vehicle"?"Use the prepared Vehicles catalogue for vehicle creation":""});user_models_.emplace(id,std::move(model));}
         sort_choices(rows);sort_choices(rejected);
         if(!rejected.empty())rows.push_back({"world.spawn.unavailable","Unavailable models",Kind::Page});
-        if(rows.empty())rows.push_back({"world.spawn.empty","Add a private user_models.json before launch",Kind::Info});
+        if(rows.empty())rows.push_back({"world.spawn.empty",catalog_preparation_message_,Kind::Info});reconcile_navigation();
     }
     std::optional<Vec3> casino_roof()const{return casino_roof_;}
     void configure_casino(std::function<void(Vec3)> save,std::optional<Vec3> roof={}){save_casino_=std::move(save);if(roof&&valid_casino_roof(*roof))casino_roof_=*roof;}
@@ -1271,6 +1282,7 @@ private:
     static std::string catalog_action(CatalogueKind kind,const CatalogueEntry& entry){return std::string(kind==CatalogueKind::Weapon?"weapons.select.":"vehicle.select.")+hex64(entry.key)+":"+hex32(entry.state);}
     std::map<std::string,std::string> feature_titles_;
     std::vector<std::string> details_lines_;
+    std::string catalog_preparation_message_{"No models or items in the prepared data"};
     std::string search_query_,weapon_selection_message_{"No weapon selected"};
     bool weapon_selection_verified_{};
     struct PendingEquip{std::size_t index;Entity player;std::uint64_t model;unsigned phase;};std::optional<PendingEquip> pending_equip_;
@@ -1392,7 +1404,7 @@ private:
             unsigned n=0;for(const auto& [label,items]:categories){const auto page=root+".catalog."+std::to_string(n++);const auto readable=(label=="registered_weapon"||label=="weapon")?std::string("All weapons"):label=="vehicle"?std::string("All vehicles"):readable_item_name(label,"Other",n);feature_titles_[page]=(kind==CatalogueKind::Weapon?"Weapons / ":"Vehicles / ")+readable;main.push_back({page,readable,Kind::Page});auto& rows=pages_[page];rows.clear();
                 for(const auto& indexed:items)rows.push_back({catalog_action(kind,*indexed.second),indexed.second->label,Kind::Action,{},true});sort_choices(rows);
             }
-            if(categories.empty())main.push_back({root+".catalog.empty","No private item index available",Kind::Info});
+            if(categories.empty())main.push_back({root+".catalog.empty",catalog_preparation_message_,Kind::Info});
             if(kind==CatalogueKind::Weapon)main.push_back({"armor","Body armor",Kind::Page});
             main.push_back({root+".controls",kind==CatalogueKind::Weapon?"Ammo & equipment":"Current vehicle",Kind::Page});
         }

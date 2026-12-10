@@ -77,7 +77,10 @@ def prepared_audit_keys(path,state):
     return keys
 
 
-def qualification_keys(reader,title,prepared=None,*,audit=None,state=None):
+def qualification_keys(reader,title,prepared=None,*,audit=None,state=None,capabilities_only=False):
+    if capabilities_only:
+        if prepared is not None or audit is not None:raise live.Refusal('Capability-only qualification cannot bind or discover catalog IDs')
+        return []
     if audit is not None:
         if prepared is not None:raise live.Refusal('Choose ordinary display IDs or qualification audit IDs')
         return prepared_audit_keys(audit,state or{})
@@ -321,11 +324,12 @@ def inspect(reader,program,title,native_table,spans):
     return dict(native_program_address=str(program),title_base=str(title),item_task_type_address=str(item),vehicle_task_type_address=str(vehicle),verified_spans=verified)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--state',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--weapon-capture',type=Path);p.add_argument('--prepared-catalog',type=Path);p.add_argument('--prepared-audit',type=Path);p.add_argument('--exe',type=Path,required=True);p.add_argument('--item-candidate',action='store_true');p.add_argument('--vehicle-candidate',action='store_true');p.add_argument('--weapon-swap-candidate',action='store_true');p.add_argument('--animal-loadout-models',type=Path);p.add_argument('--animal-loadout-psin',type=Path);p.add_argument('--animal-loadout-xml',type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--state',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--capabilities-only',action='store_true');p.add_argument('--weapon-capture',type=Path);p.add_argument('--prepared-catalog',type=Path);p.add_argument('--prepared-audit',type=Path);p.add_argument('--exe',type=Path,required=True);p.add_argument('--item-candidate',action='store_true');p.add_argument('--vehicle-candidate',action='store_true');p.add_argument('--weapon-swap-candidate',action='store_true');p.add_argument('--animal-loadout-models',type=Path);p.add_argument('--animal-loadout-psin',type=Path);p.add_argument('--animal-loadout-xml',type=Path);args=p.parse_args()
     try:
         args.out=private_output(args.out)
         if args.weapon_capture:args.weapon_capture=private_output(args.weapon_capture)
     except ValueError as error:raise live.Refusal(str(error)) from None
+    if args.capabilities_only and (args.prepared_catalog or args.prepared_audit or args.weapon_capture):raise live.Refusal('Capability-only qualification cannot discover or replace catalogs')
     if args.prepared_catalog and args.prepared_audit:raise live.Refusal('Choose one prepared identity source')
     if (args.prepared_catalog or args.prepared_audit) and args.weapon_capture:raise live.Refusal('Prepared catalog binding cannot perform a discovery capture')
     state=json.loads(args.state.read_text(encoding='utf-8-sig'));home=args.state.parent/'shvi';prior=json.loads((home/'appearance_qualification.json').read_text(encoding='utf-8-sig'))
@@ -342,7 +346,7 @@ def main():
         reader=live.BudgetReader(process.read,8<<20,8192);title=live.find_title(reader,process,args.state,size,tails)
         native_table=json.loads((home/'natives/1794606036.json').read_text(encoding='utf-8-sig'))
         program=programs.pop()
-        result=inspect(reader,program,title,native_table,spans);keys=qualification_keys(reader,title,args.prepared_catalog,audit=args.prepared_audit,state=state);result.update(catalog_binding_only=bool(args.prepared_catalog or args.prepared_audit),prepared_weapon_count=len(keys) if args.prepared_catalog or args.prepared_audit else 0)
+        result=inspect(reader,program,title,native_table,spans);keys=qualification_keys(reader,title,args.prepared_catalog,audit=args.prepared_audit,state=state,capabilities_only=args.capabilities_only);result.update(capabilities_only=args.capabilities_only,catalog_binding_only=bool(args.prepared_catalog or args.prepared_audit),prepared_weapon_count=len(keys) if args.prepared_catalog or args.prepared_audit else 0)
         result.update(qualified=True,pid=state['pid'],creation_filetime=str(state['identity']['created']),game_build=1794606036,title_sha256=live.TITLE_SHA256,core_sha256=core_sha,image_bytes=size,native_profile_verified=True,item_candidate=args.item_candidate,vehicle_candidate=args.vehicle_candidate,armor_index_verified=False,armor_index=None,armor_model='0',read_only=True,release_qualified=False,visual_verified=False)
         result.update(armor_inventory_candidate=False,armor_parts_verified=False,armor_inventory_spans=[],armor_inventory_policy_spans=[],armor_parts_spans=[],armor_profile_candidate=False,armor_profile_spans=[])
         result.update(navigation_profile_verified=False,navigation_spans=[])
@@ -351,7 +355,7 @@ def main():
             result[label+'_verified']=False;result[label+'_spans']=[]
             try:
                 result[label+'_spans']=optional_native_proof(reader,title,native_table,optional)
-                if label=='weapon_groups' and args.prepared_catalog is None and args.prepared_audit is None:weapon_rows=registered_weapon_groups(reader,title,keys)
+                if label=='weapon_groups' and not args.capabilities_only and args.prepared_catalog is None and args.prepared_audit is None:weapon_rows=registered_weapon_groups(reader,title,keys)
                 result[label+'_verified']=True
             except live.Refusal as error:result[label+'_reason']=str(error)
         try:result.update(navigation_spans=navigation_qualification.verify_navigation(reader,title,native_table),navigation_profile_verified=True)
@@ -418,7 +422,7 @@ def main():
         result.update(weapon_ammo_verified=False,weapon_ammo_spans=[],task_fault_id_verified=False,task_fault_spans=[])
         result.update(weapon_selection_verified=False,weapon_selection_spans=[])
         result.update(weapon_swap_candidate=False,weapon_swap_spans=[],weapon_carry_rules=[])
-        if args.weapon_swap_candidate:
+        if args.weapon_swap_candidate and not args.capabilities_only:
             try:
                 swap_spans,carry_rules=weapon_swap_qualification.verify(reader,title,native_table,keys,optional_native_proof)
                 result.update(weapon_swap_candidate=False,weapon_swap_static_contract=True,weapon_swap_spans=swap_spans,weapon_carry_rules=carry_rules,

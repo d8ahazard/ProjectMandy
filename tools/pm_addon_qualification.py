@@ -12,6 +12,7 @@ def start(receipt):
     addon=receipt.get('addon',{})
     if receipt.get('mode')!='play' or not addon.get('enabled'):return None
     if not receipt.get('identity'):raise ValueError('Addon qualification needs a live native identity receipt')
+    if identity(receipt['pid'])!=receipt['identity']:raise ValueError('Addon qualification process identity changed')
     session=private_path(addon['session']);home=Path(addon['home']).resolve()
     if home!=(session/'shvi').resolve():raise ValueError('Qualification home must be inside its staged session')
     token=f"{receipt['pid']}-{receipt['identity']['created']}"
@@ -20,7 +21,9 @@ def start(receipt):
     # Metadata alias for existing external-core fingerprint checks. Never sent
     # back to the renderer as legacy configuration.
     native['VICTORY_LOAD_DLLS']=native['PROJECTMANDY_HOST_DLLS']
-    state={**receipt,'native_environment':native,'qualification_scope':'read-only current process; no native invocation or target writes'}
+    pending=receipt.get('catalog_readiness')=='pending' or addon.get('catalog_readiness')=='pending'
+    state={**receipt,'native_environment':native,'qualification_capabilities_only':pending,
+           'qualification_scope':'read-only current process; no native invocation or target writes'}
     write_json(state_path,state)
     tools=Path(__file__).resolve().parent;exe=receipt['argv'][2]
     normal=[sys.executable,'-B',str(tools/'qualify_trainer.py'),'--state',str(state_path),'--exe',exe,'--wait-seconds','600','--poll-seconds','2']

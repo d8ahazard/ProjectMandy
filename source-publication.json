@@ -187,9 +187,9 @@
       "source": "docs/GETTING_STARTED.md"
     },
     {
-      "bytes": 4066,
+      "bytes": 4192,
       "path": "docs/KNOWN_ISSUES.md",
-      "sha256": "b43204e14048759e036d6fc71d6d96429fc732dad4f95d8e2334dc3b1d55f744",
+      "sha256": "7b2092116ceb30e69aaf42c4f0b1d85416ea349879e80379d42652d9fc975fc5",
       "source": "docs/KNOWN_ISSUES.md"
     },
     {
@@ -1285,9 +1285,9 @@
       "source": "src/trainer/player_wardrobe.hpp"
     },
     {
-      "bytes": 302375,
+      "bytes": 306113,
       "path": "src/trainer/plugin.cpp",
-      "sha256": "a5e533b9648181c86f7d642c4d0a782c670a80350e8d1a35dee72d19cab257df",
+      "sha256": "7af4d6e98870e95829e1f29102ecd176a0af870061ac1b6b44359ba8986dda63",
       "source": "src/trainer/plugin.cpp"
     },
     {
@@ -1417,9 +1417,9 @@
       "source": "src/trainer/trainer_cheats.hpp"
     },
     {
-      "bytes": 188414,
+      "bytes": 189290,
       "path": "src/trainer/trainer_model.hpp",
-      "sha256": "c6586f8f4d3db467d125f8fd032cb1b5f77071dcc91d63db5810921012a5bfbb",
+      "sha256": "22cd509bac79e4d5669fe1f3be2af854111ba3ce632e2feadfb6f1d439da930e",
       "source": "src/trainer/trainer_model.hpp"
     },
     {
@@ -1807,9 +1807,9 @@
       "source": "tests/test_menu_gameplay.py"
     },
     {
-      "bytes": 5156,
+      "bytes": 7344,
       "path": "tests/test_metadata_preparation.py",
-      "sha256": "4fc080b1822d193fbb00e634930600beb6f976abbd8fb7bc846b6e6bcc5466e6",
+      "sha256": "8237ce3d9a28d783f5a2659f51b89ed06bb6c0df443dbf4bdd2bcab5700aac3b",
       "source": "tests/test_metadata_preparation.py"
     },
     {
@@ -1861,9 +1861,9 @@
       "source": "tests/test_player_transform_qualification.py"
     },
     {
-      "bytes": 3311,
+      "bytes": 3898,
       "path": "tests/test_pm_addon_qualification.py",
-      "sha256": "4f621fcdde2a177c569c917a29d7f3a1fba7c769b0d81d9b5cf4674f2eeb6740",
+      "sha256": "1482fd17a6de74d75c15205ed5ece18221f8255f835078cb2e5f4a58113b2259",
       "source": "tests/test_pm_addon_qualification.py"
     },
     {
@@ -1915,9 +1915,9 @@
       "source": "tests/test_prepared_addon_metadata.py"
     },
     {
-      "bytes": 2641,
+      "bytes": 4130,
       "path": "tests/test_prepared_feature_binding.py",
-      "sha256": "80d162dcf043a9f5ba30efa130b78f05737867ba335bf22d2b36dd9073214e7a",
+      "sha256": "ff8ca65e368e4ac8774e90c6d64896f21e116875e555160105e4f7dcc59d9603",
       "source": "tests/test_prepared_feature_binding.py"
     },
     {
@@ -1981,9 +1981,9 @@
       "source": "tests/test_shvi_home.py"
     },
     {
-      "bytes": 10393,
+      "bytes": 10939,
       "path": "tests/test_single_process_launch.py",
-      "sha256": "b7d72eb0831d123b549b8f6e8554c485f2b435da7f20dcd143f2d49fbb96597b",
+      "sha256": "566b9a30d03fca4b84d5eeee9d18e19c2400c932f428f77c42396f8c375a4c9e",
       "source": "tests/test_single_process_launch.py"
     },
     {
@@ -2227,9 +2227,9 @@
       "source": "tests/trainer_menu_presentation_tests.cpp"
     },
     {
-      "bytes": 107022,
+      "bytes": 108932,
       "path": "tests/trainer_model_tests.cpp",
-      "sha256": "5af3d8f2a8f5c8fd692d497bf4488610575a7603faf87ecdbda0fec7fb7b05e6",
+      "sha256": "3d0137434eb9c08b6fb77653160e8969848f309c5dc5c94aff06573ae90076f4",
       "source": "tests/trainer_model_tests.cpp"
     },
     {
@@ -2293,9 +2293,9 @@
       "source": "tests/trainer_owned_armor_tests.cpp"
     },
     {
-      "bytes": 9324,
+      "bytes": 11919,
       "path": "tests/trainer_plugin_fixture.cpp",
-      "sha256": "9308e55c9c023f0237214a99d6fc3f6844d5083078b27206b8cd4df0bb0612b2",
+      "sha256": "7ece8defc776002942f5795950da0cfbdc37b0bed2007f07584ae43ecb11da99",
       "source": "tests/trainer_plugin_fixture.cpp"
     },
     {
@@ -2677,9 +2677,9 @@
       "source": "tools/menu.py"
     },
     {
-      "bytes": 15142,
+      "bytes": 18004,
       "path": "tools/metadata_preparation.py",
-      "sha256": "3f04b29d159ca445199f8a3abcc0f819733e8450c3f35788beda7896769eb30b",
+      "sha256": "a868fec3c4cc03f31e3fa55ab8b2bd07ec7ff59c8bc18dd6faeb10e8d4cef524",
       "source": "tools/metadata_preparation.py"
     },
     {
@@ -2731,9 +2731,9 @@
       "source": "tools/player_transform_qualification.py"
     },
     {
-      "bytes": 3141,
+      "bytes": 3414,
       "path": "tools/pm_addon_qualification.py",
-      "sha256": "e9cf0de630f7b432d4f6a909219dc1a891b046b27ecb444096189903177b5ccf",
+      "sha256": "10b95ca5462049fb18a7fdbedeb2304f7fc612424fee2b25bdf61f1fd37d51e6",
       "source": "tools/pm_addon_qualification.py"
     },
     {
@@ -2743,9 +2743,9 @@
       "source": "tools/pm_larp_addon.py"
     },
     {
-      "bytes": 50107,
+      "bytes": 50654,
       "path": "tools/pm_larp_backend.py",
-      "sha256": "292c270ad4d55bb87ac4565f9f1cbf77d4356098c9f66bb65fb180cd2aaa8cff",
+      "sha256": "27ee47f44fd8341ede9d27b96263fee2e4f0b79c8e14e1dd240ed337e7f70b21",
       "source": "tools/pm_larp_backend.py"
     },
     {
@@ -2779,9 +2779,9 @@
       "source": "tools/public_source.py"
     },
     {
-      "bytes": 36102,
+      "bytes": 36705,
       "path": "tools/qualify_features.py",
-      "sha256": "c4bdeb4f90a40a6ed915450cbd1eb9f3fb6e4c51ba254779ebcd40ad34271cfc",
+      "sha256": "d54cd92ecc0726dca64177d28671b561bd75a7c77d3a3da716646babe75a97ff",
       "source": "tools/qualify_features.py"
     },
     {
@@ -2839,9 +2839,9 @@
       "source": "tools/spawn_qualification.py"
     },
     {
-      "bytes": 6514,
+      "bytes": 6882,
       "path": "tools/start_feature_qualifier.py",
-      "sha256": "e9f4b473566fe929532630655f73420748e9884012e300711f083b44588cb2e4",
+      "sha256": "ed9cb4e922796ea9e76dc6ab62a958797ba46124aaafef79693a295e71b59cc7",
       "source": "tools/start_feature_qualifier.py"
     },
     {
@@ -2921,7 +2921,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "93a663e1fac862bcdc21e45de9c812a49a3cad1e",
+  "source_commit": "0d3d620b8efbc8c9d9db13f00d2033af084f8cca",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

@@ -15,15 +15,16 @@ class QualificationHandoffTests(unittest.TestCase):
     def test_play_writes_current_identity_and_starts_both_existing_validators(self):
         with tempfile.TemporaryDirectory() as temp:
             session=Path(temp)/'session';home=session/'shvi';home.mkdir(parents=True)
-            receipt={'mode':'play','addon':{'enabled':True,'session':str(session),'home':str(home)},
+            receipt={'mode':'play','addon':{'enabled':True,'session':str(session),'home':str(home),'catalog_readiness':'pending'},
                      'pid':123,'identity':{'created':456,'image':'synthetic-engine'},
                      'argv':['engine','run','synthetic-game.exe'],
                      'explicit_env':{'PROJECTMANDY_HOST_DLLS':'core;host','SHVI_HOME':str(home),'PROJECT_MANDY_EXPERIMENTAL':'1'}}
             children=[mock.Mock(pid=1001),mock.Mock(pid=1002)]
-            with mock.patch.object(qualification.subprocess,'Popen',side_effect=children) as launch,mock.patch.object(qualification,'identity',return_value={'created':789}):
+            with mock.patch.object(qualification.subprocess,'Popen',side_effect=children) as launch,mock.patch.object(qualification,'identity',side_effect=lambda pid:receipt['identity']if pid==123 else {'created':789}):
                 result=qualification.start(receipt)
             state=json.loads(Path(result['state_file']).read_text())
             self.assertEqual(state['identity'],receipt['identity'])
+            self.assertTrue(state['qualification_capabilities_only'])
             self.assertEqual(state['native_environment']['VICTORY_LOAD_DLLS'],'core;host')
             calls=launch.call_args_list
             self.assertTrue(calls[0].args[0][2].endswith('qualify_trainer.py'))
@@ -31,6 +32,12 @@ class QualificationHandoffTests(unittest.TestCase):
             self.assertIn('--wardrobe-candidate',calls[0].args[0]);self.assertIn('--experimental',calls[1].args[0])
             self.assertEqual(calls[1].kwargs['env']['PROJECTMANDY_PRIVATE_DIR'],str(session.resolve()))
             self.assertEqual(calls[1].kwargs['env']['PYTHONIOENCODING'],'utf-8')
+
+    def test_changed_process_cannot_borrow_an_old_receipt(self):
+        with mock.patch.object(qualification,'identity',return_value={'created':999}),mock.patch.object(qualification.subprocess,'Popen') as launch:
+            with self.assertRaisesRegex(ValueError,'identity changed'):
+                qualification.start({'mode':'play','addon':{'enabled':True},'pid':123,'identity':{'created':456}})
+            launch.assert_not_called()
 
     def test_native_launch_hands_its_actual_receipt_to_validation(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -3,13 +3,46 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from metadata_preparation import wait_ready,wait_prepared,continue_prepared,SCHEMA
+from metadata_preparation import wait_ready,wait_prepared,continue_prepared,retry_generation_snapshot,SCHEMA
+from appearance_live_probe import Refusal,BudgetReader
 from pm_runtime import PRIVATE
 
 
 class MetadataPreparationTests(unittest.TestCase):
+    def test_changed_generation_discards_attempt_and_uses_fresh_read_budget(self):
+        readers=[];messages=[]
+        def attempt():
+            reader=BudgetReader(lambda _,size:b'x'*size,budget=8,calls=1);readers.append(reader)
+            reader.read(0x10000,8)
+            if len(readers)==1:raise Refusal('Bucket changed during snapshot; discard graph')
+            return {'synthetic':'stable'}
+        self.assertEqual(retry_generation_snapshot(attempt,deadline=10,clock=lambda:0,sleep=lambda _:None,
+            emit=lambda message,**_:messages.append(message)),{'synthetic':'stable'})
+        self.assertEqual(len(readers),2);self.assertIsNot(readers[0],readers[1])
+        self.assertEqual([r.bytes_read for r in readers],[8,8]);self.assertEqual(len(messages),1)
+
+    def test_continual_generation_change_stops_at_four_or_deadline(self):
+        changing=mock.Mock(side_effect=Refusal('Bucket changed during snapshot; discard graph'))
+        with self.assertRaisesRegex(Refusal,'Bucket changed'):
+            retry_generation_snapshot(changing,deadline=10,clock=lambda:0,sleep=lambda _:None)
+        self.assertEqual(changing.call_count,4)
+        changing.reset_mock()
+        with self.assertRaisesRegex(Refusal,'Bucket changed'):
+            retry_generation_snapshot(changing,deadline=.2,clock=lambda:0,sleep=lambda _:None)
+        self.assertEqual(changing.call_count,1)
+
+    def test_bad_layout_decode_pointer_budget_and_identity_errors_are_not_retried(self):
+        for error in (ValueError('Mapped preparation metadata layout differs'),ValueError('Invalid qualifier encoding'),
+                      Refusal('Noncanonical/null pointer or invalid size'),Refusal('Read budget exhausted'),
+                      ValueError('Preparation identity changed before snapshot attempt')):
+            attempt=mock.Mock(side_effect=error)
+            with self.subTest(error=str(error)),self.assertRaises(type(error)):
+                retry_generation_snapshot(attempt,deadline=10,clock=lambda:0,sleep=lambda _:None)
+            self.assertEqual(attempt.call_count,1)
+
     def fixture(self,folder,**changes):
         value=dict(schema=SCHEMA,version=1,pid=731,nonce='a'*32,state='ready')
         value.update(changes);(folder/'ready.json').write_text(json.dumps(value))

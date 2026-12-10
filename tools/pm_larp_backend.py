@@ -530,7 +530,7 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
     The separate diagnostic_session retains the explicit exit-after-preload
     reproducer. It is not used by the public Preload or Launch buttons.
     """
-    from metadata_preparation import read_only_prepare,wait_prepared,continue_prepared
+    from metadata_preparation import read_only_prepare,wait_ready,wait_prepared,continue_prepared
     native=starter is None;starter=_start if native else starter
     run_dir=private_path(run_dir)
     if run_dir.exists():raise ValueError('New session directory required')
@@ -594,7 +594,14 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
             message=preload_message(state)
             if message and message!=shown:preparation_stage(emit,'pipelines','running',message);shown=message
             sleep(.25)
+        wait_ready(receipt,directory,nonce)
         preparation_stage(emit,'pipelines','ready','Recorded pipelines prepared; the same game process continues')
+        # Native/code capability proofs do not depend on static item catalogs.
+        # Begin their actor-readiness clock only after pipeline input hold ends.
+        # The pending receipt explicitly forbids discovery/index replacement.
+        receipt['qualification']=start_addon_qualification(receipt)
+        receipt['qualification_started']=True
+        record()
         preparation_stage(emit,'catalogs','running','Preparing installed item metadata · select/load normally in the game')
         result=read_only_prepare(receipt,directory,nonce,Path(profile['game'])/'game_scarlett_master.exe',
             run_directory=owned['run'],registration_timeout=1200,emit=emit,locale=profile.get('catalog_locale','en-US'))
@@ -617,7 +624,9 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
                 raise ValueError('Prepared profile would change the running environment; continuation refused')
             receipt['startup_addon']=receipt.get('addon')
             receipt.update(addon=validated['addon'],catalog_preparation=prepared,catalog_readiness='validated')
-            receipt['qualification']=start_addon_qualification(receipt)
+            if receipt.get('qualification_started') is not True:
+                receipt['qualification']=start_addon_qualification(receipt)
+                receipt['qualification_started']=True
             receipt['catalog_service']=catalog_preparation.start(receipt,prepared)
             if time.monotonic()>=owned['continue_deadline']:raise TimeoutError('Catalog finalization exceeded the native continuation deadline')
             record()

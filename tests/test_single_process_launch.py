@@ -56,10 +56,12 @@ class SingleProcessLaunchTests(unittest.TestCase):
         stack.enter_context(mock.patch.object(backend.launch_settings,'apply_graphics'))
         stack.enter_context(mock.patch.object(backend,'stage_prepared_metadata',side_effect=self.stage))
         stack.enter_context(mock.patch('pm_larp_addon.validate_prepared_metadata',return_value={'mode':'installation'}))
-        stack.enter_context(mock.patch.object(backend,'start_addon_qualification',side_effect=lambda *_:self.events.append('qualify')))
+        def qualify(*_):self.events.append('qualify');return {'state':'checking','synthetic_current_pid':731}
+        stack.enter_context(mock.patch.object(backend,'start_addon_qualification',side_effect=qualify))
         stack.enter_context(mock.patch.object(backend.catalog_preparation,'start',side_effect=lambda *_:self.events.append('service')))
         stack.enter_context(mock.patch.object(metadata,'read_only_prepare',side_effect=lambda *_,**__:self.events.append('snapshot') or {}))
         stack.enter_context(mock.patch.object(metadata,'wait_prepared',side_effect=lambda *_:self.events.append('acknowledged')))
+        stack.enter_context(mock.patch.object(metadata,'wait_ready',side_effect=lambda *_:self.events.append('pipeline-ready')))
         stack.enter_context(mock.patch.object(metadata,'continue_prepared',side_effect=lambda *_,**kw:self.events.append('failed' if kw.get('failed') else 'continue')))
 
     def test_cold_launch_one_normal_data_process_finalizes_before_continue(self):
@@ -71,7 +73,8 @@ class SingleProcessLaunchTests(unittest.TestCase):
         selected=starts[0][2]
         self.assertEqual(selected['data'],profile['data']);self.assertFalse(selected['auto_start'])
         self.assertEqual([e for e in self.events if isinstance(e,str)],
-            ['prepare','snapshot','acknowledged','finalize','stage','qualify','service','continue'])
+            ['prepare','pipeline-ready','qualify','snapshot','acknowledged','finalize','stage','service','continue'])
+        self.assertEqual(self.events.count('qualify'),1)
         self.assertTrue(result['single_process']);self.assertEqual(len(result['receipts']),1)
         self.assertTrue(self.receipt['startup_addon']['enabled'])
         self.assertEqual(self.receipt['catalog_readiness'],'validated')
@@ -108,6 +111,9 @@ class SingleProcessLaunchTests(unittest.TestCase):
                     emit=lambda message,**_:self.messages.append(message))
         self.assertEqual(len([e for e in self.events if isinstance(e,tuple)]),1)
         self.assertIn('failed',self.events);self.assertNotIn('continue',self.events)
+        self.assertEqual(self.events.count('qualify'),1)
+        self.assertEqual(self.receipt['qualification'],{'state':'checking','synthetic_current_pid':731})
+        self.assertTrue(self.receipt['qualification_started']);self.assertNotIn('service',self.events)
         self.assertFalse(any('"stage":"launch","state":"ready"' in m for m in self.messages))
         for name in ('terminate','kill','wait'):getattr(self.child,name).assert_not_called()
 

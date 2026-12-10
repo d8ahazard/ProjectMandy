@@ -7,12 +7,13 @@ import appearance_live_probe as live
 def candidate_flags(experimental,state):
     if not experimental:return []
     flags=['--item-candidate','--vehicle-candidate']
-    if state.get('native_environment',{}).get('PROJECT_MANDY_WEAPON_SWAP_LAB')=='1':flags.append('--weapon-swap-candidate')
+    if not state.get('qualification_capabilities_only') and state.get('native_environment',{}).get('PROJECT_MANDY_WEAPON_SWAP_LAB')=='1':flags.append('--weapon-swap-candidate')
     return flags
 
 
 def catalog_binding_mode(state, home):
     """The strict launch may bind prepared IDs, never replace their metadata."""
+    if state.get('qualification_capabilities_only') is True:return True,['--capabilities-only']
     prepared=state.get('catalog_preparation') or {}
     mode=prepared.get('mode','legacy')
     if mode=='legacy':return False,[]
@@ -68,12 +69,13 @@ def main():
     command=[sys.executable,'-B',str(Path(__file__).with_name('qualify_features.py')),'--state',str(args.state),'--exe',str(args.exe),'--out',str(home/'feature_qualification.json')]
     command.extend(binding_args if strict else ['--weapon-capture',str(capture)])
     command.extend(candidate_flags(args.experimental,state))
-    command.extend(animal_loadout_flags(home))
+    if state.get('qualification_capabilities_only') is not True:command.extend(animal_loadout_flags(home))
     result=subprocess.run(command,check=False)
     if result.returncode:return result.returncode
     if strict:
         verify_owned_identity(state)
-        print('Prepared item IDs qualified for this process; no catalog, labels or discovery index rebuilt',flush=True)
+        print('Current-process native capabilities qualified; no item IDs discovered or catalogs rebuilt' if state.get('qualification_capabilities_only') else
+              'Prepared item IDs qualified for this process; no catalog, labels or discovery index rebuilt',flush=True)
         return 0
     catalogue=home/'feature_catalogue.json'
     from feature_catalogue import atomic_write,refresh_weapon_capture

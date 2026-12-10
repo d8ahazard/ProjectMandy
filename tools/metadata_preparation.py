@@ -16,6 +16,41 @@ import time
 from pm_runtime import REPO, identity, private_path, read_json, sha256, write_json
 
 SCHEMA = 'ProjectMandy.MetadataPreparation'
+GENERATION_INSTABILITY = frozenset((
+    'Bucket changed during snapshot; discard graph',
+    'Hash index changed during snapshot; discard graph',
+    'Appearance record changed during snapshot; discard graph',
+    'Leaf metadata generation changed',
+    'Catalog metadata changed during enumeration',
+    'Leaf registry changed during enumeration',
+    'Leaf state/tag metadata changed during enumeration',
+    'Metadata changed during preparation snapshot',
+    'Pedtype property policy changed during snapshot',
+    'Pedtype policy changed before static publication',
+    'Cached text controls changed during preparation',
+    'Primary label metadata changed during capture',
+    'Model registry/pool changed during full census',
+    'Model key/token/exclusion arrays changed during census',
+    'Model identity/type changed during census',
+))
+
+
+def retry_generation_snapshot(attempt,*,deadline,max_attempts=4,emit=None,clock=time.monotonic,sleep=time.sleep):
+    """Discard whole read-only attempts only for known concurrent mutations.
+
+    The callback creates a fresh bounded reader and revalidates process, mapped
+    code and layout on every attempt. No target call or gameplay action is sent.
+    Invalid pointers, layouts, decoding and exhausted budgets are not retried.
+    """
+    from appearance_live_probe import Refusal
+    if type(max_attempts)is not int or not 1<=max_attempts<=4:raise ValueError('Snapshot attempts must be bounded to1..4')
+    for number in range(1,max_attempts+1):
+        if clock()>=deadline:raise TimeoutError('Metadata snapshot retry deadline reached')
+        try:return attempt()
+        except Exception as error:
+            if not isinstance(error,(ValueError,Refusal)) or str(error) not in GENERATION_INSTABILITY or number==max_attempts or clock()+.25>=deadline:raise
+            if emit:emit(f'LARP_PROGRESS Catalog registry changed; discarding read-only snapshot and retrying ({number}/{max_attempts}).',flush=True)
+            sleep(.25)
 LAYOUT_GUARDS = (
     (0x3084a70,1088,'aa2a18efdbc03de64834ba294e8e5ee03d8aa22275e90ae8ab4e7f2964524c97'),
     (0x14739b0,210,'b3b1a4ab690c8f4065eca6e2448fe722e4c952dc733f7c718654e8551000f299'),
@@ -141,63 +176,71 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
     try:
         if sha256(game_executable) != live.TITLE_SHA256: raise ValueError('Installation title differs from supported metadata layout')
         process=live.Process(receipt)
-        def read(address,count):
-            if time.monotonic() >= deadline: raise TimeoutError('Preparation snapshot deadline reached')
-            return process.read(address,count)
-        reader=live.BudgetReader(read,512 << 20,2097152)
-        title=_mapped_title(reader,process,run_directory,jobdir,game_executable)
-        owned_image=Path(receipt['identity']['image']).resolve()
-        modules=[(base,size)for base,size,path in process.modules()if Path(path).resolve()==owned_image]
-        if len(modules)!=1:raise ValueError('Preparation runtime module identity is not unique')
-        runtime_module=modules[0]
-        check_profiles(reader,title,runtime_module);_check_layout(reader,title)
-        if emit:emit('LARP_PROGRESS Catalogs: waiting for installed metadata registration.',flush=True)
-        while True:
-            try:
-                pedtype_policy=dict(collect_policy(reader,title), title_sha256=live.TITLE_SHA256)
-                root=reader.read(title+live.LEAF_ROOT,8)
-                if not live.u64(root): raise MetadataNotReady('Leaf metadata is not registered during this preload hold')
-                bucket=live.Bucket(reader,live.u64(root),88)
-                if bucket.groups is None or not bucket.records:
-                    raise MetadataNotReady('Leaf metadata buckets are not registered during this preload hold')
-                items=collect_items(reader,title,timeout=min(30,max(.1,deadline-time.monotonic())),byte_limit=128 << 20,call_limit=524288)
-                if not items.get('counts',{}).get('appearance_definitions'):
-                    raise MetadataNotReady('Appearance definitions are not registered during this preload hold')
-                leaves=collect_leaves(reader,bucket,pedtype_policy=pedtype_policy)
-                if not leaves: raise MetadataNotReady('Leaf metadata registry is empty during preload hold')
-                if reader.read(title+live.LEAF_ROOT,8)!=root: raise ValueError('Leaf metadata generation changed')
-                break
-            except (MetadataNotReady, PolicyNotReady):
-                if time.monotonic()+.5>=deadline: raise
-                process.verify();time.sleep(.5)
-        # Slow normal loading/selection is registration time, not permission to
-        # consume the short immutable snapshot deadline before data exists.
-        deadline=time.monotonic()+timeout
-        if emit:emit(f'LARP_PROGRESS Catalogs: {len(leaves):,} appearance definitions and {items["counts"]["label_definitions"]:,} item labels registered.',flush=True)
-        controls=collect_text_controls(reader,title)
-        for name,rva,_,length,digest in list(WEAPON_GROUP_SPANS)+original_spans(game_executable,bindings={},extras=[('weapon-registry',0x81790,285)]):
-            if hashlib.sha256(reader.read(title+rva,length)).hexdigest()!=digest:
-                raise ValueError('Mapped weapon metadata accessors differ from the qualified title')
-        keys=registered_weapons(reader,title);groups=registered_weapon_groups(reader,title,keys)
-        label_keys,label_scope=primary_label_keys(reader,title,set(keys))
-        anchors={int(row['key'],0):row['text']for row in controls.get('controls',[])[:8]}
-        names=collect_weapon_display_names(reader,title,set(keys),locale,runtime_module=runtime_module,anchors=anchors)
-        display_names=weapon_display_snapshot(names,set(keys),locale=locale,title_sha256=live.TITLE_SHA256)
-        weapon_report=dict(schema='ProjectMandy.RegisteredWeapons',version=1,complete=True,read_only=True,no_native_calls=True,
-            title_sha256=live.TITLE_SHA256,display_names=display_names,items=[dict(row,primary_label_key=f'0x{label_keys[int(row["key"],0)]:08x}')for row in groups],label_scope=label_scope)
-        feature_vehicle_registry.validate_profile(reader,title)
-        census=feature_vehicle_registry.census(reader,title)
-        vehicle_report=dict(schema='ProjectMandy.RegisteredVehicles',version=1,registered_complete=True,
-            resident_only=True,installation_complete=False,read_only=True,no_native_calls=True,
-            title_sha256=live.TITLE_SHA256,items=[dict(model_key=row['key'],stored_key=row['stored_key'],model_type=row['model_type'])for row in census['rows']],
-            statistics=census['statistics'])
-        if emit:emit(f'LARP_PROGRESS Catalogs: {len(groups):,} weapons and {len(vehicle_report["items"]):,} resident vehicle models inspected; resolving names and categories.',flush=True)
-        from ped_model_metadata import collect as collect_ped_models
-        ped_models=collect_ped_models(reader,title)
-        if collect_policy(reader,title) != {key:value for key,value in pedtype_policy.items() if key != 'title_sha256'}:
-            raise ValueError('Pedtype policy changed before static publication')
-        check_profiles(reader,title,runtime_module);_check_layout(reader,title);process.verify()
-        if identity(receipt['pid']) != receipt['identity']: raise ValueError('Preparation identity changed before static publication')
+        overall_deadline=time.monotonic()+registration_timeout+timeout
+        def snapshot_attempt():
+            deadline=min(overall_deadline,time.monotonic()+registration_timeout)
+            process.verify()
+            if identity(receipt['pid']) != receipt['identity']:raise ValueError('Preparation identity changed before snapshot attempt')
+            def read(address,count):
+                if time.monotonic() >= deadline: raise TimeoutError('Preparation snapshot deadline reached')
+                return process.read(address,count)
+            reader=live.BudgetReader(read,512 << 20,2097152)
+            title=_mapped_title(reader,process,run_directory,jobdir,game_executable)
+            owned_image=Path(receipt['identity']['image']).resolve()
+            modules=[(base,size)for base,size,path in process.modules()if Path(path).resolve()==owned_image]
+            if len(modules)!=1:raise ValueError('Preparation runtime module identity is not unique')
+            runtime_module=modules[0]
+            check_profiles(reader,title,runtime_module);_check_layout(reader,title)
+            if emit:emit('LARP_PROGRESS Catalogs: waiting for installed metadata registration.',flush=True)
+            while True:
+                try:
+                    pedtype_policy=dict(collect_policy(reader,title), title_sha256=live.TITLE_SHA256)
+                    root=reader.read(title+live.LEAF_ROOT,8)
+                    if not live.u64(root): raise MetadataNotReady('Leaf metadata is not registered during this preload hold')
+                    bucket=live.Bucket(reader,live.u64(root),88)
+                    if bucket.groups is None or not bucket.records:
+                        raise MetadataNotReady('Leaf metadata buckets are not registered during this preload hold')
+                    items=collect_items(reader,title,timeout=min(30,max(.1,deadline-time.monotonic())),byte_limit=128 << 20,call_limit=524288)
+                    if not items.get('counts',{}).get('appearance_definitions'):
+                        raise MetadataNotReady('Appearance definitions are not registered during this preload hold')
+                    leaves=collect_leaves(reader,bucket,pedtype_policy=pedtype_policy)
+                    if not leaves: raise MetadataNotReady('Leaf metadata registry is empty during preload hold')
+                    if reader.read(title+live.LEAF_ROOT,8)!=root: raise ValueError('Leaf metadata generation changed')
+                    break
+                except (MetadataNotReady, PolicyNotReady):
+                    if time.monotonic()+.5>=deadline: raise
+                    process.verify();time.sleep(.5)
+            # Slow normal loading/selection is registration time, not permission to
+            # consume the short immutable snapshot deadline before data exists.
+            deadline=min(overall_deadline,time.monotonic()+timeout)
+            if emit:emit(f'LARP_PROGRESS Catalogs: {len(leaves):,} appearance definitions and {items["counts"]["label_definitions"]:,} item labels registered.',flush=True)
+            controls=collect_text_controls(reader,title)
+            for name,rva,_,length,digest in list(WEAPON_GROUP_SPANS)+original_spans(game_executable,bindings={},extras=[('weapon-registry',0x81790,285)]):
+                if hashlib.sha256(reader.read(title+rva,length)).hexdigest()!=digest:
+                    raise ValueError('Mapped weapon metadata accessors differ from the qualified title')
+            keys=registered_weapons(reader,title);groups=registered_weapon_groups(reader,title,keys)
+            label_keys,label_scope=primary_label_keys(reader,title,set(keys))
+            anchors={int(row['key'],0):row['text']for row in controls.get('controls',[])[:8]}
+            names=collect_weapon_display_names(reader,title,set(keys),locale,runtime_module=runtime_module,anchors=anchors)
+            display_names=weapon_display_snapshot(names,set(keys),locale=locale,title_sha256=live.TITLE_SHA256)
+            weapon_report=dict(schema='ProjectMandy.RegisteredWeapons',version=1,complete=True,read_only=True,no_native_calls=True,
+                title_sha256=live.TITLE_SHA256,display_names=display_names,items=[dict(row,primary_label_key=f'0x{label_keys[int(row["key"],0)]:08x}')for row in groups],label_scope=label_scope)
+            feature_vehicle_registry.validate_profile(reader,title)
+            census=feature_vehicle_registry.census(reader,title)
+            vehicle_report=dict(schema='ProjectMandy.RegisteredVehicles',version=1,registered_complete=True,
+                resident_only=True,installation_complete=False,read_only=True,no_native_calls=True,
+                title_sha256=live.TITLE_SHA256,items=[dict(model_key=row['key'],stored_key=row['stored_key'],model_type=row['model_type'])for row in census['rows']],
+                statistics=census['statistics'])
+            if emit:emit(f'LARP_PROGRESS Catalogs: {len(groups):,} weapons and {len(vehicle_report["items"]):,} resident vehicle models inspected; resolving names and categories.',flush=True)
+            from ped_model_metadata import collect as collect_ped_models
+            ped_models=collect_ped_models(reader,title)
+            if collect_policy(reader,title) != {key:value for key,value in pedtype_policy.items() if key != 'title_sha256'}:
+                raise ValueError('Pedtype policy changed before static publication')
+            check_profiles(reader,title,runtime_module);_check_layout(reader,title);process.verify()
+            if identity(receipt['pid']) != receipt['identity']: raise ValueError('Preparation identity changed before static publication')
+            return items,leaves,controls,weapon_report,vehicle_report,ped_models,pedtype_policy
+        items,leaves,controls,weapon_report,vehicle_report,ped_models,pedtype_policy = retry_generation_snapshot(
+            snapshot_attempt,deadline=overall_deadline,emit=emit)
         item_path=jobdir/'item-definitions.private.json';leaf_path=jobdir/'registered-leaves.private.json'
         write_json(item_path,dict(items,title_sha256=live.TITLE_SHA256))
         write_json(leaf_path,dict(schema='ProjectMandy.RegisteredLeaves',version=1,title_sha256=live.TITLE_SHA256,

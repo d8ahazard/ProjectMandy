@@ -94,6 +94,10 @@ std::filesystem::path home;
 std::unique_ptr<HostPort> native;
 std::unique_ptr<Trainer> trainer;
 std::atomic<bool> trainer_input_ready{};
+bool launch_catalog_required{},launch_catalog_install_attempted{},launch_catalog_install_failed{};
+StartupCatalogGate launch_catalog_state{StartupCatalogGate::Ready};
+std::filesystem::path launch_catalog_directory;std::string launch_catalog_nonce,launch_catalog_message;
+bool catalog_display_authorized(){return (!launch_catalog_required||launch_catalog_state==StartupCatalogGate::Ready)&&!launch_catalog_install_failed;}
 std::unique_ptr<NativeSandboxPort> sandbox_port;
 std::unique_ptr<SandboxController> sandbox_controller;
 std::unique_ptr<NativeSandboxObservationPort> sandbox_observation_port;std::unique_ptr<SandboxObserver> sandbox_observer;
@@ -271,7 +275,7 @@ bool wardrobe_candidate_current(){
 }
 void poll_feature_files(){
     if(!trainer||trainer->features().active()||trainer->owned_armor().active())return;
-    if(!trainer->open()){
+    if(catalog_display_authorized()&&(!launch_catalog_required||launch_catalog_install_attempted)&&!trainer->open()){
         const auto catalog=read_file(home/L"feature_catalogue.json",1048576);if(!catalog.empty()&&catalog!=feature_catalogue_text&&!trainer->features().active()&&!trainer->weapon_selection_pending()&&!trainer->owned_armor().active()&&!trainer->armor_profile().active()){
             struct Selection{CatalogueKind kind;const char* id;std::uint64_t key;std::uint32_t state;};std::array<Selection,3> selections{{{CatalogueKind::Weapon,"weapons.item",0,0},{CatalogueKind::Vehicle,"vehicle.item",0,0},{CatalogueKind::Armor,"armor.item",0,0}}};
             for(auto& selection:selections)if(const auto* entry=trainer->features().catalogue().at(selection.kind,static_cast<std::size_t>(trainer->number(selection.id)))){selection.key=entry->key;selection.state=entry->state;}
@@ -1009,19 +1013,83 @@ void refresh_native_menu_context(std::uint64_t now,bool force=false){
         if(bits!=native_context_caps){native_context_caps=bits;trainer->update_wardrobe_caps(caps);native_menu_changed();}
     }
 }
-void install_prepared_wardrobe_from_launch(){
+bool install_prepared_wardrobe_from_launch(){
     const auto catalog_mode=replacement_setting(L"PROJECTMANDY_CATALOG_MODE");
-    if(catalog_mode.empty()||catalog_mode==L"legacy")return;
+    if(catalog_mode.empty()||catalog_mode==L"legacy")return true;
     trainer->wardrobe().automatic_catalog(false);
     const auto raw=read_file(home/L"wardrobe-prepared.json",64u<<20);
-    if(raw.empty())throw std::runtime_error("Prelaunch wardrobe generation missing; run catalog preparation before launch");
+    if(raw.empty()){
+        if(!catalog_display_authorized())return false;
+        throw std::runtime_error("Prepared wardrobe file is missing after catalog readiness");
+    }
     auto reply=parse_prepared_wardrobe(raw,"e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993");
     if(!garment_catalog.ingest_prepared(reply,WardrobeSource::FullCompatibleCatalog,false,WardrobeBodyTag::Unknown,native_actor_epoch))
         throw std::runtime_error(reply.message.empty()?"Prepared garment definitions could not be staged":reply.message);
     const auto installed=trainer->install_prepared_wardrobe(std::move(reply));
     if(!installed.ok)throw std::runtime_error(installed.message);
     prepared_wardrobe_installed=true;native_context_caps=UINT32_MAX;native_menu_changed();
-    log("Complete prepared wardrobe generation installed; no broker warmup or game-file scans required");
+    log("Prepared wardrobe generation installed; no broker warmup or game-file scans required");return true;
+}
+void configure_launch_catalog_readiness(){
+    launch_catalog_required=replacement_setting(L"PROJECTMANDY_PREPARE_CONTINUE")==L"1";
+    if(!launch_catalog_required)return;
+    launch_catalog_state=StartupCatalogGate::Pending;
+    launch_catalog_directory=std::filesystem::path(replacement_setting(L"PROJECTMANDY_METADATA_PREPARE_DIR"));
+    const auto nonce=replacement_setting(L"PROJECTMANDY_METADATA_PREPARE_NONCE");
+    if(nonce.size()==32&&std::all_of(nonce.begin(),nonce.end(),[](wchar_t c){return (c>=L'0'&&c<=L'9')||(c>=L'a'&&c<=L'f');}))
+        for(const auto c:nonce)launch_catalog_nonce.push_back(static_cast<char>(c));
+    if(!launch_catalog_directory.is_absolute()||!startup_catalog_nonce(launch_catalog_nonce)){
+        launch_catalog_state=StartupCatalogGate::Failed;
+        launch_catalog_message="Item catalogs unavailable: invalid preparation identity";
+    }else launch_catalog_message="Preparing item catalogs; trainer controls remain available";
+    log(launch_catalog_message);
+}
+void refresh_prepared_model_metadata(){
+    auto path=home/L"user_models.json";const auto configured=replacement_setting(L"PROJECTMANDY_USER_MODELS");
+    if(!configured.empty())path=std::filesystem::path(configured);
+    const auto raw=read_file(path,1048576);std::vector<UserModel> models;
+    if(!raw.empty())models=parse_user_models(json::parse(raw,1048576));
+    auto playable=models;playable.insert(playable.begin(),{{"ped","Lucia",0x6b13b6b43f959856ull},{"ped","Jason",0xfbf1dae41545b75dull}});
+    trainer->refresh_player_model_metadata(playable);trainer->refresh_user_model_metadata(std::move(models));
+}
+void poll_launch_catalogs(){
+    if(!trainer)return;
+    if(launch_catalog_required&&!launch_catalog_nonce.empty()&&launch_catalog_directory.is_absolute()){
+        const auto state=startup_catalog_gate(read_file(launch_catalog_directory/L"continue.json",4096),GetCurrentProcessId(),launch_catalog_nonce);
+        if(state!=launch_catalog_state||launch_catalog_message.empty()){
+            launch_catalog_state=state;
+            launch_catalog_message=state==StartupCatalogGate::Pending?"Preparing item catalogs; trainer controls remain available":
+                state==StartupCatalogGate::Ready?"Item metadata ready; waiting for current operation to finish":
+                "Item catalogs unavailable: preparation failed or its identity differs";
+            if(state==StartupCatalogGate::Failed){
+                try{const auto error=json::parse(read_file(launch_catalog_directory/L"failure.private.json",4096),4096);if(const auto* reason=error.get("reason");reason&&!reason->text().empty())launch_catalog_message="Item catalogs unavailable: "+reason->text();}catch(...){}
+            }
+            log(launch_catalog_message);
+        }
+    }
+    if(!catalog_display_authorized()){
+        catalog_phase=launch_catalog_state==StartupCatalogGate::Pending?1u:4u;
+        trainer->wardrobe().automatic_catalog(false);
+        trainer->wardrobe().set_preparation("startup",false,launch_catalog_message,false);
+        trainer->set_catalog_preparation_message(launch_catalog_message);return;
+    }
+    if(launch_catalog_install_attempted)return;
+    if(appearance_busy()||wardrobe_gameplay_pending||trainer->wardrobe().pending()||trainer->travel().active()||feature_work_active()||
+       (player_transform_controller&&player_transform_controller->active())||(sandbox_spawner&&sandbox_spawner->busy())||
+       (sandbox_controller&&sandbox_controller->active())||(vehicle_hop_controller&&vehicle_hop_controller->active()))return;
+    launch_catalog_install_attempted=true;
+    try{
+        if(!install_prepared_wardrobe_from_launch())return;
+        if(launch_catalog_required)refresh_prepared_model_metadata();
+        trainer->set_catalog_preparation_message("No models or items in the prepared data");
+        launch_catalog_message="Prepared item metadata installed; application still requires current-player qualification";
+        log(launch_catalog_message);
+    }catch(const std::exception& error){
+        launch_catalog_install_failed=true;catalog_phase=4;
+        launch_catalog_message=std::string("Item catalogs unavailable: ")+error.what();
+        trainer->wardrobe().automatic_catalog(false);trainer->wardrobe().set_preparation("startup",false,launch_catalog_message,false);
+        trainer->set_catalog_preparation_message(launch_catalog_message);log(launch_catalog_message);
+    }
 }
 WardrobeReply scene_wardrobe(const WardrobeRequest& query){
     WardrobeReply reply;auto current=composition_port?composition_port->capture():std::nullopt;
@@ -1361,6 +1429,7 @@ json::Value status() {
         {"weapon_grants",weapon_grant_status(false)},
         {"weapon_audit",weapon_audit_status(false)},
         {"weapon_swap",weapon_swap_status()},
+        {"catalog_display",json::Value::Object{{"ready",catalog_display_authorized()&&launch_catalog_install_attempted},{"pending",launch_catalog_required&&launch_catalog_state==StartupCatalogGate::Pending},{"message",launch_catalog_message}}},
         {"catalogue_features",json::Value::Object{{"active",trainer->features().active()},{"stage",trainer->features().stage()},{"message",trainer->features().message()},
             {"fault_id_observed",trainer->features().last_fault_id_observed()},{"published_fault_id",std::to_string(trainer->features().last_fault_id())},{ "vehicle_result_observed",trainer->features().vehicle_result_observed()},{"vehicle_word20",std::to_string(trainer->features().vehicle_result_words()[0])},{"vehicle_word28",std::to_string(trainer->features().vehicle_result_words()[1])},{"vehicle_word30",std::to_string(trainer->features().vehicle_result_words()[2])},{ "vehicle_failure",trainer->features().vehicle_failure()},{"vehicle_actual_model",std::to_string(trainer->features().vehicle_actual_model())},{"weapon_ammo_verified",feature_qualification.weapon_ammo_verified},{"navigation_profile_verified",feature_qualification.navigation_profile_verified},
             {"weapons",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Weapon))},{"vehicles",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Vehicle))},{"armor",static_cast<int>(trainer->features().catalogue().count(CatalogueKind::Armor))},
@@ -1640,6 +1709,7 @@ void poll_ui() {
     }catch(const std::exception& e){publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",false},{"error",e.what()}});std::error_code ignored;std::filesystem::remove(path,ignored);}
 }
 void poll_catalog_preparation(){
+    if(!catalog_display_authorized()||(launch_catalog_required&&!launch_catalog_install_attempted))return;
     const auto raw=read_file(home/L"catalog_status.json",16384);if(raw.empty())return;
     try{
         const auto report=json::parse(raw,16384);const auto* pid=report.get("pid");
@@ -1895,27 +1965,7 @@ void initialize_npc_wardrobe(){
         [](){return npc_clothing->active()||npc_clothing->held()||npc_leaf->active()||npc_leaf->held()||npc_leaf->recovery_pending()||npc_body->active()||npc_body->lease_held()||npc_body->task_object()||npc_recovery->active()||npc_recovery->lease_held()||npc_recovery->recovery_pending()||npc_original->held();},JasonWardrobeScope::NpcDiagnostic,original_hooks(npc_original.get()));
 }
 void script(void*) {
-    if(replacement_setting(L"PROJECTMANDY_PREPARE_CONTINUE")==L"1"){
-        const std::filesystem::path directory(replacement_setting(L"PROJECTMANDY_METADATA_PREPARE_DIR"));
-        const auto wide_nonce=replacement_setting(L"PROJECTMANDY_METADATA_PREPARE_NONCE");
-        if(wide_nonce.size()!=32||!std::all_of(wide_nonce.begin(),wide_nonce.end(),[](wchar_t c){return (c>=L'0'&&c<=L'9')||(c>=L'a'&&c<=L'f');})){
-            log("Trainer startup refused invalid catalog nonce; gameplay remains independent");return;
-        }
-        std::string nonce;nonce.reserve(32);for(const auto c:wide_nonce)nonce.push_back(static_cast<char>(c));
-        if(!directory.is_absolute()||!startup_catalog_nonce(nonce)){log("Trainer startup refused invalid catalog rendezvous; gameplay remains independent");return;}
-        log("Trainer waiting for validated item catalogs in this game process");
-        const auto deadline=GetTickCount64()+2ull*60*60*1000;
-        bool ready=false;
-        while(!host->is_blocked()&&GetTickCount64()<deadline){
-            const auto gate=startup_catalog_gate(read_file(directory/L"continue.json",4096),GetCurrentProcessId(),nonce);
-            if(gate==StartupCatalogGate::Ready){ready=true;break;}
-            if(gate==StartupCatalogGate::Failed){log("Trainer catalog preparation failed; no trainer actions enabled and no game restart requested");return;}
-            // Cooperative fiber sleep: never occupy the game's script thread
-            // or scan archives while waiting for the loader's validated handoff.
-            host->script_wait(250);
-        }
-        if(!ready){log("Trainer catalog handoff ended or timed out; no trainer actions enabled");return;}
-    }
+    configure_launch_catalog_readiness();
     reply_outbox=std::make_unique<ReplyOutbox>([](UiCommit kind,const std::string& payload){
         const auto index=static_cast<unsigned>(kind);
         try{write_blob(home/(kind==UiCommit::Reply?L"ui_reply.json":kind==UiCommit::WardrobeResult?L"wardrobe_gameplay_reply.json":kind==UiCommit::FeatureResult?L"feature_gameplay_reply.json":L"ui_status.json"),payload);if(deferred_commit_logged[index])log("Deferred UI commit completed; action was not repeated");deferred_commit_logged[index]=false;return true;}
@@ -2110,7 +2160,7 @@ void script(void*) {
     sandbox_spawner=std::make_unique<SpawnController>(std::move(ambient_spawn_hooks));
     std::vector<UserModel> user_models;
     auto model_path=home/L"user_models.json";const auto configured_models=replacement_setting(L"PROJECTMANDY_USER_MODELS");if(!configured_models.empty())model_path=std::filesystem::path(configured_models);
-    const auto model_input=read_file(model_path,1048576);
+    const auto model_input=catalog_display_authorized()?read_file(model_path,1048576):std::string{};
     if(!model_input.empty())try{user_models=parse_user_models(json::parse(model_input,1048576));}catch(const std::exception& error){log(std::string("Private user model list refused: ")+error.what());}
     auto playable_models=user_models;
     playable_models.insert(playable_models.begin(),{{"ped","Lucia",0x6b13b6b43f959856ull},{"ped","Jason",0xfbf1dae41545b75dull}});
@@ -2189,7 +2239,7 @@ void script(void*) {
         [](Entity player)->std::optional<std::uint32_t>{if(!host||!host->entity_ptr||!feature_qualification.armor_profile_verified)return {};auto entity=player;const auto ped=reinterpret_cast<std::uintptr_t>(host->entity_ptr(&entity));return armor_profile_override([](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},feature_qualification.title_base,ped);},
         [](Entity player,bool capture){const auto current=composition_port?composition_port->capture_selected():std::nullopt;if(!current||current->ped.lo!=player.lo||current->ped.hi!=player.hi)return false;if(capture){armor_profile_identity_before=current;return true;}if(!armor_profile_identity_before||!same_subject(*current,*armor_profile_identity_before))return false;for(const auto& part:armor_profile_identity_before->parts)if(part.kind!=CompositionKind::Clothing){const auto found=std::find_if(current->parts.begin(),current->parts.end(),[&](const auto& value){return value.key==part.key&&value.state==part.state;});if(found==current->parts.end())return false;}return true;}});
     trainer->wardrobe().set_preparation("startup",false,"Preparing the item index");
-    install_prepared_wardrobe_from_launch();poll_feature_files();poll_catalog_preparation();
+    poll_launch_catalogs();poll_feature_files();poll_catalog_preparation();
     wchar_t auto_setting[4]{};
     const bool auto_enabled=GetEnvironmentVariableW(L"PROJECT_MANDY_AUTO_FULL_OUTFIT",auto_setting,4)==1&&auto_setting[0]==L'1';
     wchar_t experimental_setting[4]{};
@@ -2424,7 +2474,7 @@ void script(void*) {
         advance_deferred_travel();
         const auto previous=trainer->last();trainer->advance(now);advance_native_menu_requests(now);advance_native_menu_commands();finish_read_only_wardrobe_timeout();finish_feature_job();finish_native_operation_owner();
         if(previous!=trainer->last()){log(trainer->last());publish_ui(UiCommit::Status,status());}
-        if(now>=poll_at){poll_at=now+500;reply_outbox->flush();trainer->set_feature_transport_busy(reply_outbox->feature_pending());poll_feature_files();poll_catalog_preparation();publish_trainer_stats();trainer->set_selective_capability(false);if(trainer->open()&&!wardrobe_gameplay_pending)trainer->update_wardrobe_caps(current_wardrobe_caps(trainer->wardrobe().source()));poll_research();poll_ui();}
+        if(now>=poll_at){poll_at=now+500;reply_outbox->flush();trainer->set_feature_transport_busy(reply_outbox->feature_pending());poll_launch_catalogs();poll_feature_files();poll_catalog_preparation();publish_trainer_stats();trainer->set_selective_capability(false);if(trainer->open()&&!wardrobe_gameplay_pending)trainer->update_wardrobe_caps(current_wardrobe_caps(trainer->wardrobe().source()));poll_research();poll_ui();}
         if(now>=hold_at){hold_at=now+250;trainer->held_tick();}
         publish_native_menu_view(now);if(!native_trainer_enabled)draw();native_script_clock.store(GetTickCount64(),std::memory_order_release);host->script_wait(0);
     }

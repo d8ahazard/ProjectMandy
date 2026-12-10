@@ -6,8 +6,26 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import qualify_features as qualify
 from start_feature_qualifier import catalog_binding_mode
+import start_feature_qualifier as supervisor
 
 class PreparedFeatureBinding(unittest.TestCase):
+    def test_pending_catalog_proves_capabilities_without_discovery_or_index_writes(self):
+        with tempfile.TemporaryDirectory()as folder:
+            home=Path(folder)/'shvi';home.mkdir();catalog=home/'feature_catalogue.json';catalog.write_text('synthetic unchanged catalog')
+            state={'pid':731,'identity':{'created':919},'qualification_capabilities_only':True,'native_environment':{}}
+            path=Path(folder)/'state.json';path.write_text(json.dumps(state))
+            (home/'appearance_qualification.json').write_text(json.dumps({'qualified':True,'pid':731,'creation_filetime':'919'}))
+            with patch.object(supervisor.sys,'argv',['start_feature_qualifier.py','--state',str(path),'--exe','invented.exe']),\
+                 patch.object(supervisor,'verify_owned_identity'),patch.object(supervisor.subprocess,'run') as run:
+                run.return_value.returncode=0
+                self.assertEqual(supervisor.main(),0)
+            command=run.call_args.args[0]
+            self.assertIn('--capabilities-only',command);self.assertNotIn('--weapon-capture',command)
+            self.assertEqual(catalog.read_text(),'synthetic unchanged catalog')
+            self.assertEqual(run.call_count,1)
+            with patch.object(qualify,'registered_weapons',side_effect=AssertionError('No runtime catalog discovery')):
+                self.assertEqual(qualify.qualification_keys(None,None,capabilities_only=True),[])
+
     def document(self):return {'version':1,'build':1794606036,'entries':[{'kind':'weapon','key':'0x1234','label':'Invented launcher'},{'kind':'vehicle','key':'0x3456','label':'Invented bicycle'}]}
     def test_prepared_keys_do_not_enumerate_runtime_or_rewrite_labels(self):
         with tempfile.TemporaryDirectory()as folder:

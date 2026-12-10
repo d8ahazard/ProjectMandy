@@ -774,14 +774,31 @@ void public_presentation_tests(){
     check(native.calls.empty(),"Hiding developer UI invokes no gameplay actions");
 }
 
+void model_metadata_refresh_tests(){
+    Mock native;mandy::Trainer trainer(native);int applications{},spawns{};
+    const std::uint64_t key=0x1111222233334444ull;
+    const std::string id="player.model.0x1111222233334444";
+    std::vector<mandy::UserModel> initial{{"ped","Original synthetic bird",key,"Animals / Birds"}};
+    trainer.configure_player_models(initial,[&](auto choice){++applications;return mandy::ActionResult{choice==key,"original apply callback"};},[]{return mandy::ActionResult{true,"restore"};},[]{return mandy::ActionResult{true,"recover"};},[]{return std::string("idle");},[]{return std::string{};},[]{return false;});
+    trainer.configure_user_models(initial,[&](const auto&,auto){++spawns;return mandy::ActionResult{true,"original spawn callback"};});
+    trainer.configure_model_favorites({key});trainer.set_page("character.playas.search");check(trainer.select(id),"Select stable model identity before metadata arrives");
+    auto updated=initial;updated[0].label="Corrected synthetic bird";updated.push_back({"ped","Another synthetic bird",0x2222333344445555ull,"Animals / Birds"});
+    trainer.refresh_player_model_metadata(updated);trainer.refresh_user_model_metadata(updated);
+    check(trainer.model_favorites()==std::vector<std::uint64_t>{key},"Metadata refresh retains user favorites");
+    check(trainer.rows()[trainer.cursor()].id==id,"Metadata refresh preserves stable selected model identity");
+    check(trainer.rows()[trainer.cursor()].label=="Corrected synthetic bird","Metadata refresh updates labels without recreating controllers");
+    trainer.activate("settings.experimental");check(trainer.activate(id).ok&&applications==1,"Metadata refresh preserves original player transform callback");
+    check(trainer.activate("world.spawn.ped.0x1111222233334444").ok&&spawns==1,"Metadata refresh preserves original spawn callback");
+}
+
 void startup_catalog_gate_tests(){
     using mandy::StartupCatalogGate;
     const std::string nonce(32,'a');
     const auto ack=[&](const char* state,int pid=123){return mandy::json::dump(mandy::json::Value::Object{{"schema","ProjectMandy.MetadataPreparation"},{"version",1},{"pid",pid},{"nonce",nonce},{"state",state}});};
-    check(mandy::startup_catalog_gate("",123,nonce)==StartupCatalogGate::Pending,"Missing startup handoff keeps trainer inert");
-    check(mandy::startup_catalog_gate(ack("continue"),123,nonce)==StartupCatalogGate::Ready,"Only matching final continue initializes trainer");
+    check(mandy::startup_catalog_gate("",123,nonce)==StartupCatalogGate::Pending,"Missing handoff keeps catalog display pending");
+    check(mandy::startup_catalog_gate(ack("continue"),123,nonce)==StartupCatalogGate::Ready,"Only matching final continue enables catalog display");
     check(mandy::startup_catalog_gate(ack("exported"),123,nonce)==StartupCatalogGate::Failed,"Snapshot acknowledgement does not enable trainer before mapping");
-    check(mandy::startup_catalog_gate(ack("failed"),123,nonce)==StartupCatalogGate::Failed,"Failed catalog preparation enables no trainer actions");
+    check(mandy::startup_catalog_gate(ack("failed"),123,nonce)==StartupCatalogGate::Failed,"Failed preparation does not authorize catalog display");
     check(mandy::startup_catalog_gate(ack("continue",124),123,nonce)==StartupCatalogGate::Failed,"Another process cannot enable trainer");
     check(mandy::startup_catalog_gate(ack("continue"),123,std::string(32,'b'))==StartupCatalogGate::Failed,"Another launch nonce cannot enable trainer");
     check(mandy::startup_catalog_gate("{}",123,nonce)==StartupCatalogGate::Failed,"Malformed handoff fails closed");
@@ -789,4 +806,4 @@ void startup_catalog_gate_tests(){
     check(mandy::startup_catalog_gate("",123,"invalid")==StartupCatalogGate::Failed,"Invalid local rendezvous configuration fails closed");
 }
 
-int main(int argc,char** argv){try{startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}
+int main(int argc,char** argv){try{model_metadata_refresh_tests();startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}
