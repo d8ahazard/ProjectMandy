@@ -6,7 +6,9 @@ from pathlib import Path
 
 def private_root(environment=None):
     env=os.environ if environment is None else environment
-    configured=env.get('PROJECTMANDY_PRIVATE_DIR')
+    # One public storage override across the launcher, trainer helpers and SDK.
+    # Retain the legacy name only as a fallback for existing integrations.
+    configured=env.get('PROJECTMANDY_DATA_DIR') or env.get('PROJECTMANDY_PRIVATE_DIR')
     if configured:return Path(configured).expanduser()
     base=env.get('LOCALAPPDATA') or env.get('XDG_DATA_HOME') or str(Path.home()/'.local/share')
     return Path(base).expanduser()/'ProjectMandy'

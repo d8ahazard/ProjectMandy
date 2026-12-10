@@ -2070,6 +2070,10 @@
     {
       "source": "docs/sdk/LIVE_ADAPTER.md",
       "path": "docs/sdk/LIVE_ADAPTER.md"
+    },
+    {
+      "source": "tests/test_shared_storage_root.py",
+      "path": "tests/test_shared_storage_root.py"
     }
   ]
 }

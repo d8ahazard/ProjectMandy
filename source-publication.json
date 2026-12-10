@@ -139,9 +139,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 60263,
+      "bytes": 60379,
       "path": "distribution/public-source-files.json",
-      "sha256": "6eeea153c3be1764c8dbec10535505a3a69c71337b6eeeb4cf10dc1b34b5c5d4",
+      "sha256": "4354b6b2057c1f8a8a4883c452afc0c0c0febf9071fb7a7b180fa8a38387e2b0",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -505,9 +505,9 @@
       "source": "python/projectmandy_packages/store.py"
     },
     {
-      "bytes": 1276,
+      "bytes": 1467,
       "path": "python/projectmandy_paths.py",
-      "sha256": "07f12152eb3f18ac988e65853b90867b9fb0f2ff6a10d69878719378910b9812",
+      "sha256": "17433226fcab44da2cacf81161c95a4c0a74f25009edffd45f1c95964a23608f",
       "source": "python/projectmandy_paths.py"
     },
     {
@@ -2149,6 +2149,12 @@
       "source": "tests/test_sdk_simulator.py"
     },
     {
+      "bytes": 1127,
+      "path": "tests/test_shared_storage_root.py",
+      "sha256": "f31d7899161d5933ee5a5fbcb6a3f7cbede344cd53be459019da38899f77d2ab",
+      "source": "tests/test_shared_storage_root.py"
+    },
+    {
       "bytes": 7984,
       "path": "tests/test_shvi_home.py",
       "sha256": "567dd5ab0b2fc4b5f0171b21137f1868c11844aef25b978467cb24219bb62b12",
@@ -3107,7 +3113,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "a97bf96d6f7c2198e8a74472f5580c6de6a4c109",
+  "source_commit": "534b00ccd576a711193ca1373e23e977a5c43f54",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }
