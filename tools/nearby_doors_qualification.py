@@ -1,0 +1,27 @@
+"""Original process-bound nearby-door contracts; no location/story tables."""
+from sandbox_qualification import verify
+SPANS = (
+    ('CREATE_ITEMSET',0x3e83890,1,85,'30f58f7f430968ae2a1a147956f28d7aae153471def69ea29d536fbcb269d3ea'),
+    ('DESTROY_ITEMSET',0x3e83b00,1,72,'bae6d5e97c77aef184dd28bfff8a336b4f13240b15f77840218ba0d445a720de'),
+    ('IS_ITEMSET_VALID',0x3e8beb0,1,82,'8a6bc2a081040fdf11cc47184ec2c177e4c63b953e20df7e7c376170bf237039'),
+    ('_CLEAR_ITEMSET',0x3e83020,1,72,'e51e05694649f04a8cff7845e0e5fd7a5f09dc753b12b92b7f101abbc4c73675'),
+    ('GET_ITEMSET_SIZE',0x3e85fe0,1,81,'7dacd97aa962193aba4048824522f48a1d4e14f0546031dac1163c0687947057'),
+    ('GET_INDEXED_ITEM_IN_ITEMSET',0x3e85c20,2,84,'074849936fa7a899c8cae3e759ff5cfc465b7d832107f646a1b5cdc1a1fe3334'),
+    ('_GET_ENTITIES_NEAR_POINT',0x3c096b0,5,107,'3554382d6ed0d234fe65fd39eecfc8e1b523ff2d8952c4f3ac1b24b6833d82cd'),
+    ('_GET_ENTITY_FROM_ITEM',0x3e85480,1,94,'9db9346cb8a71fa2dd98341dcddab45032367e98679f1ae76eab3b16c00f016a'),
+    ('_0x00D31BCE46639701',0x3cd1aa0,2,90,'0ed8f83d09e5809da7226f69e90bd2d268f06e152bb5aafa4909949fd469e161'),
+    ('_0xB462B7D1CCF5FD3E',0x3cd4860,2,93,'fce999bd9a90116a3fc9b8e892684f879e8ff02f0710d631be7f71a36625bfc5'),
+    ('_0x1DE879FD25AF2169',0x3cd6e00,2,76,'a6dfec837cceca2972d9d55985a6808814ec89ddd5f2cc398ecb6bb356278891'),
+    ('_0xD86113579EC79365',0x3cd6e50,4,90,'813b217e495fb7dbbce85e65fcd7de1e7509b88533f635dc47401abc0f8bd4bd'),
+    ('_GET_CONTROL_TARGET_RATIO_E4',0x3cd1bb0,1,92,'de79f4504c75d0f3f7c6fda570a3e43633fd618ccd1eec6b832dc52ab7cceecd'),
+    ('door-from-entity',0x3ce29f0,None,122,'4dbce563b5a9e541656b28fa8924f3ba37fffee8adf3533f2be73bba3fd92ec1'),
+    ('door-prop-predicate',0x5dad5c0,None,67,'e491d1af0dbd5f0036847c093ee90eeca1574c01f2f8c9f47782ed8186ba64f9'),
+    ('door-lock-request',0x3cde040,None,26,'e3a39a87c2b78e6f58ce903e7f56ad812581fcb1404fb69e04aac979a3ca9505'),
+    ('door-open-request',0x208da80,None,75,'be1376126e1ca09c03287f9f01328380928cc708f9162f53ca2c354910f3a821'),
+    ('door-open-read',0x3ce2960,None,41,'8ec31e2e0fdb845eab112dfbe8c02f1ac4370096b4ededee5f6da17df8d82749'),
+    ('IS_ENTITY_AN_OBJECT',0x3c0d940,2,93,'845d4036b8b4c16569632a9d4095f41da724b53d5a700b28a9897e95c96606d5'),
+    ('NETWORK_GET_ENTITY_IS_NETWORKED',0x4c14a70,2,73,'d8ef535c0db4846b7180af11e275885ec92bff2750c40432eacad7c8e0cfa305'),
+)
+
+def qualify(reader,title,table):
+    return verify(reader,title,table,SPANS)

@@ -299,6 +299,60 @@ void lifecycle(){
     Backend uncertain;uncertain.release_fault=true;CompositionController cleanup(uncertain.port());cleanup.begin(plan(),0);pump(cleanup);cleanup.cancel();pump(cleanup);check(cleanup.active()&&cleanup.lease_held()&&uncertain.releases==1,"uncertain recipe disposal is never repeated");
     Backend restore;CompositionController repeated(restore.port());for(unsigned i=0;i<32;++i){auto recipe=plan();recipe.before=restore.current;recipe.before.parts=subject().parts;restore.current=subject();check(repeated.begin(std::move(recipe),i*10000),"repeat whole-recipe transaction starts");for(std::uint64_t now=i*10000;now<(i+1)*10000&&repeated.active();now+=100)repeated.advance(now);check(repeated.states_verified(),"each repeated source recipe survives release");}check(restore.mutations==32&&restore.releases==32,"repeated changes use one complete transaction rather than per-leaf owners");
 }
+void post_release_owned_observation_tests(){
+    Backend h;auto hooks=h.port();unsigned observed{},strict_after{};
+    hooks.capture=[&]()->std::optional<CompositionSubject>{if(h.releases){++strict_after;return {};}return h.current;};
+    hooks.observe_after_release=[&]()->std::optional<CompositionSubject>{
+        ++observed;check(h.mutations==1&&h.releases==1,"owned observer only follows one submitted-and-released caller lease");
+        auto physical=h.current;for(auto& part:physical.parts)part.registered=false;return physical;
+    };
+    CompositionController verified(hooks);check(verified.begin(plan(),0),"strictly prepared recipe begins before read-only fallback exists");pump(verified);
+    check(verified.states_verified()&&!verified.active()&&!verified.lease_held()&&observed>=2&&strict_after==0,
+        "exact actual owned selection verifies after catalogue residency ends without using registration as physical authority");
+    check(h.preparations==1&&h.mutations==1&&h.releases==1,"post-release observation does not acquire, replace or release again");
+
+    Backend blocked;auto b=blocked.port();unsigned early{};
+    b.capture=[]()->std::optional<CompositionSubject>{return {};};
+    b.observe_after_release=[&](){++early;return std::optional{blocked.current};};
+    CompositionController denied(b);check(!denied.begin(plan(),0)&&early==0&&!blocked.preparations&&!blocked.mutations,
+        "owned observer cannot authorize planning or bypass unavailable strict initial capture");
+
+    Backend before_release;auto strict=before_release.port();unsigned premature{};
+    strict.capture=[&]()->std::optional<CompositionSubject>{return before_release.mutations?std::nullopt:std::optional{before_release.current};};
+    strict.observe_after_release=[&](){++premature;return std::optional{before_release.current};};
+    CompositionController retained(strict);check(retained.begin(plan(),0),"pre-release refusal fixture begins");pump(retained,7000);
+    check(!retained.states_verified()&&retained.lease_held()&&premature==0&&before_release.mutations==1&&!before_release.releases,
+        "strict verification failure before caller release cannot use owned observer or release uncertain ownership");
+
+    Backend legacy;auto old=legacy.port();old.capture=[&]()->std::optional<CompositionSubject>{return legacy.releases?std::nullopt:std::optional{legacy.current};};
+    CompositionController unchanged(old);check(unchanged.begin(plan(),0),"legacy callback-free fixture begins");pump(unchanged,7000);
+    check(!unchanged.states_verified()&&!unchanged.active()&&unchanged.stage()=="post-release-mismatch"&&legacy.mutations==1&&legacy.releases==1,
+        "absent optional observer retains strict previous post-release semantics");
+
+    for(unsigned fault=0;fault<11;++fault){
+        Backend mismatch;auto m=mismatch.port();unsigned reads{};
+        m.observe_after_release=[&]()->std::optional<CompositionSubject>{
+            ++reads;if(fault==10)return {};auto actual=mismatch.current;
+            switch(fault){
+                case 0:actual.parts.push_back({99,999,9999});break;
+                case 1:actual.parts.pop_back();break;
+                case 2:actual.parts.back().state^=1;break;
+                case 3:actual.parts.back().category^=1;break;
+                case 4:actual.parts.back().key=actual.parts.front().key;break;
+                case 5:actual.ped.hi^=1;break;
+                case 6:actual.model^=1;break;
+                case 7:actual.persona^=1;break;
+                case 8:actual.process_token^=1;break;
+                case 9:actual.parts.back().key^=0x100;break;
+            }return actual;
+        };
+        CompositionController refused(m);check(refused.begin(plan(),0),"post-release mismatch fixture begins");pump(refused,7000);
+        check(reads>0&&!refused.states_verified()&&!refused.active()&&refused.stage()=="post-release-mismatch",
+            "extra missing duplicated changed tuple wrong actor/model/persona/process or failed owned read never verifies");
+        check(mismatch.preparations==1&&mismatch.mutations==1&&mismatch.releases==1,
+            "post-release mismatch is not permission to overwrite appearance or acquire another resource");
+    }
+}
 struct ManagedAssetHarness {
     inline static ManagedAssetHarness* active{};HostApi api{};unsigned calls{},pins{},unpins{},disposals{};std::array<std::uint64_t,3> args{};bool assets_ready=true;std::map<std::uint64_t,unsigned char> memory;
     struct Native final:NativePort {ManagedAssetHarness* owner;explicit Native(ManagedAssetHarness* p):owner(p){}bool available(std::string_view)const override{return true;}Slots call(std::string_view,std::initializer_list<std::uint64_t>)override{return {};}bool available_hash(std::uint64_t)const override{return true;}Slots call_hash(std::uint64_t hash,std::span<const std::uint64_t>)override{if(hash==kOutfitReleaseNative)++owner->disposals;return {owner->assets_ready?1ull:0ull,0,0,0};}}native{this};
@@ -356,6 +410,21 @@ struct Assets final:CompositionAssets {
     bool held()const override{return holding;}
 };
 void source_provider_tests(){
+    {
+        Backend h;auto assets=std::make_shared<Assets>();assets->ready=true;assets->release_allowed=false;
+        auto hooks=h.port();hooks.assets=assets;unsigned with_provider{},after_provider{};
+        hooks.observe_after_release=[&](){
+            check(h.releases==1&&h.mutations==1,"physical observer never precedes caller lease release");
+            if(assets->held())++with_provider;else ++after_provider;
+            auto physical=h.current;for(auto& part:physical.parts)part.registered=false;return std::optional{physical};
+        };
+        CompositionController controller(hooks);check(controller.begin(plan(),0),"owned post-release provider fixture begins");pump(controller,1800);
+        check(controller.active()&&!controller.states_verified()&&controller.lease_held()&&with_provider>=2&&!after_provider,
+            "matching owned observations cannot skip source-provider cleanup");
+        assets->release_allowed=true;for(std::uint64_t now=1900;now<3500&&controller.active();now+=100)controller.advance(now);
+        check(controller.states_verified()&&!controller.lease_held()&&assets->releases==1&&after_provider>=2,
+            "source provider drains once before independent exact post-provider observations establish success");
+    }
     Backend h;auto assets=std::make_shared<Assets>();auto backend=h.port();backend.assets=assets;CompositionController controller(backend);
     check(controller.begin(plan(),0)&&controller.active()&&h.preparations==0&&controller.lease_held(),"source provider is prepared and pinned before whole recipe acquisition");
     controller.advance(35000);check(h.preparations==0&&assets->polls==1,"pending provider never starts the recipe readiness timer");assets->ready=true;controller.advance(35100);check(h.preparations==1&&h.mutations==0,"recipe acquires once only after provider assets are ready");
@@ -494,4 +563,4 @@ void repeated_readiness_tests(){
     h.source_refused=true;const auto before=h.source_checks;
     check(backend.release({1,2})==GarmentSubmission::Refused&&h.source_checks==before+1,"mutation release still bypasses successful readiness cache and proves fresh");
 }
-int main(){try{passive_qualification_tests();repeated_readiness_tests();idle_observation_tests();stronger_idle_source_observation_tests();actual_owned_definition_observation_tests();actual_canonical_player_capture_tests();genuine_target_source_and_recovery_tests();explicit_entity_capture_tests();targeted_selected_capture_tests();exact_provider_lookup_tests();port_batch_tests();qualification_timing_refusals();restoration_order();planning();lifecycle();managed_source_tests();managed_intent_source_provider_test();managed_provider_port_lookup_test();source_provider_tests();provider_metadata_does_not_skip_full_recipe_readiness();streaming_capture_tests();rollback_tests();retained_observation_backoff();snapshots();session_and_catalog();std::cout<<checks<<" original composition checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}
+int main(){try{passive_qualification_tests();repeated_readiness_tests();idle_observation_tests();stronger_idle_source_observation_tests();actual_owned_definition_observation_tests();actual_canonical_player_capture_tests();genuine_target_source_and_recovery_tests();explicit_entity_capture_tests();targeted_selected_capture_tests();exact_provider_lookup_tests();port_batch_tests();qualification_timing_refusals();restoration_order();planning();lifecycle();post_release_owned_observation_tests();managed_source_tests();managed_intent_source_provider_test();managed_provider_port_lookup_test();source_provider_tests();provider_metadata_does_not_skip_full_recipe_readiness();streaming_capture_tests();rollback_tests();retained_observation_backoff();snapshots();session_and_catalog();std::cout<<checks<<" original composition checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}

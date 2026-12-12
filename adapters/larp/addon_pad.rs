@@ -1,4 +1,4 @@
-//! Optional atomics-only addon pad routing, after SDL/XInput normalization.
+//! Optional atomics-only addon routing after pad, keyboard and tap normalization.
 //! Never loads an addon or calls a title native. Missing/stale addon fails open.
 
 use std::time::{Duration, Instant};
@@ -34,8 +34,19 @@ impl Lookup {
 
 /// Runtime overlays/preload retain priority. Still notify the addon when UI
 /// owns input, so its mode and held-button latches drain without stealing keys.
-pub(super) fn masks(raw: [u32; PADS], ui_owned: bool) -> [u32; PADS] {
-    route(raw, ui_owned, callback())
+pub(super) fn masks(raw: [u32; PADS + 1], ui_owned: bool) -> [u32; PADS + 1] {
+    normalized_masks(raw, ui_owned, callback())
+}
+
+/// The title has four physical slots and a keyboard-only logical slot. The
+/// callback ABI remains four words: with no physical pad, the stand-in is
+/// represented by callback slot zero. Masks return to their original logical
+/// slots; an absent physical pad never acquires the stand-in's mask.
+fn normalized_masks(raw: [u32; PADS + 1], ui_owned: bool, callback: Option<Callback>) -> [u32; PADS + 1] {
+    let mut routed = std::array::from_fn(|slot| raw[slot]);
+    routed[0] |= raw[PADS];
+    let owned = route(routed, ui_owned, callback);
+    std::array::from_fn(|slot| owned[if slot == PADS { 0 } else { slot }] & raw[slot])
 }
 
 fn route(raw: [u32; PADS], ui_owned: bool, callback: Option<Callback>) -> [u32; PADS] {
@@ -199,6 +210,63 @@ mod tests {
     #[test]
     fn malformed_output_fails_open() {
         assert_eq!(route([u32::MAX; 4], false, Some(overrun)), [0; 4]);
+    }
+    #[test]
+    fn final_keyboard_standin_and_each_real_pad_reach_one_callback_without_cross_slot_masks() {
+        use std::sync::Mutex;
+        static SEEN: Mutex<Vec<[u32; 4]>> = Mutex::new(Vec::new());
+        unsafe extern "C" fn record(count:u32, raw:*const u32, out:*mut u32, flags:u32)->i32 {
+            assert_eq!((count,flags),(4,0));
+            let words=std::array::from_fn(|i|unsafe{*raw.add(i)});
+            SEEN.lock().unwrap().push(words);
+            for i in 0..4 { unsafe{*out.add(i)=words[i]}; }
+            0
+        }
+        assert_eq!(normalized_masks([0,0,0,0,4],false,Some(record)),[0,0,0,0,4]);
+        // The keyboard is already combined with each connected real pad.
+        assert_eq!(normalized_masks([0,4|16,0,4|32,0],false,Some(record)),[0,4|16,0,4|32,0]);
+        assert_eq!(*SEEN.lock().unwrap(),vec![[4,0,0,0],[0,4|16,0,4|32]]);
+    }
+    #[test]
+    fn a_buffered_keyboard_tap_is_owned_once_and_cannot_replay_after_release() {
+        use super::super::{PadState,taps::Taps};
+        let mut taps=Taps::default();
+        let press=PadState{buttons:4,..Default::default()};
+        taps.poll(press,true,8_000);
+        // Physical release between polls: the final normalized sample still
+        // contains the buffered tap and must reach the addon before the title.
+        let buffered=taps.poll(PadState::default(),true,16_000);
+        assert_eq!(buffered.buttons,4);
+        let mask=normalized_masks([0,0,0,0,buffered.buttons],false,Some(consume_all));
+        taps.consume_buttons(mask[4]);
+        assert_eq!(buffered.buttons&!mask[4],0);
+        assert_eq!(taps.poll(PadState::default(),true,24_000).buttons,0);
+    }
+    #[test]
+    fn ui_priority_drains_mapped_hold_until_release_before_a_new_action() {
+        use std::cell::RefCell;
+        #[derive(Default)]
+        struct Owner{previous:[u32;4],quarantined:[u32;4],actions:u32}
+        thread_local!{static OWNER:RefCell<Owner>=RefCell::new(Owner::default());}
+        unsafe extern "C" fn quarantine(_:u32,raw:*const u32,out:*mut u32,ui:u32)->i32{
+            OWNER.with(|owner|{
+                let mut owner=owner.borrow_mut();
+                for i in 0..4{
+                    let buttons=unsafe{*raw.add(i)};
+                    owner.quarantined[i]&=buttons;
+                    if ui!=0{owner.quarantined[i]|=buttons;}
+                    else if buttons&!owner.previous[i]&!owner.quarantined[i]&ALLOWED!=0{owner.actions+=1;}
+                    owner.previous[i]=buttons;
+                    unsafe{*out.add(i)=buttons&ALLOWED};
+                }
+            });0
+        }
+        assert_eq!(normalized_masks([0,0,0,0,4],true,Some(quarantine)),[0;5]);
+        assert_eq!(normalized_masks([0,0,0,0,4],false,Some(quarantine)),[0,0,0,0,4]);
+        OWNER.with(|owner|assert_eq!(owner.borrow().actions,0));
+        normalized_masks([0;5],false,Some(quarantine));
+        normalized_masks([0,0,0,0,4],false,Some(quarantine));
+        OWNER.with(|owner|assert_eq!(owner.borrow().actions,1));
     }
     #[test]
     fn absent_symbol_is_retried_at_most_once_a_second_then_pinned_callback_is_reused() {

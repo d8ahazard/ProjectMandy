@@ -100,7 +100,10 @@ public:
                 {"player.autoheal","Keep health full",Kind::Toggle,{"PLAYER_PED_ID","GET_ENTITY_MAX_HEALTH","SET_ENTITY_HEALTH","GET_ENTITY_HEALTH"}},
                 {"player.read","Read current health / model",Kind::Action,{"PLAYER_PED_ID","GET_ENTITY_HEALTH","GET_ENTITY_MODEL"}},
                 {"player.flight","Flight / noclip",Kind::Info,{},false,"Not implemented in this preview"}}},
-            {"wanted", {{"wanted.clear","Clear wanted level",Kind::Action,{"PLAYER_PED_ID","CLEAR_PLAYER_WANTED_LEVEL","GET_PLAYER_WANTED_LEVEL"}},
+            {"wanted", {{"wanted.current","Current wanted level",Kind::Info},
+                {"wanted.level","Wanted level",Kind::Number,{},false,{},0,6,1},
+                {"wanted.set","Apply wanted level",Kind::Action},
+                {"wanted.clear","Clear wanted level",Kind::Action,{"PLAYER_PED_ID","CLEAR_PLAYER_WANTED_LEVEL","GET_PLAYER_WANTED_LEVEL"}},
                 {"wanted.cap","Maximum wanted level",Kind::Number,{"SET_MAX_WANTED_LEVEL","GET_MAX_WANTED_LEVEL"},false,{},0,6,1},
                 {"wanted.apply","Apply maximum wanted level",Kind::Action,{"SET_MAX_WANTED_LEVEL","GET_MAX_WANTED_LEVEL"}},
                 {"wanted.never","Never wanted",Kind::Toggle,{"PLAYER_PED_ID","CLEAR_PLAYER_WANTED_LEVEL","SET_MAX_WANTED_LEVEL","GET_MAX_WANTED_LEVEL"}},
@@ -135,11 +138,12 @@ public:
                 {"armor.apply","Apply selected armor garment",Kind::Action,{},true},
                 {"armor.note","Garment appearance and protective value are separate",Kind::Info}}},
             {"teleport", {{"teleport.read","Read player position",Kind::Action,{"PLAYER_PED_ID","GET_ENTITY_COORDS","GET_ENTITY_HEADING"}},
+                {"teleport.reticle","Teleport to reticle",Kind::Action,{},true},
                 {"teleport.save","Remember current position",Kind::Action,{"PLAYER_PED_ID","GET_ENTITY_COORDS","GET_ENTITY_HEADING"}},
                 {"teleport.restore","Return to remembered position",Kind::Action,{"PLAYER_PED_ID","SET_ENTITY_COORDS","GET_ENTITY_COORDS"},true},
-                {"teleport.x","Target X",Kind::Number,{},false,{},-20000,20000,1},
-                {"teleport.y","Target Y",Kind::Number,{},false,{},-20000,20000,1},
-                {"teleport.z","Target Z",Kind::Number,{},false,{},-1000,5000,1},
+                {"teleport.x","Target X",Kind::Number,{},false,{},-99999,99999,1},
+                {"teleport.y","Target Y",Kind::Number,{},false,{},-99999,99999,1},
+                {"teleport.z","Target Z",Kind::Number,{},false,{},-9999,9999,1},
                 {"teleport.apply","Move to target XYZ",Kind::Action,{"PLAYER_PED_ID","SET_ENTITY_COORDS","GET_ENTITY_COORDS"},true},
                 {"teleport.applyground","Move to ground at target XY",Kind::Action,{"PLAYER_PED_ID","GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","SET_ENTITY_COORDS"},true},
                 {"teleport.note","XYZ preserves requested Z; travel awaits collision and settled readback",Kind::Info}}},
@@ -196,7 +200,7 @@ public:
                 {"about.release","No global Mandy or persistent-edit claim yet",Kind::Info}}}
         };
         pages_["inspection"]={{"inspection.empty","No save-worker response yet",Kind::Info}};
-        numbers_={{"player.health",200},{"wanted.cap",6},{"weapons.ammo",100},{"teleport.x",0},{"teleport.y",0},{"teleport.z",0},
+        numbers_={{"player.health",200},{"wanted.cap",6},{"wanted.level",0},{"weapons.ammo",100},{"teleport.x",0},{"teleport.y",0},{"teleport.z",0},
                   {"world.hour",12},{"world.minute",0},{"world.speed",1},{"save.health",200},{"save.owner",0},{"save.account",0},
                   {"save.money",10000},{"save.ammo_index",0},{"save.ammo",100},{"mandy.mode",1},{"mandy.skinflag",0}};
         wardrobe_.set_source(WardrobeSource::FullCompatibleCatalog);wardrobe_.automatic_catalog(true);
@@ -224,7 +228,7 @@ public:
             {"teleport.bookmarks","Saved places",Kind::Page},
             {"teleport_coords","Coordinates / advanced",Kind::Page},
             {"teleport.casino","Casino / advanced",Kind::Page}};
-        pages_["tools.live_tests"]={{"character.playas","Test player models",Kind::Page},{"player.model.status","Read model-switch result",Kind::Action},{"player.model.attacks","Restore model attack loadout",Kind::Action,{},true},{"player.model.continue","Continue accepted model change",Kind::Action,{},true},{"player.model.recover","Reconcile model cleanup",Kind::Action},{"tests.spawn.target","Create a test target in view",Kind::Action,{},true},{"sandbox.observe","Read player, target and camera",Kind::Action},{"sandbox.telekinesis","Telekinesis controls",Kind::Page},{"sandbox.stop","Release owned powers / stop",Kind::Action},{"teleport_coords","Travel test coordinates",Kind::Page},{"teleport.unfreeze","Recover player freeze",Kind::Action,{},true},{"vehicle","Vehicle controls",Kind::Page},{"tests.note","Explicit actions only; results are logged, and pending actions are never resent",Kind::Info}};
+        pages_["tools.live_tests"]={{"character.playas","Test player models",Kind::Page},{"player.model.status","Read model-switch result",Kind::Action},{"player.model.attacks","Restore model attack loadout",Kind::Action,{},true},{"player.model.continue","Continue accepted model change",Kind::Action,{},true},{"player.model.recover","Reconcile model cleanup",Kind::Action},{"tests.spawn.target","Create a test target in view",Kind::Action,{},true},{"tests.flight.toggle","Start or end Neo flight now",Kind::Action,{},true},{"sandbox.observe","Read player, target and camera",Kind::Action},{"sandbox.telekinesis","Telekinesis controls",Kind::Page},{"sandbox.stop","Release owned powers / stop",Kind::Action},{"teleport_coords","Travel test coordinates",Kind::Page},{"teleport.unfreeze","Recover player freeze",Kind::Action,{},true},{"vehicle","Vehicle controls",Kind::Page},{"tests.note","Explicit actions only; results are logged, and pending actions are never resent",Kind::Info}};
         refresh_bookmarks();
         pages_["teleport.casino"]={
             {"teleport.casino.capture","Set current roof as casino marker",Kind::Action,{"PLAYER_PED_ID","GET_ENTITY_COORDS"}},
@@ -317,19 +321,42 @@ public:
             {"sandbox.keys","WASD move · Q/E down/up · Arrows look · Shift fast · Ctrl slow",Kind::Info}};
         numbers_["sandbox.speed"]=10;numbers_["sandbox.fov"]=50;
         pages_["world"].push_back({"sandbox.telekinesis","Telekinesis",Kind::Page});
-        pages_["sandbox.telekinesis"]={{"sandbox.armed","Equip telekinesis (F2 / L3+R3)",Kind::Toggle},
+        pages_["sandbox.telekinesis"]={{"sandbox.armed","Equip powers (F2 / L3+R3)",Kind::Toggle},
             {"sandbox.hold","Grab aimed target (O / A)",Kind::Action,{},true},
-            {"sandbox.release","Drop held target (O / A)"},{"sandbox.pull","Pull close (N / Y)",Kind::Action,{},true},
+            {"sandbox.release","Drop held target (O / A)"},{"sandbox.pull","Pull close (N)",Kind::Action,{},true},
             {"sandbox.distance","Hold distance (m)",Kind::Number,{},false,{},telekinesis_min_distance_metres,telekinesis_range_metres,.5},
             {"sandbox.throw_speed","Throw speed (m/s)",Kind::Number,{},false,{},1,50,1},
             {"sandbox.throw","Throw held target (U / X)",Kind::Action,{},true},
             {"sandbox.blast","Force blast (U / X when empty)",Kind::Action,{},true},
+            {"sandbox.slam","Force slam",Kind::Action,{},true},
             {"sandbox.stop","Stop & restore controls"},{"sandbox.recover","Check pending cleanup"},
-            {"sandbox.telek_keys","PgUp/PgDn or RB/LB: distance · Aim normally",Kind::Info}};
+            {"sandbox.telek_keys","On-screen hints show the button that fires each power.",Kind::Info},
+            {"sandbox.hints","Control hints",Kind::Page},
+            {"sandbox.gestures","Power gestures",Kind::Page},
+            {"sandbox.keyboard","Keyboard controls",Kind::Page}};
+        pages_["sandbox.hints"]=control_hint_settings();
+        pages_["sandbox.gestures"]={{"gesture.enabled","Arm gestures with powers",Kind::Toggle},{"gesture.test","Play the blast gesture now"},{"gesture.test_slam","Play the slam gesture now"},
+            {"gesture.ms","Gesture length (ms)",Kind::Number,{},false,{},100,2000,50},{"gesture.blend_in","Blend in (ms)",Kind::Number,{},false,{},0,1000,20},
+            {"gesture.blend_out","Blend out (ms)",Kind::Number,{},false,{},0,1500,20},{"gesture.reach","Blast reach (m)",Kind::Number,{},false,{},1,20,.5},
+            {"gesture.mode","Target: 0 world point, 1 relative to player",Kind::Number,{},false,{},0,1,1},{"gesture.flags","IK flags (experimental)",Kind::Number,{},false,{},0,255,1}};
+        toggles_["gesture.enabled"]=true;numbers_["gesture.ms"]=450;numbers_["gesture.blend_in"]=120;numbers_["gesture.blend_out"]=300;numbers_["gesture.reach"]=6;
+        pages_["sandbox.keyboard"]={{"sandbox.key.grab","Grab / drop"},{"sandbox.key.throw","Throw / force blast"},{"sandbox.key.pull","Pull closer"},
+            {"sandbox.key.near","Move closer"},{"sandbox.key.far","Move farther"},{"sandbox.key.teleport","Teleport"},{"sandbox.key.dash","Air dash"},
+            {"sandbox.key.slam","Force slam"},{"sandbox.key.push","Force push"},{"sandbox.key.equip","Equip / holster"},{"sandbox.key.charge","Animal charge"}};
         pages_["diagnostics"].push_back({"sandbox.shortcuts","Enable telekinesis controls",Kind::Toggle});
         numbers_["sandbox.distance"]=8;numbers_["sandbox.throw_speed"]=20;toggles_["sandbox.shortcuts"]=true;
         pages_["character"].push_back({"player.super_jump","Super jump",Kind::Toggle,{},true});
+        pages_["character"].push_back({"player.super_jump_speed","Super jump launch speed (m/s)",Kind::Number,{},false,{},8,30,1});numbers_["player.super_jump_speed"]=20;
+        pages_["character"].push_back({"player.super_jump_hold","Super jump hold-to-rise limit (s)",Kind::Number,{},false,{},0,10,.5});numbers_["player.super_jump_hold"]=3;
+        pages_["character"].push_back({"player.super_jump_forward","Super jump forward push (m/s)",Kind::Number,{},false,{},0,15,1});numbers_["player.super_jump_forward"]=5;
+        pages_["character"].push_back({"player.super_jump_launch","Super jump launch: 0 lift, 1 task, 2 speed, 3 clear, 4 impulse",Kind::Number,{},false,{},0,4,1});numbers_["player.super_jump_launch"]=0;
+        pages_["character"].push_back({"player.super_jump_float","Float while holding jump",Kind::Toggle});
+        pages_["character"].push_back({"player.super_jump_high","High jump (rare crash risk)",Kind::Toggle});toggles_["player.super_jump_high"]=true;
+        pages_["character"].push_back({"player.neo_flight","Neo flight (double press jump in the air)",Kind::Toggle});toggles_["player.neo_flight"]=true;
+        pages_["character"].push_back({"player.flight_speed","Flight speed (m/s)",Kind::Number,{},false,{},4,60,2});numbers_["player.flight_speed"]=18;
+        pages_["character"].push_back({"player.flight_mode","Flight movement: 0 velocity only, 1 owner-safe placement",Kind::Number,{},false,{},0,1,1});numbers_["player.flight_mode"]=1;
         pages_["character"].push_back({"player.air_dash","Air dash",Kind::Toggle,{},true});
+        pages_["character"].push_back({"player.air_dash_count","Air dashes per jump",Kind::Number,{},false,{},1,10,1});numbers_["player.air_dash_count"]=5;
         pages_["character"].push_back({"player.air_steering","Air steering",Kind::Toggle,{},true});
         pages_["character"].push_back({"player.refill_stamina","Refill stamina",Kind::Action,{},true});
         pages_["vehicle.controls"].push_back({"vehicle.hop","Jump vehicle",Kind::Action,{},true});
@@ -370,6 +397,9 @@ public:
         if(const auto title=presentation_titles_.find(page);title!=presentation_titles_.end())return title->second;
         if(page=="sandbox")return "Movement & camera";
         if(page=="sandbox.telekinesis")return "Telekinesis";
+        if(page=="sandbox.keyboard")return "Keyboard controls";
+        if(page=="sandbox.hints")return "Control hints";
+        if(page=="sandbox.gestures")return "Power gestures";
         if(page=="character.playas")return "Change model";
         if(const auto title=player_model_titles_.find(page);title!=player_model_titles_.end())return title->second;
         if(page=="world.spawn")return "Spawn entities";
@@ -437,27 +467,55 @@ public:
         if(row.id=="replacement.choose.mandy"||row.id=="replacement.choose.vicki")return "Use this character's face, body and hair while preserving the clothing currently being worn";
         const auto& id=row.id;
         if(id=="sandbox.shortcuts")return "Allow F2 or both stick clicks to toggle telekinesis mode. Disable to restore normal controls and release a held target.";
-        if(id=="sandbox.armed")return "Toggle telekinesis controls. O/A grabs or drops, U/X throws, N/Y pulls. Switch off to restore the game bindings.";
+        if(id=="sandbox.armed")return "Toggle telekinesis controls. The on-screen hints name the buttons that fire each power. Switch off to restore the game bindings.";
+        if(id=="sandbox.keyboard")return "Change one keyboard key at a time. Enter, then press the new key. Esc cancels. F and the game's other keys stay with the game.";
+        if(id=="sandbox.gestures")return "Your arms reach toward the target when you use force blast, push, throw or slam. Uses the game's arm IK; tune it here while playing.";
+        if(id=="gesture.test"||id=="gesture.test_slam")return "Play the arm gesture once with the current settings, without using a power. Close the menu to see it.";
+        if(id=="gesture.mode")return "0 aims the arm at a point in the world. 1 gives the point relative to the player. Try 1 if 0 does nothing.";
+        if(id=="gesture.flags")return "Passed to the game's IK call unchanged. Leave at 0 unless experimenting.";
+        if(id=="gesture.reach")return "How far ahead along your aim the blast gesture points.";
+        if(id=="sandbox.hints")return "Which on-screen hints show, and why. Edit control-hints.json in the trainer settings folder; changes apply within a second.";
+        if(id.starts_with("hints.")&&hint_description_){const auto text=hint_description_(id);if(!text.empty())return text;}
+        if(id.starts_with("sandbox.key."))return "Enter starts the change. The next key becomes this action and the hint updates. Esc cancels. Game keys, including F for doors, are refused.";
         if(id=="sandbox.hold")return "Grab the local object, vehicle or NPC under your aim. Fixed scenery and script-owned targets may be unavailable.";
         if(id=="sandbox.release")return "Drop the held target and restore its captured collision and freeze state. The player stays in place.";
         if(id=="sandbox.observe")return "Capture fresh player/target positions, physical state, qualified world velocity and the final rendered camera. No game state is changed; see the typed status snapshot.";
         if(id=="sandbox.pull")return "Bring the held target to 2.5 metres in front of the camera. It remains held.";
-        if(id=="sandbox.distance")return "Adjust distance now, or use Page Up/Down or RB/LB in telekinesis mode. Range: 2 to 500 metres. A new grab starts at the target's current distance.";
+        if(id=="sandbox.distance")return "Adjust distance now, or use Page Up/Down or RB/LB in telekinesis mode. The former500m cap is removed; loaded targets use the supported world bounds. A new grab starts at its actual distance.";
         if(id=="sandbox.throw_speed")return "Choose the speed of the next throw. The direction follows your aim when you press U or X.";
         if(id=="sandbox.throw")return "Restore the target's physics, then throw it once in the direction you are aiming.";
         if(id=="sandbox.blast")return "Launch eligible nearby objects, vehicles and NPCs in a forward cone. Fixed scenery and protected entities are excluded; each pulse has a target limit.";
-        if(id=="player.super_jump")return "Boost a normal rising jump once. Enable, then use the game's usual jump button; walking off a ledge does not trigger it.";
+        if(id=="sandbox.slam")return "Lift up to 24 nearby movable NPCs, vehicles and objects about 20 feet, then slam them down. Default keyboard key is semicolon, or RB+X on a controller. Obstacles affect motion; static and protected targets are excluded.";
+        if(id=="player.super_jump")return "Boost a normal rising jump once. Enable, then use the game's usual jump button; walking off a ledge does not trigger it. You are invincible from launch until you have landed.";
+        if(id=="teleport.reach")return "How far along your aim teleport will look for ground. Beyond loaded areas it streams collision in steps out to this distance; nothing moves unless real ground is found.";
+        if(id=="teleport.stream_wait")return "Time to let distant collision load at each step. Raise it if long teleports report no collision surface.";
+        if(id=="player.super_jump_speed")return "Upward speed of the next super jump, and of hold-to-rise. 20 m/s reaches about 20 m from a tap; 30 m/s about 45 m. Applies to the next jump.";
+        if(id=="player.super_jump_launch")return "How a super jump leaves the game's jump animation before the boost. 0 lifts the player half a metre (proven, but the host can occasionally abandon it). 1 starts the game's own jump task first. 2 sends the speed alone, which the animation ignores. 3 clears the jump task so falling physics carries the speed. 4 pushes the physics body upward the way force blast does.";
+        if(id=="player.super_jump_high")return "Super jump only gains real height by moving you up while you climb. The game's script host occasionally abandons one of those moves; the climb then stops, and rarely the game can crash a few seconds later. Turn this off for a safe, modest jump of about 2.5 m.";
+        if(id=="player.neo_flight")return "While airborne with powers on, double press jump to fly: the stick flies along the camera, sprint boosts, hold jump to rise, crouch to sink. Double press jump again, or sink to the ground, to land.";
+        if(id=="player.flight_speed")return "Neo flight cruising speed; sprint multiplies it.";
+        if(id=="player.flight_mode")return "How flight moves the player. 1 places her along the flight path only inside the game script's own update, where moves are safe. 0 writes velocity only, which the game ignores while she is on foot.";
+        if(id=="player.super_jump_float")return "Turn gravity off only while you hold jump after a super jump, so the climb holds its speed. Gravity returns when you let go, land, reach the hold limit or switch character.";
+        if(id=="player.super_jump_forward")return "Extra speed added in the direction you are already moving when a super jump launches. A standing jump stays straight up. 0 turns it off.";
+        if(id=="player.super_jump_hold")return "Keep holding jump after a super jump to keep rising at the launch speed, for up to this many seconds. Let go to coast and fall. 0 turns hold-to-rise off. You stay invincible until you land.";
         if(id=="player.air_steering")return "Opt-in airborne directional velocity for at most15seconds. WASD plus Q/E steer; neutral falls naturally. Gravity and collision stay unchanged. Opening a menu stops an active burst.";
-        if(id=="player.air_dash")return "Enable, equip powers with F2 or both sticks, then press R or both bumpers while airborne. One camera-directed burst per jump; normal reload works while powers are holstered.";
+        if(id=="player.air_dash")return "Press jump (Space or A) while in the air to dash forward along the camera; the Air dash key (Y by default) and both bumpers also work. Several dashes per jump, then land to get them back. You stay invincible until you have landed.";
+        if(id=="player.air_dash_count")return "How many air dashes you get before you need to land again.";
         if(id=="player.refill_stamina")return "Restore the current player's stamina once and check readback. Unlimited stamina is a separate toggle.";
         if(id=="vehicle.hop")return "Jump the vehicle you are driving. Requires settled ground contact and loaded collision; preserves forward motion and does not disable gravity.";
         if(id=="character.playas")return "Browse animals and people. Mandy and Vicki have a separate Lucia appearance picker. Other bodies may not support every movement, clothing or story animation.";
+        if(id=="player.animal.attack")return "Request one qualified melee attack against a visible nearby NPC. Uses the current animal combat controller; damage is not guaranteed. Charge is a separate action.";
+        if(id=="player.animal.charge")return "With powers holstered, face a nearby NPC and request one animal charge. The charge key (F12 by default) or RB + B uses this same controller. Menus, focus or player changes cancel owned work; damage remains experimental.";
+        if(id=="player.animal.intimidation")return "Ask nearby neutral NPCs to flee while you are an animal. Applies to mapped animals, not just predators. Disable to stop new requests; existing reactions finish naturally.";
+        if(id=="player.animal.cancel")return "Cancel this trainer-owned animal attack and return control.";
         if(id=="player.model.restore")return "Reapply the captured original model after the current change finishes. Uses the existing player-model transformation.";
         if(id=="player.model.status")return "Show the existing model transaction result without making a new request.";
         if(id=="player.model.recover")return "Reconcile the existing operation and its owned resources; this does not submit the model again.";
         if(id=="player.model.continue")return "Continue the already accepted model transaction; do not start another request.";
         if(id=="player.model.attacks")return "Apply the selected model's qualified attack loadout, where one is available.";
         if(id=="wanted.cap")return "Limit the maximum wanted level; this does not award the chosen number of stars. Confirm with Apply wanted limit.";
+        if(id=="wanted.current")return "Latest qualified engine wanted-level observation; menu rendering never calls the game.";
+        if(id=="wanted.level"||id=="wanted.set")return "Choose 0 to clear, or 1 to 6 to request a wanted level within the current maximum. Existing higher levels stay unchanged. Apply once and wait for readback; police arrival is not guaranteed.";
         if(id=="weapons.ammo")return "Choose the reserve-ammunition target, then use Refill current ammunition.";
         if(id.starts_with("player.model."))return "Submit one physical-model change and observe the actual player. A queued request is not success; uncertain requests cannot be repeated. Restore is available only after completion.";
         if(id.starts_with("weapons.select."))return "Give and equip this weapon once. Y: name, category and status.";
@@ -475,6 +533,7 @@ public:
         if(id=="teleport.unfreeze")return "Recover a retained player freeze; wait for confirmed release before travelling.";
         if(id=="weapons.audit")return "Read current inventory ownership only; this does not validate every weapon.";
         if(id=="world.weather.random")return "Request another weather type; the story may override weather.";
+        if(id=="world.doors")return "Open existing nearby doors within 6 m, including while playing an animal. Does not create interiors or unlock story missions. Opened doors follow game state after disabling.";
         if(id=="world.weather.reset")return "Clear trainer weather overrides and let the game choose weather.";
         if(row.kind==Kind::Page)return "Open "+row.label+".";
         if(row.kind==Kind::Toggle)return "Turn "+row.label+" on or off.";
@@ -530,7 +589,7 @@ public:
     void move(int delta) { auto n=static_cast<int>(rows().size());if(!n)return;cursor_=static_cast<std::size_t>((static_cast<int>(cursor_)+delta+n)%n);remember_navigation_selection(); }
     void back() { if(page_=="root"){open_=false;return;}if(!menu_navigation_.back()){set_page("root");return;}reconcile_navigation(); }
     bool select(const std::string& id) { for(std::size_t i=0;i<rows().size();++i)if(rows()[i].id==id){cursor_=i;remember_navigation_selection();return true;}return false; }
-    bool toggled(const std::string& id) const {if(id=="sandbox.armed"&&sandbox_armed_)return sandbox_armed_();if(id=="player.super_jump"&&super_jump_enabled_)return super_jump_enabled_();if(id=="player.air_dash"&&air_dash_enabled_)return air_dash_enabled_();if(id=="player.air_steering"&&air_steering_enabled_)return air_steering_enabled_();auto i=toggles_.find(id);return i!=toggles_.end()&&i->second; }
+    bool toggled(const std::string& id) const {if(id=="player.animal.intimidation"&&animal_intimidation_enabled_)return animal_intimidation_enabled_();if(id=="world.doors"&&nearby_doors_enabled_)return nearby_doors_enabled_();if(id=="sandbox.armed"&&sandbox_armed_)return sandbox_armed_();if(id=="player.super_jump"&&super_jump_enabled_)return super_jump_enabled_();if(id=="player.air_dash"&&air_dash_enabled_)return air_dash_enabled_();if(id=="player.air_steering"&&air_steering_enabled_)return air_steering_enabled_();auto i=toggles_.find(id);return i!=toggles_.end()&&i->second; }
     double number(const std::string& id) const {if(id=="sandbox.distance"&&sandbox_)return sandbox_->hold_distance();if(id=="wardrobe.source")return static_cast<int>(wardrobe_.source());if(id=="wardrobe.body")return static_cast<int>(wardrobe_.body());if(id=="wardrobe.category")return static_cast<double>(wardrobe_.category_index());if(id=="wardrobe.item")return static_cast<double>(wardrobe_.item_index());auto i=numbers_.find(id);return i==numbers_.end()?0:i->second; }
     bool set_number(const std::string& id, double value) {
         if(!std::isfinite(value))return false;
@@ -546,6 +605,10 @@ public:
         return false;
     }
     std::string blocked(const Row& row) const {
+        if(row.id=="wanted.set"){
+            if(!wanted_level_set_)return "Wanted-level control is not configured for this session";
+            if(wanted_level_blocked_){const auto why=wanted_level_blocked_();if(!why.empty())return why;}
+        }
         if(player_model_pending_&&player_model_pending_()&&row.kind!=Kind::Page&&row.kind!=Kind::Info&&row.id!="player.model.status"&&row.id!="player.model.recover"&&row.id!="player.model.continue"&&row.id!="sandbox.observe"&&row.id!="sandbox.stop"&&row.id!="sandbox.release"&&row.id!="sandbox.recover"&&row.id!="wardrobe.cancel"){
             if(row.id.starts_with("player.model.")||row.id.starts_with("replacement.")||row.id.starts_with("mandy.")||row.id.starts_with("wardrobe.")||row.id.starts_with("teleport.")||row.id.starts_with("sandbox."))return "The original player-model request is still pending; check its status without resubmitting";
         }
@@ -553,9 +616,18 @@ public:
         if(row.id=="sandbox.blast"){
             if(!force_blast_)return "Force blast is not configured for this session";
             if(appearance_busy_||travel_.active()||features_.active()||feature_transport_busy_)return "Wait for the current player operation";
-            if(sandbox_&&sandbox_->active())return "Drop the held target or stop the current sandbox mode first";
+            if(sandbox_&&sandbox_->active()&&(sandbox_->mode()!=SandboxController::Mode::Telekinesis||sandbox_->cleanup_pending()))return "Finish the current sandbox mode or held-target cleanup first";
             if(force_blast_blocked_){const auto why=force_blast_blocked_();if(!why.empty())return why;}
         }
+        if(row.id=="sandbox.slam"){
+            if(!force_slam_)return "Force slam is not configured for this session";
+            if(!sandbox_)return "Sandbox controller is not configured";
+            if(!toggled("settings.experimental"))return "Enable experimental actions in Tools / Settings";
+            if(appearance_busy_||travel_.active()||features_.active()||feature_transport_busy_)return "Wait for the current player operation";
+            if(sandbox_&&sandbox_->active()&&(sandbox_->mode()!=SandboxController::Mode::Telekinesis||sandbox_->cleanup_pending()))return "Finish the current sandbox mode or held-target cleanup first";
+            if(force_slam_blocked_){const auto why=force_slam_blocked_();if(!why.empty())return why;}
+        }
+        if(row.id=="world.doors"&&!toggled(row.id)){if(!nearby_doors_set_)return "Nearby-door service is unavailable";if(nearby_doors_blocked_)return nearby_doors_blocked_();}
         if(row.id=="player.super_jump"){
             if(!super_jump_set_)return "Super jump is not configured for this session";
             if(!toggled(row.id)&&super_jump_blocked_){const auto why=super_jump_blocked_();if(!why.empty())return why;}
@@ -626,6 +698,8 @@ public:
         return {};
     }
     std::string suffix(const Row& row) const {
+        if(row.id=="wanted.current"){const auto value=wanted_level_read_?wanted_level_read_():std::nullopt;return value?std::to_string(*value):"unavailable";}
+        if(row.id=="wanted.level"||row.id=="wanted.cap")return std::to_string(static_cast<unsigned>(number(row.id)));
         if(row.id=="replacement.models")return number("replacement.model")==0?"Mandy":"Vicki";
         if(row.id.starts_with("wardrobe.pick.")){
             const auto group=wardrobe_variant_group(row.id);if(group.size()<2)return {};
@@ -636,6 +710,8 @@ public:
         if(row.id=="wardrobe.enabled")return wardrobe_.selection_label();
         if(row.id=="wardrobe.source")return wardrobe_.source()==WardrobeSource::Scene?"Scene":wardrobe_.source()==WardrobeSource::Owned?"Owned":"Catalog";
         if(row.id=="wardrobe.body")return wardrobe_.body()==WardrobeBody::Current?"All (fit unverified)":wardrobe_.body()==WardrobeBody::Female?"Female":"Male";
+        if(row.id.starts_with("sandbox.key.")&&key_caption_){const auto name=key_caption_(row.id);if(!name.empty())return name;}
+        if(row.id.starts_with("hints.")&&hint_caption_)return hint_caption_(row.id);
         if(row.kind==Kind::Page)return ">";
         if(row.kind==Kind::Info)return row.unavailable.empty()?"":"unavailable";
         if(row.kind==Kind::Toggle)return toggled(row.id)?"ON":"OFF";
@@ -644,6 +720,7 @@ public:
         return row.experimental?"experimental":"available";
     }
     ActionResult adjust(int dir) {
+        if(rows()[cursor_].id.starts_with("hints.")&&hint_action_)return accept(hint_action_(rows()[cursor_].id,dir));
         if(rows()[cursor_].id=="replacement.model")return result(set_number("replacement.model",number("replacement.model")==0?1:0),"Model selected; Enter changes appearance and keeps the clothes being worn");
         if(rows()[cursor_].id.starts_with("wardrobe.pick.")){
             const auto group=wardrobe_variant_group(rows()[cursor_].id);if(group.empty())return result(false,"No native variants");
@@ -675,6 +752,12 @@ public:
         const Row* row=nullptr;
         for(const auto& [p, rs]:pages_) { (void)p;for(const auto& r:rs)if(r.id==id){row=&r;break;}if(row)break; }
         if(!row)return result(false,"Unknown feature");
+        if(id.starts_with("hints.")&&hint_action_)return accept(hint_action_(id,0));
+        if(id=="gesture.enabled"){toggles_[id]=!toggled(id);return result(true,toggled(id)?"Arms follow force blasts and slams":"Power gestures off");}
+        if(id=="player.super_jump_high"){toggles_[id]=!toggled(id);return result(true,toggled(id)?"High jump on: real height, rare crash risk":"High jump off: safe, modest jumps");}
+        if(id=="player.neo_flight"){toggles_[id]=!toggled(id);return result(true,toggled(id)?"Neo flight on: double press jump in the air to fly":"Neo flight off");}
+        if(id=="player.super_jump_float"){toggles_[id]=!toggled(id);return result(true,toggled(id)?"Gravity is off while you hold jump after a super jump":"Held climb keeps normal gravity");}
+        if(id=="gesture.test"||id=="gesture.test_slam")return gesture_test_?accept(gesture_test_(id=="gesture.test_slam")):result(false,"Power gestures are unavailable");
         // A local rejection is checked before any adapter can stream, create,
         // or hand off an actor, including direct automation actions.
         if(const auto rejected=player_model_rejections_.find(id);rejected!=player_model_rejections_.end())return result(false,rejected->second);
@@ -750,6 +833,7 @@ public:
             catch(...){return result(false,"Current model favorite could not be read or saved");}
         }
         if(id=="jason.npc.clear"||id=="jason.npc.reset"||id=="jason.npc.status"||id=="jason.npc.exit")return experiment_?accept(experiment_(id)):result(false,"Jason NPC wardrobe research backend is not installed");
+        if(id.starts_with("sandbox.key."))return result(true,"Press a new key. Esc cancels. Keys the game already uses, including F, stay with the game.");
         if(id.starts_with("sandbox.")){
             if(!sandbox_)return result(false,"Sandbox controller is not configured");
             SandboxResult reply;
@@ -757,12 +841,13 @@ public:
             if(id=="sandbox.noclip")reply=sandbox_->set_noclip(!toggled(id),clock_);
             else if(id=="sandbox.free_camera")reply=sandbox_->set_free_camera(!toggled(id),clock_);
             else if(id=="sandbox.shortcuts"){toggles_[id]=!toggled(id);if(!toggled(id)){if(sandbox_arm_)sandbox_arm_(false);if(sandbox_->mode()==SandboxController::Mode::Telekinesis)sandbox_->stop(clock_);}return result(true,toggled(id)?"Telekinesis controls available: F2 or both sticks toggle the mode":"Telekinesis controls off; any held target is being released");}
-            else if(id=="sandbox.armed"){const bool wanted=!toggled(id);if(!sandbox_arm_||!sandbox_arm_(wanted))return result(false,"Telekinesis controls are not ready; enable them in Tools");if(!wanted&&sandbox_->mode()==SandboxController::Mode::Telekinesis)sandbox_->stop(clock_);return result(true,wanted?"Telekinesis mode on: O/A grab, U/X throw, N/Y pull":"Telekinesis mode off; normal game controls restored");}
+            else if(id=="sandbox.armed"){const bool wanted=!toggled(id);if(!sandbox_arm_||!sandbox_arm_(wanted))return result(false,"Telekinesis controls are not ready; enable them in Tools");if(!wanted&&sandbox_->mode()==SandboxController::Mode::Telekinesis)sandbox_->stop(clock_);return result(true,wanted?"Powers on. On-screen hints show the buttons that fire each power.":"Telekinesis mode off; normal game controls restored");}
             else if(id=="sandbox.hold"){if(sandbox_arm_&&!toggled("sandbox.armed")&&(!toggled("sandbox.shortcuts")||!sandbox_arm_(true)))return result(false,"Enable telekinesis controls before grabbing a target");reply=sandbox_->hold_target(clock_);}
             else if(id=="sandbox.release")reply=sandbox_->release_target(clock_);
             else if(id=="sandbox.pull")reply=sandbox_->pull_near(clock_);
             else if(id=="sandbox.throw")reply=sandbox_->release_target(clock_,static_cast<float>(number("sandbox.throw_speed")));
             else if(id=="sandbox.blast"){if(!force_blast_)return result(false,"Force blast is unavailable");const auto blast=force_blast_();return result(blast.ok,blast.message);}
+            else if(id=="sandbox.slam"){if(!force_slam_)return result(false,"Force slam is unavailable");const auto slam=force_slam_();return result(slam.ok,slam.message);}
             else if(id=="sandbox.stop"){if(sandbox_arm_)sandbox_arm_(false);reply=sandbox_->stop(clock_);}
             else if(id=="sandbox.recover")reply=sandbox_->recover(clock_);
             else return result(false,"Adjust the sandbox value with arrows");
@@ -861,6 +946,7 @@ public:
             if(!travel_.owned_cleanup_recoverable()&&(appearance_busy_||appearance_diagnostic_pending()||features_.active()||owned_armor_.active()||armor_profile_.active()))return result(false,"Wait for the current operation before freeze recovery");
             const bool accepted=travel_.unfreeze(clock_);return result(accepted,travel_.message());
         }
+        if(id=="teleport.reticle")return reticle_travel_action_?accept(reticle_travel_action_()):result(false,"Reticle travel is unavailable");
         if(id=="teleport.waypoint"){
             if(appearance_busy_||appearance_diagnostic_pending())return result(false,"Wait for the appearance operation before travelling");
             const bool accepted=travel_.start(clock_);
@@ -928,7 +1014,12 @@ public:
         if(id=="vehicle.hop"){if(!vehicle_hop_)return result(false,"Vehicle jump is unavailable");const auto hop=vehicle_hop_();return result(hop.ok,hop.message);}
         if(id=="player.refill_stamina"){const auto refill=cheats_.refill_stamina(clock_);return result(refill.ok,refill.message);}
         if(id=="tests.spawn.target")return live_test_spawn_?accept(live_test_spawn_()):result(false,"Test target creation is unavailable");
-        if(id=="player.model.continue")return player_model_continue_?accept(player_model_continue_()):result(false,"No model continuation is configured");
+        if(id=="tests.flight.toggle")return flight_toggle_?accept(flight_toggle_()):result(false,"Neo flight is unavailable");        if(id=="player.model.continue")return player_model_continue_?accept(player_model_continue_()):result(false,"No model continuation is configured");
+        if(id=="player.animal.charge")return animal_charge_action_?accept(animal_charge_action_()):result(false,"Animal charge controller unavailable");
+        if(id=="player.animal.attack")return animal_attack_action_?accept(animal_attack_action_()):result(false,"Animal attack controller unavailable");
+        if(id=="player.animal.cancel")return animal_attack_cancel_?accept(animal_attack_cancel_()):result(false,"No animal attack controller");
+        if(id=="player.animal.intimidation")return animal_intimidation_set_?accept(animal_intimidation_set_(!toggled(id))):result(false,"Animal intimidation unavailable");
+        if(id=="player.animal.reactions")return animal_reaction_action_?accept(animal_reaction_action_()):result(false,"Animal reaction observation unavailable");
         if(id=="player.model.attacks")return player_model_attacks_?accept(player_model_attacks_()):result(false,"Model attack-loadout installation is unavailable");
         if(id=="player.model.status")return result(true,player_model_status_?player_model_status_():"Player-model switching is unavailable");
         if(id=="player.model.recover")return player_model_recover_?accept(player_model_recover_()):result(false,"No model recovery is configured");
@@ -1000,6 +1091,7 @@ public:
             ped=slot_value<Entity>(port_.call("PLAYER_PED_ID",{}));if(!ped)return result(false,"No current player; wait for loading");
         }
         if(id=="player.repair"){port_.call("CLEAR_PED_BLOOD_DAMAGE",{ped.lo,ped.hi});return result(true,"Blood cleanup requested; permanent model damage and clothing changes are separate");}
+        if(id=="world.doors"){if(!nearby_doors_set_)return result(false,"Nearby-door service is unavailable");return accept(nearby_doors_set_(!toggled(id)));}
         if(id=="world.weather.random"){port_.call("SET_RANDOM_WEATHER_TYPE",{0,0});return result(true,"Native weather change requested; story weather may override it");}
         if(id=="world.weather.reset"){port_.call("CLEAR_OVERRIDE_WEATHER",{});port_.call("CLEAR_WEATHER_TYPE_PERSIST",{});return result(true,"Weather overrides cleared");}
         if(id=="player.heal"||id=="player.sethealth"){
@@ -1028,13 +1120,16 @@ public:
             port_.call("SET_MAX_WANTED_LEVEL",{static_cast<std::uint64_t>(number("wanted.cap"))});
             return result(true,"Wanted cap readback: "+std::to_string(port_.call("GET_MAX_WANTED_LEVEL",{})[0]));
         }
+        if(id=="wanted.set"){
+            if(!wanted_level_set_)return result(false,"Wanted-level control unavailable");const auto response=wanted_level_set_(static_cast<unsigned>(number("wanted.level")));return result(response.ok,response.message);
+        }
         if(id=="wanted.never"){
             if(!toggled(id))old_cap_=static_cast<int>(port_.call("GET_MAX_WANTED_LEVEL",{})[0]);
             toggles_[id]=!toggled(id);port_.call("SET_MAX_WANTED_LEVEL",{static_cast<std::uint64_t>(toggled(id)?0:old_cap_)});
             if(toggled(id))port_.call("CLEAR_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi});
             return result(true,toggled(id)?"Never wanted requested ON":"Original wanted cap restored");
         }
-        if(id=="wanted.clear"){port_.call("CLEAR_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi});return result(true,"Wanted readback: "+std::to_string(port_.call("GET_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi})[0]));}
+        if(id=="wanted.clear"){if(wanted_level_set_){const auto response=wanted_level_set_(0);return result(response.ok,response.message);}port_.call("CLEAR_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi});return result(true,"Wanted readback: "+std::to_string(port_.call("GET_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi})[0]));}
         if(id=="wanted.read")return result(true,"Wanted: "+std::to_string(port_.call("GET_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi})[0])+" cap: "+std::to_string(port_.call("GET_MAX_WANTED_LEVEL",{})[0]));
         if(id=="player.read"){
             const auto actual=port_.call("GET_ENTITY_HEALTH",{ped.lo,ped.hi})[0];
@@ -1153,13 +1248,31 @@ public:
     const LocationBookmarks& bookmarks()const{return bookmarks_;}
     void configure_sandbox(SandboxController* controller){sandbox_=controller;if(sandbox_)sandbox_->hold_distance(static_cast<float>(numbers_["sandbox.distance"]));}
     void configure_sandbox_observer(std::function<ActionResult()> observer){sandbox_observe_=std::move(observer);}
+    void configure_nearby_doors(std::function<bool()> enabled,std::function<ActionResult(bool)> set,std::function<std::string()> blocked){nearby_doors_enabled_=std::move(enabled);nearby_doors_set_=std::move(set);nearby_doors_blocked_=std::move(blocked);}
+    void configure_animal_intimidation(std::function<bool()> enabled,std::function<ActionResult(bool)> set){animal_intimidation_enabled_=std::move(enabled);animal_intimidation_set_=std::move(set);}
+    void configure_animal_charge(std::function<ActionResult()> charge){animal_charge_action_=std::move(charge);}
+    void configure_animal_attack(std::function<ActionResult()> attack,std::function<ActionResult()> cancel,std::function<ActionResult()> reactions={}){animal_attack_action_=std::move(attack);animal_attack_cancel_=std::move(cancel);animal_reaction_action_=std::move(reactions);}
+    void configure_reticle_travel(std::function<ActionResult()> action){reticle_travel_action_=std::move(action);}
     void configure_model_attacks(std::function<ActionResult()> action){player_model_attacks_=std::move(action);}
     void configure_live_tests(std::function<ActionResult()> spawn,std::function<ActionResult()> continuation){live_test_spawn_=std::move(spawn);player_model_continue_=std::move(continuation);}
-    void configure_sandbox_controls(std::function<bool()> read,std::function<bool(bool)> write){sandbox_armed_=std::move(read);sandbox_arm_=std::move(write);}
+    void configure_flight_toggle(std::function<ActionResult()> toggle){flight_toggle_=std::move(toggle);}    void configure_sandbox_controls(std::function<bool()> read,std::function<bool(bool)> write){sandbox_armed_=std::move(read);sandbox_arm_=std::move(write);}
+    void set_key_caption(std::function<std::string(std::string_view)> caption){key_caption_=std::move(caption);}
+    void configure_gesture_test(std::function<ActionResult(bool)> test){gesture_test_=std::move(test);}
+    void configure_control_hint_hooks(std::function<std::string(std::string_view)> caption,std::function<std::string(std::string_view)> description,std::function<ActionResult(const std::string&,int)> action){
+        hint_caption_=std::move(caption);hint_description_=std::move(description);hint_action_=std::move(action);
+    }
+    // One read-only row per hint in the file, after the settings rows.
+    void configure_control_hints(std::vector<std::pair<std::string,std::string>> live){
+        auto& rows=pages_["sandbox.hints"];rows=control_hint_settings();
+        for(auto& [id,label]:live)rows.push_back({std::move(id),std::move(label),Kind::Info});
+        reconcile_navigation();
+    }
     void configure_powers(std::function<ActionResult()> blast,std::function<std::string()> blast_blocked,
         std::function<bool()> jump_enabled,std::function<ActionResult(bool)> jump_set,std::function<std::string()> jump_blocked){
         force_blast_=std::move(blast);force_blast_blocked_=std::move(blast_blocked);super_jump_enabled_=std::move(jump_enabled);super_jump_set_=std::move(jump_set);super_jump_blocked_=std::move(jump_blocked);
     }
+    void configure_force_slam(std::function<ActionResult()> run,std::function<std::string()> blocker){force_slam_=std::move(run);force_slam_blocked_=std::move(blocker);}
+    void configure_wanted_level(std::function<ActionResult(unsigned)> set,std::function<std::optional<unsigned>()> read,std::function<std::string()> blocked={}){wanted_level_set_=std::move(set);wanted_level_read_=std::move(read);wanted_level_blocked_=std::move(blocked);}
     void configure_world_profile(std::function<bool()> profile){world_vehicle_.configure(std::move(profile));}
     void configure_air_dash(std::function<bool()> enabled,std::function<ActionResult(bool)> set,std::function<std::string()> blocked){air_dash_enabled_=std::move(enabled);air_dash_set_=std::move(set);air_dash_blocked_=std::move(blocked);}
     void configure_air_steering(std::function<bool()> enabled,std::function<ActionResult(bool)> set,std::function<std::string()> blocked){air_steering_enabled_=std::move(enabled);air_steering_set_=std::move(set);air_steering_blocked_=std::move(blocked);}
@@ -1197,8 +1310,8 @@ public:
         std::erase_if(pages_,[](const auto& page){return page.first.starts_with("character.playas.group.");});player_model_titles_.clear();
         const std::string base="character.playas",animals=base+".animals",people=base+".people",favorites=base+".favorites",search=base+".search",advanced=base+".advanced",unknown=base+".unidentified",creatures=base+".creatures",unavailable=base+".unavailable";
         player_model_titles_={{animals,"Animals"},{people,"People"},{favorites,"Favorites"},{search,search_query_.empty()?"Search named models":"Models: "+search_query_},{advanced,"Model / Advanced"},{unknown,"Unidentified models"},{creatures,"Unclassified creatures"},{unavailable,"Unavailable models"}};
-        pages_[base]={{favorites,"Favorites",Kind::Page},{animals,"Animals",Kind::Page},{people,"People",Kind::Page},{search,"Search models",Kind::Page},{"player.model.restore","Restore original player",Kind::Action,{},true},{advanced,"Advanced",Kind::Page}};
-        pages_[advanced]={{unavailable,"Unavailable models",Kind::Page},{unknown,"Unidentified models",Kind::Page},{creatures,"Unclassified creatures",Kind::Page},{"player.model.status","Model change status",Kind::Action},{"player.model.attacks","Restore model attack loadout",Kind::Action,{},true},{"player.model.recover","Reconcile pending change",Kind::Action},{"player.model.continue","Continue accepted change",Kind::Action,{},true}};
+        pages_[base]={{"player.animal.attack","Attack nearby NPC",Kind::Action,{},true},{"player.animal.charge","Charge nearby NPC",Kind::Action,{},true},{"player.animal.cancel","Cancel animal attack",Kind::Action},{"player.animal.intimidation","Animal intimidation",Kind::Toggle,{},true},{favorites,"Favorites",Kind::Page},{animals,"Animals",Kind::Page},{people,"People",Kind::Page},{search,"Search models",Kind::Page},{"player.model.restore","Restore original player",Kind::Action,{},true},{advanced,"Advanced",Kind::Page}};
+        pages_[advanced]={{"player.animal.reactions","Check nearby reactions",Kind::Action},{unavailable,"Unavailable models",Kind::Page},{unknown,"Unidentified models",Kind::Page},{creatures,"Unclassified creatures",Kind::Page},{"player.model.status","Model change status",Kind::Action},{"player.model.attacks","Restore model attack loadout",Kind::Action,{},true},{"player.model.recover","Reconcile pending change",Kind::Action},{"player.model.continue","Continue accepted change",Kind::Action,{},true}};
         pages_[animals].clear();pages_[people].clear();pages_[favorites].clear();pages_[search].clear();pages_[unknown].clear();pages_[creatures].clear();pages_[unavailable].clear();
         std::map<std::string,std::vector<UserModel>> groups;std::vector<UserModel> favorite_models;
         auto display=[](const UserModel& m){return m.family_label.empty()?m.label:m.family_label+(m.variant_label.empty()?"":" / "+m.variant_label);};
@@ -1264,6 +1377,7 @@ public:
         if(accepted){saved_=travel_.origin();has_saved_=true;}return result(accepted,travel_.message());
     }
     void configure_navigation(std::function<bool()> qualified){travel_.configure(std::move(qualified));}
+    void configure_navigation_deferred_moves(std::function<bool()> qualified,std::function<std::uint64_t()> clock){travel_.configure_bounded_deferred_moves(std::move(qualified),std::move(clock));}
     void configure_navigation_owner(std::function<bool(std::uint32_t)> enter,std::function<void()> leave,std::function<bool()> qualified,std::function<std::optional<std::uint32_t>(std::uint32_t)> lookup={},std::function<void()> request_owner_tick={}){travel_.configure_owner_context(std::move(enter),std::move(leave),std::move(qualified),std::move(lookup),std::move(request_owner_tick));}
     void configure_benchmark(std::function<bool()> qualified){benchmark_.configure(std::move(qualified));}
     void configure_benchmark_storage(BenchmarkScene::Save save,BenchmarkScene::Load load){benchmark_.configure_storage(std::move(save),std::move(load));}
@@ -1344,9 +1458,9 @@ private:
         group("character.health","Health & stamina",{"player.heal","player.refill_stamina","player.repair","player.god","player.autoheal","player.stamina"});
         pages_["character.health"].push_back({"character.health.advanced","Advanced",Kind::Page});
         group("character.health.advanced","Health / Advanced",{"player.health","player.sethealth","player.read"});
-        group("character.movement","Movement & powers",{"sandbox.telekinesis","player.super_jump","player.air_dash","player.air_steering","sandbox"});
+        group("character.movement","Movement & powers",{"sandbox.telekinesis","player.super_jump","player.super_jump_speed","player.super_jump_hold","player.super_jump_forward","player.super_jump_high","player.super_jump_launch","player.super_jump_float","player.neo_flight","player.flight_speed","player.flight_mode","player.air_dash","player.air_dash_count","player.air_steering","sandbox"});
         for(auto& row:pages_["character.movement"]){if(row.id=="sandbox.telekinesis")row.label="Telekinesis";if(row.id=="sandbox")row.label="Free movement & camera";}
-        group("wanted","Wanted level",{"wanted.clear","wanted.never","wanted.cap","wanted.apply"});
+        group("wanted","Wanted level",{"wanted.current","wanted.level","wanted.set","wanted.clear","wanted.never","wanted.cap","wanted.apply"});
         group("wanted.advanced","Wanted / Details",{"wanted.read"});pages_["wanted"].push_back({"wanted.advanced","Details",Kind::Page});
         // The appearance laboratories are still callable, but never intermixed
         // with supported model selection or health controls.
@@ -1367,13 +1481,15 @@ private:
         // item catalogs, never these transaction-oriented controls.
         group("sandbox","Free movement & camera",{"sandbox.noclip","sandbox.free_camera","sandbox.speed","sandbox.fov","sandbox.stop","sandbox.keys"});
         group("sandbox.advanced","Movement / Advanced",{"sandbox.recover","sandbox.observe"});pages_["sandbox"].push_back({"sandbox.advanced","Advanced",Kind::Page});
-        group("sandbox.telekinesis","Telekinesis",{"sandbox.armed","sandbox.hold","sandbox.release","sandbox.pull","sandbox.distance","sandbox.throw","sandbox.blast","sandbox.throw_speed","sandbox.stop","sandbox.telek_keys"});pages_["sandbox.telekinesis"].push_back({"sandbox.advanced","Advanced",Kind::Page});
+        group("sandbox.telekinesis","Telekinesis",{"sandbox.armed","sandbox.hold","sandbox.release","sandbox.pull","sandbox.distance","sandbox.throw","sandbox.blast","sandbox.slam","sandbox.throw_speed","sandbox.stop","sandbox.telek_keys","sandbox.hints","sandbox.gestures","sandbox.keyboard"});pages_["sandbox.telekinesis"].push_back({"sandbox.advanced","Advanced",Kind::Page});
         group("world.time","Time of day",{"world.hour","world.minute","world.clock"});
         group("world.weather.controls","Weather",{"world.weather.random","world.weather.reset"});
         group("world.speed.controls","Game speed",{"world.speed","world.speedapply","world.normal"});
-        pages_["world"]={{"world.time","Time of day",Kind::Page},{"world.weather.controls","Weather",Kind::Page},{"world.speed.controls","Game speed",Kind::Page},{"world.controls.population","Population",Kind::Page},{"world.advanced","Advanced",Kind::Page}};
+        pages_["world"]={{"world.time","Time of day",Kind::Page},{"world.weather.controls","Weather",Kind::Page},{"world.speed.controls","Game speed",Kind::Page},{"world.controls.population","Population",Kind::Page},{"world.doors","Open nearby doors",Kind::Toggle},{"world.advanced","Advanced",Kind::Page}};
         group("world.advanced","World / Advanced",{"world.spawn","world.read"});
-        group("teleport","Teleport",{"teleport.waypoint","teleport.bookmarks","teleport.save","teleport.restore","teleport.cancel","teleport.unfreeze"});pages_["teleport"].push_back({"teleport.advanced","Advanced",Kind::Page});
+        pages_["teleport"].push_back({"teleport.reach","Reticle teleport reach (m)",Kind::Number,{},false,{},1000,20000,1000});numbers_["teleport.reach"]=16000;
+        pages_["teleport"].push_back({"teleport.stream_wait","Distant ground wait per step (ms)",Kind::Number,{},false,{},200,3000,100});numbers_["teleport.stream_wait"]=600;
+        group("teleport","Teleport",{"teleport.waypoint","teleport.reticle","teleport.reach","teleport.stream_wait","teleport.bookmarks","teleport.save","teleport.restore","teleport.cancel","teleport.unfreeze"});pages_["teleport"].push_back({"teleport.advanced","Advanced",Kind::Page});
         group("teleport.advanced","Teleport / Advanced",{"teleport_coords","teleport.casino"});
         group("teleport_coords","Coordinates",{"teleport.x","teleport.y","teleport.z","teleport.apply","teleport.applyground","teleport.note"});
         pages_["tools"]={{"saves","Save tools (experimental)",Kind::Page},{"tools.options","Controls & options",Kind::Page},{"about","About ProjectMandy",Kind::Page},{"tools.advanced","Advanced",Kind::Page}};
@@ -1403,7 +1519,7 @@ private:
         group("diagnostics.benchmark","Benchmark tools",{"benchmark.capture","benchmark.return","benchmark.check","benchmark.cancel","benchmark.import","benchmark.export"});
         group("diagnostics","Diagnostics",{"diagnostics.probe","diagnostics.capabilities","diagnostics.status","diagnostics.note"});pages_["diagnostics"].push_back({"diagnostics.benchmark","Benchmark tools",Kind::Page});
         group("tools.live_tests.models","Model tests",{"character.playas","player.model.status","player.model.attacks","player.model.continue","player.model.recover"});
-        group("tools.live_tests.powers","Power tests",{"tests.spawn.target","sandbox.observe","sandbox.telekinesis","sandbox.stop"});
+        group("tools.live_tests.powers","Power tests",{"tests.spawn.target","tests.flight.toggle","sandbox.observe","sandbox.telekinesis","sandbox.stop"});
         group("tools.live_tests.travel","Travel tests",{"teleport_coords","teleport.unfreeze","vehicle"});
         pages_["tools.live_tests"]={{"tools.live_tests.models","Models",Kind::Page},{"tools.live_tests.powers","Powers",Kind::Page},{"tools.live_tests.travel","Travel & vehicles",Kind::Page},{"tests.note","Explicit tests only; pending actions are never resent",Kind::Info}};
         // Retain removed presentation rows for typed automation. Moving an
@@ -1617,13 +1733,24 @@ private:
     bool open_{},has_saved_{},model_rebuild_lab_{},npc_wardrobe_lab_{};std::string last_{"Project Mandy ready; F4 opens the menu"};
     PlayerHealthSnapshot health_snapshot_{};std::uint64_t health_revision_{};
     Vec3 saved_{};float heading_{};int old_cap_{6};std::vector<std::string> summary_;LocationBookmarks bookmarks_;WorldVehicleControls world_vehicle_{port_};
-    SandboxController* sandbox_{};std::function<bool()> sandbox_armed_;std::function<bool(bool)> sandbox_arm_;std::map<std::string,UserModel> user_models_;std::function<ActionResult(const UserModel&,std::uint64_t)> model_spawn_;
+    SandboxController* sandbox_{};std::function<bool()> sandbox_armed_;std::function<bool(bool)> sandbox_arm_;std::function<std::string(std::string_view)> key_caption_,hint_caption_,hint_description_;std::function<ActionResult(const std::string&,int)> hint_action_;std::function<ActionResult(bool)> gesture_test_;
+    static std::vector<Row> control_hint_settings(){
+        return {{"hints.file","Hint file",Kind::Info},{"hints.reload","Reload the hint file"},{"hints.contextual","Contextual list",Kind::Toggle},
+            {"hints.contextual_limit","Contextual limit",Kind::Number,{},false,{},1,12,1},
+            {"hints.one_per_button","One hint per button",Kind::Toggle},{"hints.max","Most hints shown",Kind::Number,{},false,{},1,12,1},
+            {"hints.poll","Refresh (ms)",Kind::Number,{},false,{},50,1000,50},{"hints.save","Save these settings to the hint file"},{"hints.defaults","Restore the default hint file"}};
+    }std::map<std::string,UserModel> user_models_;std::function<ActionResult(const UserModel&,std::uint64_t)> model_spawn_;
     std::map<std::string,std::string> player_model_titles_;
     std::vector<UserModel> player_model_choices_;std::vector<std::uint64_t> player_model_favorites_;bool model_favorites_configured_{};std::function<void(const std::vector<std::uint64_t>&)> model_favorites_save_;
-    std::function<ActionResult()> force_blast_;std::function<std::string()> force_blast_blocked_;std::function<bool()> super_jump_enabled_;std::function<ActionResult(bool)> super_jump_set_;std::function<std::string()> super_jump_blocked_;
-    std::function<ActionResult()> sandbox_observe_,live_test_spawn_,player_model_continue_,player_model_attacks_;
+    std::function<ActionResult()> force_blast_,force_slam_;std::function<std::string()> force_blast_blocked_,force_slam_blocked_;std::function<bool()> super_jump_enabled_;std::function<ActionResult(bool)> super_jump_set_;std::function<std::string()> super_jump_blocked_;
+    std::function<ActionResult(unsigned)> wanted_level_set_;std::function<std::optional<unsigned>()> wanted_level_read_;std::function<std::string()> wanted_level_blocked_;
+    std::function<bool()> animal_intimidation_enabled_;std::function<ActionResult(bool)> animal_intimidation_set_;
+    std::function<ActionResult()> animal_attack_action_,animal_attack_cancel_,animal_reaction_action_,animal_charge_action_;
+    std::function<ActionResult()> reticle_travel_action_;
+    std::function<ActionResult()> sandbox_observe_,live_test_spawn_,player_model_continue_,player_model_attacks_,flight_toggle_;
     std::uint64_t vehicle_resume_at_{};std::function<std::string(const std::string&)> motion_guard_;
     std::function<bool()> air_steering_enabled_;std::function<ActionResult(bool)> air_steering_set_;std::function<std::string()> air_steering_blocked_;
+    std::function<bool()> nearby_doors_enabled_;std::function<ActionResult(bool)> nearby_doors_set_;std::function<std::string()> nearby_doors_blocked_;
     std::function<bool()> air_dash_enabled_;std::function<ActionResult(bool)> air_dash_set_;std::function<std::string()> air_dash_blocked_;
     std::function<ActionResult()> vehicle_hop_;std::function<std::string()> vehicle_hop_blocked_;
     std::map<std::string,std::uint64_t> player_models_;

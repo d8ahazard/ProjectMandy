@@ -5,7 +5,7 @@ private stage; it never copies/mutates the baseline cache. plan is read-only.
 run is the explicit process-start entry point used by a supervising launcher.
 """
 from __future__ import annotations
-import argparse, configparser, datetime, json, os, re, shutil, subprocess, time, sys, uuid
+import argparse, configparser, datetime, hashlib, json, os, re, shutil, subprocess, time, sys, uuid
 from pathlib import Path
 from pm_runtime import active_titles, identity, private_path, private_output, read_json, sha256, write_json
 from pm_larp_addon import addon_environment,stage_prepared_metadata
@@ -47,6 +47,42 @@ def planned_capabilities(profile,reviewed):
 
 def clean_environment(inherited):
     return {k:v for k,v in inherited.items() if not k.upper().startswith(PREFIXES)}
+
+def diagnostic_input_script(profile,mode,explicit):
+    """Private declarative native PAD replay, never inherited renderer flags."""
+    if 'diagnostic_input_script' not in profile:return None
+    if mode!='play':raise ValueError('Diagnostic input script is play-only')
+    if explicit.get('PROJECTMANDY_PUBLIC_RELEASE')=='1':raise ValueError('Public releases cannot use a diagnostic input script')
+    if explicit.get('PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE')!='1':raise ValueError('Diagnostic input script requires the explicit diagnostic action lease')
+    value=profile['diagnostic_input_script']
+    if not isinstance(value,dict) or set(value)!={'path','sha256'}:raise ValueError('Diagnostic input script requires exact path and sha256 fields')
+    name=value['path'];expected=value['sha256']
+    if not isinstance(name,str) or not name or '\0' in name or not Path(name).is_absolute():raise ValueError('Diagnostic input script path must be explicit and absolute')
+    if not isinstance(expected,str) or not re.fullmatch(r'[0-9a-f]{64}',expected):raise ValueError('Diagnostic input script SHA must be lowercase sha256')
+    path=private_path(name)
+    if not path.is_file():raise ValueError('Diagnostic input script is missing or is not a file')
+    with path.open('rb') as source:raw=source.read(65537)
+    if not raw or len(raw)>65536:raise ValueError('Diagnostic input script must be nonempty and at most64KiB')
+    try:text=raw.decode('utf-8-sig')
+    except UnicodeDecodeError as error:raise ValueError('Diagnostic input script must be UTF-8 text')from error
+    if '\0' in text:raise ValueError('Diagnostic input script contains a NUL')
+    digest=hashlib.sha256(raw).hexdigest()
+    if digest!=expected:raise ValueError('Diagnostic input script SHA changed')
+    return {'path':str(path),'sha256':digest,'bytes':len(raw),'timing':'native runtime input-release clock; script grammar validated by runtime','scope':'private diagnostic native PAD replay; no OS input or physical foreground-guard changes'}
+
+def diagnostic_live_input(profile,mode,explicit):
+    """Private append-only native PAD channel for a local agent; same guards as the replay script."""
+    if 'diagnostic_live_input' not in profile:return None
+    if mode!='play':raise ValueError('Diagnostic live input is play-only')
+    if explicit.get('PROJECTMANDY_PUBLIC_RELEASE')=='1':raise ValueError('Public releases cannot use diagnostic live input')
+    if explicit.get('PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE')!='1':raise ValueError('Diagnostic live input requires the explicit diagnostic action lease')
+    value=profile['diagnostic_live_input']
+    if not isinstance(value,dict) or set(value)!={'path'}:raise ValueError('Diagnostic live input requires exactly a path field')
+    name=value['path']
+    if not isinstance(name,str) or not name or '\0' in name or not Path(name).is_absolute():raise ValueError('Diagnostic live input path must be explicit and absolute')
+    path=private_path(name)
+    if path.exists() and not path.is_file():raise ValueError('Diagnostic live input path is not a file')
+    return {'path':str(path),'grammar':'runtime live steps: now|+<seconds>s then press/down/up/stick/trigger','scope':'private diagnostic native PAD on slot 0; no OS input or foreground changes'}
 
 def inventory(root):
     return [{'path':p.relative_to(root).as_posix(),'bytes':p.stat().st_size,'sha256':sha256(p)}
@@ -255,6 +291,14 @@ def plan(profile,mode='play',inherited=None,*,catalog_pending=False):
         if capture.exists() and not capture.is_dir():raise ValueError('Capture output is not a directory')
         for protected in (package,baseline,data,cache)+((pack,) if pack else ()):disjoint_output(capture,protected)
         explicit['LARP_CAPTURE']=str(capture)
+    replay=diagnostic_input_script(profile,mode,explicit)
+    if replay:
+        explicit['LARP_INPUT_SCRIPT']=replay['path']
+        explicit['LARP_LOG']+=',larp_hle::modules::gameinput::script=debug'
+    live=diagnostic_live_input(profile,mode,explicit)
+    if live:
+        explicit['LARP_INPUT_LIVE']=live['path']
+        if 'gameinput::script' not in explicit['LARP_LOG']:explicit['LARP_LOG']+=',larp_hle::modules::gameinput::script=debug'
     env.update(explicit)
     game=Path(profile['game'])/'game_scarlett_master.exe'
     if not game.is_file():raise ValueError('Game executable absent')
@@ -268,6 +312,7 @@ def plan(profile,mode='play',inherited=None,*,catalog_pending=False):
     return {'version':1,'backend':reviewed.backend,'release':reviewed.name,'mode':mode,
             'argv':argv,'launcher_settings':selected,
             'cwd':str(package),'env':env,'explicit_env':explicit,'settings':settings,
+            'diagnostic_input_script':replay,'diagnostic_live_input':live,
             'capabilities':planned_capabilities(profile,reviewed),'engine':profile['engine'],
             'native_extension_required':profile.get('auto_start') is True and mode=='play',
             'addon':addon_receipt,'persistent_preparation':persistent,'persistent_preload':continuing_preload,
@@ -416,6 +461,10 @@ def _start(profile,mode,run_dir):
     if run_dir.exists():raise ValueError('New run directory required')
     run_dir.mkdir(parents=True);Path(spec['cache']).mkdir(parents=True,exist_ok=True)
     if spec['capture']['enabled']:Path(spec['capture']['directory']).mkdir(parents=True,exist_ok=True)
+    if spec.get('diagnostic_input_script'):diagnostic_input_script(profile,mode,spec['explicit_env'])
+    if spec.get('diagnostic_live_input'):
+        live=Path(diagnostic_live_input(profile,mode,spec['explicit_env'])['path'])
+        live.parent.mkdir(parents=True,exist_ok=True);live.touch(exist_ok=True)
     with (run_dir/'stdout.log').open('wb') as out,(run_dir/'stderr.log').open('wb') as err:
         process=subprocess.Popen(spec['argv'],cwd=spec['cwd'],env=spec['env'],stdout=out,stderr=err)
     receipt={k:v for k,v in spec.items() if k!='env'}

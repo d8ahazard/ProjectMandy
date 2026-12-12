@@ -606,27 +606,44 @@ void telekinesis_menu_contract_tests(){
     menu.configure_sandbox_controls([&]{return armed;},[&](bool value){armed=value;return true;});
     unsigned observations{};menu.configure_sandbox_observer([&]{++observations;return ActionResult{true,"Explicit readback captured"};});
     check(menu.activate("sandbox.observe").ok&&observations==1&&!port.held&&menu.last()=="Explicit readback captured","read-only observer dispatches once without experimental mutation permission and updates the footer");
-    unsigned blasts{};bool jumping{};
+    unsigned blasts{},slams{};bool jumping{};std::string slam_blocker;
     menu.configure_powers([&](){++blasts;return ActionResult{true,"One test pulse queued"};},[]{return std::string{};},[&]{return jumping;},[&](bool on){jumping=on;return ActionResult{true,on?"Jump enabled":"Jump off"};},[]{return std::string{};});
     check(menu.set_page("character.movement")&&menu.activate("sandbox.telekinesis").ok&&menu.page_title()=="Telekinesis","telekinesis opens in Character movement and powers");
     const auto row=[&](std::string_view id)->const Row*{for(const auto& r:menu.rows())if(r.id==id)return &r;return nullptr;};
+    check(menu.rows().size()==15&&row("sandbox.gestures")&&row("sandbox.blast")&&row("sandbox.slam")&&row("sandbox.slam")->label=="Force slam","one ordinary Force slam action joins the stable Telekinesis hierarchy");
+    {check(menu.activate("sandbox.gestures").ok&&menu.page_title()=="Power gestures","power gestures open under Telekinesis");check(menu.toggled("gesture.enabled")&&menu.number("gesture.ms")==450&&row("gesture.test")&&row("gesture.mode"),"power gestures default on with tunable timing");
+     check(!menu.activate("gesture.test").ok,"the gesture test reports unavailable without a plugin hook");
+     bool slam=false;menu.configure_gesture_test([&](bool s){slam=s;return ActionResult{true,"played"};});check(menu.activate("gesture.test_slam").ok&&slam,"the slam test reaches the plugin hook");
+     check(menu.activate("gesture.enabled").ok&&!menu.toggled("gesture.enabled"),"gestures switch off from the menu");menu.activate("gesture.enabled");menu.back();}
+    check(row("sandbox.hints")&&row("sandbox.hints")->kind==Kind::Page&&row("sandbox.keyboard"),"control hints and keyboard pages sit under Telekinesis");
+    check(!menu.activate("sandbox.slam").ok&&slams==0,"unconfigured slam never dispatches");
+    menu.configure_force_slam([&]{++slams;return ActionResult{true,"One slam queued"};},[&]{return slam_blocker;});
+    check(!menu.activate("sandbox.slam").ok&&slams==0,"slam requires explicit experimental opt-in");
+    {Trainer detached(native);detached.configure_force_slam([&]{++slams;return ActionResult{true,"unexpected"};},[]{return std::string{};});detached.activate("settings.experimental");check(!detached.activate("sandbox.slam").ok&&slams==0,"slam requires a configured shared sandbox before invoking its backend");}
     check(row("sandbox.hold")&&row("sandbox.release")&&row("sandbox.pull")&&row("sandbox.throw"),"grab, drop, pull and throw have direct named actions");
     check(row("sandbox.armed")&&!menu.toggled("sandbox.armed")&&menu.toggled("sandbox.shortcuts"),"telekinesis starts disarmed with an explicit shared-device mode switch");
     check(!row("sandbox.shortcuts"),"global binding preference stays under Tools rather than duplicating the ordinary mode switch");
     check(menu.set_number("sandbox.distance",2.5)&&controller.hold_distance()==2.5f,"distance supports half-metres without a separate Apply action");
-    check(!menu.set_number("sandbox.distance",1)&&!menu.set_number("sandbox.distance",501)&&controller.hold_distance()==2.5f,"invalid distance does not change the live hold distance");
+    check(!menu.set_number("sandbox.distance",1)&&!menu.set_number("sandbox.distance",telekinesis_range_metres+1)&&controller.hold_distance()==2.5f,"invalid distance does not change the live hold distance");
     check(menu.set_number("sandbox.distance",150)&&controller.hold_distance()==150.f,"F4 preserves long-range hold distances instead of snapping them to40metres");
     check(!menu.activate("sandbox.hold").ok&&!port.held,"starting telekinesis still requires experimental permission");
     menu.activate("settings.experimental");menu.advance(100);
+    slam_blocker="Finish the current slam first";
+    check(!menu.activate("sandbox.slam").ok&&slams==0&&menu.last()==slam_blocker,"slam callback blocker refuses without a second intent");
+    slam_blocker.clear();menu.set_appearance_busy(true);
+    check(!menu.activate("sandbox.slam").ok&&slams==0,"slam respects current player-operation exclusion");menu.set_appearance_busy(false);
+    check(menu.activate("sandbox.slam").ok&&slams==1&&menu.last()=="One slam queued","stable slam action invokes its callback once and publishes one result");
     check(menu.activate("sandbox.blast").ok&&blasts==1&&menu.last()=="One test pulse queued","force blast submits once through the shared menu action and updates its footer");
     check(menu.activate("player.super_jump").ok&&jumping&&menu.toggled("player.super_jump"),"normal-jump boost exposes the authoritative enabled state");
     check(menu.activate("sandbox.hold").ok&&port.held&&armed,"stable automation grab action arms the input mode and starts the controller");
     controller.advance(116);controller.hold_distance(12.25f);
-    check(!menu.activate("sandbox.blast").ok&&blasts==1,"blast cannot overlap an owned telekinesis target");
+    check(menu.activate("sandbox.slam").ok&&slams==2,"held target can reach the slam callback that owns release-before-action handoff");
+    check(menu.activate("sandbox.blast").ok&&blasts==2,"held target can reach the blast callback that owns release-before-action handoff");
     check(menu.number("sandbox.distance")==12.25&&menu.suffix(*row("sandbox.distance"))=="12.25","distance changed by gameplay controls remains visible in F4");
     check(menu.activate("sandbox.pull").ok&&menu.number("sandbox.distance")==2.5,"pull updates the actual controller and displayed value");
     menu.set_appearance_busy(true);
     check(menu.activate("sandbox.release").ok,"drop remains available while the held sandbox owns player-operation exclusion");
+    check(!menu.activate("sandbox.slam").ok&&slams==2&&!menu.activate("sandbox.blast").ok&&blasts==2,"already pending cleanup cannot dispatch either follow-up callback again");
     controller.advance(132);controller.advance(250);menu.set_appearance_busy(false);
     check(!controller.active()&&!port.held&&!port.object.frozen&&!port.object.collision_disabled,"menu drop restores the target's physics and releases manipulation");
     check(menu.activate("sandbox.hold").ok&&menu.activate("sandbox.shortcuts").ok&&!menu.toggled("sandbox.shortcuts"),"disabling shortcuts also requests cleanup of a held target");
@@ -665,6 +682,20 @@ void appearance_watch_tests(){
 }
 }
 void powers_menu_integration_tests(){
+    {
+        Mock native;mandy::Trainer wanted(native);check(wanted.set_page("wanted"),"wanted controls have one stable menu route");
+        const auto find=[&](std::string_view id)->const mandy::Row*{for(const auto& row:wanted.rows())if(row.id==id)return &row;return nullptr;};
+        check(find("wanted.current")&&find("wanted.current")->label=="Current wanted level"&&find("wanted.level")&&find("wanted.set")&&find("wanted.cap"),"actual current level, desired level, Apply and maximum cap are distinct controls");
+        check(!wanted.activate("wanted.set").ok,"unconfigured explicit wanted setter is unavailable rather than a successful no-op");
+        unsigned requests{},desired=99;std::optional<unsigned> observed=2;std::string blocked;
+        wanted.configure_wanted_level([&](unsigned value){++requests;desired=value;return mandy::ActionResult{true,"Wanted request queued once"};},[&]{return observed;},[&]{return blocked;});
+        const auto reads=native.calls.size();check(wanted.suffix(*find("wanted.current"))=="2"&&native.calls.size()==reads,"current level presentation uses cached data without native rendering calls");
+        check(wanted.set_number("wanted.level",6)&&!wanted.set_number("wanted.level",7)&&!wanted.set_number("wanted.level",3.5),"wanted selection accepts exact bounded integer levels");
+        check(wanted.activate("wanted.set").ok&&requests==1&&desired==6&&native.cap==6,"stable Apply action forwards selected level once without changing maximum cap");
+        blocked="One wanted request is awaiting readback";check(!wanted.activate("wanted.set").ok&&requests==1,"one pending wanted operation cannot dispatch again");blocked.clear();
+        check(wanted.activate("wanted.clear").ok&&requests==2&&desired==0,"existing Clear action shares the correlated zero-level path when configured");
+        observed.reset();check(wanted.suffix(*find("wanted.current"))=="unavailable","missing current observation is explicit rather than fabricated zero");
+    }
     Mock port;mandy::Trainer trainer(port);trainer.activate("settings.experimental");
     bool dash{};trainer.configure_air_dash([&]{return dash;},[&](bool on){dash=on;return mandy::ActionResult{true,"Dash setting changed"};},[]{return std::string{};});
     check(trainer.activate("player.air_dash").ok&&dash,"Air dash uses the shared menu action");
@@ -682,13 +713,27 @@ void powers_menu_integration_tests(){
     unsigned continued{};trainer.configure_live_tests([]{return mandy::ActionResult{true,"Target queued"};},[&]{++continued;return mandy::ActionResult{true,"Same intent"};});check(trainer.activate("player.model.continue").ok&&continued==1&&changes==1,"explicit continuation remains reachable during a pending model without resubmitting it");
     pending=false;trainer.back();check(trainer.page()=="character.playas","Model search Back returns to model categories");trainer.back();check(trainer.page()=="character.models","Model root Back returns to Models and animals");trainer.back();check(trainer.page()=="character","Models Back returns to Character");
     trainer.configure_player_models({{"ped","Raccoon (installed species)",0x123456789abc0010ull,"Animals / Mammals"},{"ped","Bald Eagle",0x123456789abc0011ull,"Animals / Birds"},{"ped","Catfish",0x123456789abc0012ull,"Animals / Fish"}},[](auto){return mandy::ActionResult{true,"Selected"};},[]{return mandy::ActionResult{true,"Restore"};},[]{return mandy::ActionResult{true,"Observe"};},[]{return std::string{};},[]{return std::string{};},[]{return false;});
+    const bool prior_experimental=trainer.toggled("settings.experimental");if(prior_experimental)trainer.activate("settings.experimental");
+    unsigned charge_calls{},attack_calls{};
+    check(!trainer.activate("player.animal.charge").ok,"unconfigured typed charge refuses rather than reporting unknown or success");
+    trainer.configure_animal_charge([&]{++charge_calls;return mandy::ActionResult{false,"charge blocked by current animal contract"};});
+    trainer.configure_animal_attack([&]{++attack_calls;return mandy::ActionResult{true,"melee accepted"};},[] {return mandy::ActionResult{true,"cancelled"};});
+    check(!trainer.activate("player.animal.charge").ok&&charge_calls==0,"experimental admission blocks charge before callback");
+    trainer.activate("settings.experimental");
+    check(!trainer.activate("player.animal.charge").ok&&charge_calls==1&&attack_calls==0,"charge invokes only qualified charge callback and preserves refusal");
+    trainer.configure_animal_charge([&]{++charge_calls;return mandy::ActionResult{true,"charge queued once"};});
+    check(trainer.activate("player.animal.charge").ok&&charge_calls==2&&attack_calls==0,"new typed charge reaches charge semantic action once");
+    check(trainer.activate("player.animal.attack").ok&&attack_calls==1&&charge_calls==2,"existing attack ID retains separate melee semantics");
+    if(!prior_experimental)trainer.activate("settings.experimental");
     trainer.set_page("character.playas");check(std::none_of(trainer.rows().begin(),trainer.rows().end(),[](const auto&r){return r.id=="player.model.status"||r.id=="player.model.continue"||r.id=="player.model.recover";}),"model diagnostics live under Advanced rather than ordinary root");
     auto animal=std::find_if(trainer.rows().begin(),trainer.rows().end(),[](const auto&r){return r.label=="Animals";});check(animal!=trainer.rows().end(),"prepared category paths form one Animals parent");const auto animalpage=animal->id;trainer.set_page(animalpage);check(trainer.rows().size()==3,"species category children remain separate and data-driven");
     trainer.set_page("character.playas.favorites");check(trainer.rows().size()==4,"resolved label suggestions include Raccoon/Bald Eagle and exclude Catfish");
     unsigned favorites_saved{};trainer.configure_model_favorites({},[&](const auto& keys){++favorites_saved;check(keys.size()==1,"favorite save contains exact original user selection only");});check(trainer.set_model_favorite(0x123456789abc0012ull,true)&&favorites_saved==1,"private favorite callback persists a known full model identity");check(!trainer.set_model_favorite(0x123456789abc0099ull,true)&&favorites_saved==1,"unknown favorite identities cannot be invented");trainer.set_page("character.playas.favorites");check(trainer.rows().size()==3&&trainer.rows()[0].label=="Catfish","explicit favorites override label suggestions without changing model mappings");
     std::vector<mandy::UserModel> family_models={{"ped","Raccoon male",0x123456789abc0010ull,"Animals / Mammals","raccoon","Raccoon","Male"},{"ped","Raccoon female",0x123456789abc0011ull,"Animals / Mammals","raccoon","Raccoon","Female"},{"ped","Named person",0x123456789abc0012ull,"Other models"},{"ped","Unidentified model 0x123456789abc0013",0x123456789abc0013ull,"Unidentified models (experimental)"},{"ped","Mermaid",0x123456789abc0014ull,"Animals / Other species","mermaid","Mermaid",""},{"ped","Tabby",0x123456789abc0015ull,"Animals / Cats","tabby","Tabby",""}};
     trainer.configure_player_models(family_models,[](auto){return mandy::ActionResult{true,"Selected"};},[]{return mandy::ActionResult{true,"Restore"};},[]{return mandy::ActionResult{true,"Observe"};},[]{return std::string{};},[]{return std::string{};},[]{return false;});
-    trainer.set_page("character.playas");check(trainer.rows().size()==6&&trainer.rows()[0].label=="Favorites"&&trainer.rows()[1].label=="Animals"&&trainer.rows()[2].label=="People"&&trainer.rows()[5].label=="Advanced","model root has exactly six ordinary routes without unknown or favorite-action clutter");
+    trainer.set_page("character.playas");check(trainer.rows().size()==10&&trainer.rows()[0].id=="player.animal.attack"&&trainer.rows()[1].id=="player.animal.charge"&&trainer.rows()[2].id=="player.animal.cancel"&&trainer.rows()[3].id=="player.animal.intimidation"&&trainer.rows()[4].label=="Favorites"&&trainer.rows()[5].label=="Animals"&&trainer.rows()[6].label=="People"&&trainer.rows()[9].label=="Advanced","model root exposes separate attack, charge and cancel before browsing routes");
+    check(trainer.rows()[0].label=="Attack nearby NPC"&&trainer.rows()[1].label=="Charge nearby NPC","attack and charge labels describe their separate actions");
+    check(trainer.row_description(trainer.rows()[0]).find("F12")==std::string::npos&&trainer.row_description(trainer.rows()[1]).find("F12")!=std::string::npos,"only charge details advertise the retained F12 binding");
     trainer.set_page("character.playas.animals");check(trainer.rows().size()==2,"unclassified creatures do not appear among ordinary animal categories");const auto mammals=std::find_if(trainer.rows().begin(),trainer.rows().end(),[](const auto&r){return r.label=="Mammals";});check(mammals!=trainer.rows().end(),"supplied mammal category remains browseable");trainer.set_page(mammals->id);check(trainer.rows().size()==1&&trainer.rows()[0].label=="Raccoon"&&trainer.rows()[0].kind==mandy::Kind::Page,"two exact variants collapse into one supplied family row");const auto family_page=trainer.rows()[0].id;trainer.set_page(family_page);check(trainer.rows().size()==2&&trainer.rows()[0].label=="Male"&&trainer.rows()[1].label=="Female","family child exposes exact variant labels and action identities");const auto exact_variant=trainer.rows()[1].id;check(exact_variant=="player.model.0x123456789ABC0011","family grouping preserves full original model action ID");
     trainer.set_page("character.playas.people");check(trainer.rows().size()==1&&trainer.rows()[0].label=="Named person","named Other models are presented as People");trainer.set_page("character.playas.unidentified");check(trainer.rows().size()==1&&trainer.rows()[0].label.starts_with("Unidentified model"),"unresolved identities remain explicitly browseable only behind Advanced");trainer.set_page("character.playas.creatures");check(trainer.rows().size()==1&&trainer.rows()[0].label=="Mermaid","unclassified named creatures remain behind Advanced");
     trainer.set_page("character.playas.search");trainer.search_items("Unidentified");check(trainer.rows().size()==1&&trainer.rows()[0].kind==mandy::Kind::Info,"ordinary search never emits unidentified hash rows");trainer.search_items("Female");check(trainer.rows().size()==1&&trainer.rows()[0].id==exact_variant,"ordinary search matches supplied variant labels");trainer.search_items("");
@@ -696,7 +741,7 @@ void powers_menu_integration_tests(){
     trainer.configure_model_favorites({0x123456789abc0013ull,0x123456789abc0014ull});trainer.set_page("character.playas.favorites");check(std::count_if(trainer.rows().begin(),trainer.rows().end(),[](const auto&r){return r.id.starts_with("player.model.0x");})==2,"explicit saved unknown and unclassified favorites remain visible without ordinary-search exposure");
     std::vector<mandy::UserModel> many;for(unsigned i=0;i<130;++i)many.push_back({"ped","Invented model "+std::to_string(i),0x123456789abc0000ull+i,"Other models"});
     trainer.configure_player_models(many,[](auto){return mandy::ActionResult{true,"Selected"};},[]{return mandy::ActionResult{true,"Restore"};},[]{return mandy::ActionResult{true,"Observe"};},[]{return std::string{};},[]{return std::string{};},[]{return false;});
-    trainer.set_page("character.playas");check(trainer.rows().size()<10,"large named model input does not flatten hundreds of entries into the root");
+    trainer.set_page("character.playas");check(trainer.rows().size()<=10,"large named model input does not flatten hundreds of entries into the root");
     trainer.set_page("character.playas.search");trainer.move(100);check(trainer.search_items("model 129").ok&&trainer.rows().size()==1&&trainer.cursor()==0,"model search reconciles a stale large-list cursor to its unique named result");
     check(trainer.activate(trainer.rows()[0].id).ok,"filtered model preserves its stable underlying action identity");
     std::vector<mandy::UserModel> birds;for(unsigned i=0;i<70;++i)birds.push_back({"ped","Invented bird "+std::to_string(i),0x123456789abd0000ull+i,"Animals / Birds"});birds.push_back({"ped","Invented moth",0x123456789abe0000ull,"Animals / Insects"});

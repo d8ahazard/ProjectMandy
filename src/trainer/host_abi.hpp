@@ -48,6 +48,10 @@ struct HostApi {
     int (*script_native_task)(std::uint64_t,std::uint64_t,const std::uint64_t*,std::uint32_t,std::uint64_t*);
     int (*script_task_is_completed)(std::uint64_t,std::int32_t*);
     int (*script_owner_tick)();
+    // Optional append-only checked-call extension. Read immediately after
+    // native_call, before another invocation replaces this thread's status.
+    // 0 returned, 1 not submitted, 2 deferred, 3 failed/unknown; negative unavailable.
+    int (*native_call_status)();
 };
 static_assert(sizeof(Entity) == 16);
 static_assert(offsetof(HostApi, native_exists) == 152);
@@ -60,7 +64,8 @@ static_assert(offsetof(HostApi,script_context_leave)==224);
 static_assert(offsetof(HostApi,script_native_task)==232);
 static_assert(offsetof(HostApi,script_task_is_completed)==240);
 static_assert(offsetof(HostApi,script_owner_tick)==248);
-static_assert(sizeof(HostApi)==256);
+static_assert(offsetof(HostApi,native_call_status)==256);
+static_assert(sizeof(HostApi)==264);
 inline constexpr std::uint32_t kBaseHostApiSize=160;
 inline bool host_script_call_available(const HostApi* api) {
     return api&&api->major==1&&api->size>=offsetof(HostApi,script_function_call)+sizeof(api->script_function_call)&&api->script_function_call;
@@ -99,6 +104,8 @@ inline std::uint64_t fslot(float v) { return std::bit_cast<std::uint32_t>(v); }
 inline std::uint64_t xy_slot(Vec3 v) { return fslot(v.x) | (fslot(v.y) << 32); }
 inline float float_value(std::uint64_t v) { return std::bit_cast<float>(static_cast<std::uint32_t>(v)); }
 using Slots = std::array<std::uint64_t, 4>;
+enum class NativeCallState:int {Unavailable=-1,Returned=0,NotSubmitted=1,Deferred=2,Failed=3};
+struct NativeCallResult {Slots values{};NativeCallState state{NativeCallState::Unavailable};};
 template<class T> T slot_value(const Slots& s) { static_assert(sizeof(T) <= sizeof(s)); T v{}; std::memcpy(&v, s.data(), sizeof(v)); return v; }
 class NativePort {
 public:
@@ -107,6 +114,15 @@ public:
     virtual Slots call(std::string_view name, std::initializer_list<std::uint64_t> args) = 0;
     virtual bool available_hash(std::uint64_t) const { return false; }
     virtual Slots call_hash(std::uint64_t,std::span<const std::uint64_t>) { return {}; }
+    // Original synthetic ports use ordinary C++ call completion. Production
+    // adapters must override availability rather than pretending legacy zero
+    // slots establish that a void mutation completed.
+    virtual bool checked_calls_available()const{return true;}
+    virtual NativeCallResult checked_call(std::string_view name,std::initializer_list<std::uint64_t> args){
+        if(!available(name))return {{},NativeCallState::NotSubmitted};
+        try{return {call(name,args),NativeCallState::Returned};}
+        catch(...){return {{},NativeCallState::Failed};}
+    }
 };
 class HostPort final : public NativePort {
 public:
@@ -123,6 +139,24 @@ public:
         for (auto arg : args) api_->native_push64(arg);
         if (auto* ret = api_->native_call()) std::memcpy(out.data(), ret, sizeof(out));
         return out;
+    }
+    bool checked_calls_available()const override{
+        return api_&&api_->major==1&&api_->size>=offsetof(HostApi,native_call_status)+sizeof(api_->native_call_status)&&api_->native_call_status;
+    }
+    NativeCallResult checked_call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
+        if(!checked_calls_available())return {};
+        const auto hash=engine_hash(name);
+        if(!available_hash(hash)||api_->is_blocked())return {{},NativeCallState::NotSubmitted};
+        api_->native_init(hash);for(const auto arg:args)api_->native_push64(arg);
+        auto* returned=api_->native_call();const auto status=api_->native_call_status();
+        NativeCallResult result;
+        if(status>=0&&status<=3)result.state=static_cast<NativeCallState>(status);
+        else result.state=NativeCallState::Failed; // an attempted call has uncertain effects
+        if(result.state==NativeCallState::Returned){
+            if(returned)std::memcpy(result.values.data(),returned,sizeof(result.values));
+            else result.state=NativeCallState::Failed;
+        }
+        return result;
     }
 private:
     const HostApi* api_;

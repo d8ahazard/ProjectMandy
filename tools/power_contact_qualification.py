@@ -1,0 +1,9 @@
+"""Original source-attributed damage contract; no synthetic crime reports."""
+SPANS = (
+    ('APPLY_DAMAGE_TO_PED',0x4bd88b0,8,176,'548073ec1c6de490bb7855663b8d46b3e1816492bb9a0b553ccd3e3ea6653749'),
+    ('power-damage-implementation',0x4be15b0,None,481,'45b60a149236631bf04ff25d5fc740039a8cdaf210a970f0f37405f4f07d7feb'),
+    ('IS_ENTITY_A_PED',0x3c0d880,2,93,'89ab6ecd108e9d2b030c8ba3f343e71a7dbcacd943351e07d6f4707b2443dc3d'),
+    ('IS_PED_A_PLAYER',0x4bcfb50,2,93,'8c2252b335d19231fda42acc83c4f97931466c9c4cc4986db52ab4a041edf464'),
+    ('NETWORK_GET_ENTITY_IS_NETWORKED',0x4c14a70,2,73,'d8ef535c0db4846b7180af11e275885ec92bff2750c40432eacad7c8e0cfa305'),
+    ('GET_ENTITY_HEALTH',0x3c09f50,2,92,'32b886a96b4984443355e051fae110c72a1241c7c69538bd2218b111ab4607cd'),
+)

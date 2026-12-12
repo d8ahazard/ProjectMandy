@@ -7,9 +7,18 @@
 #include <functional>
 #include <vector>
 #include <deque>
+#include <atomic>
 namespace mandy {
+// All ability scanners sharing one preparation port need one monotonic domain.
+// Saturate rather than wrap into a stale correlation after exhaustion.
+inline std::atomic<std::uint64_t> force_blast_correlation_sequence{};
+inline std::uint64_t next_force_blast_correlation(){
+    auto value=force_blast_correlation_sequence.load(std::memory_order_relaxed);
+    while(value!=UINT64_MAX)if(force_blast_correlation_sequence.compare_exchange_weak(value,value+1,std::memory_order_relaxed))return value+1;
+    return 0;
+}
 inline constexpr std::array<unsigned,3> force_blast_sample_capacities{512,512,256};
-struct ForceBlastConfig {float radius{60.f},half_angle{85.f},speed{45.f},lift{10.f};unsigned maximum_targets{24};};
+struct ForceBlastConfig {float radius{60.f},half_angle{85.f},speed{45.f},lift{10.f};unsigned maximum_targets{24};bool spherical{};};
 struct ForceBlastSample {std::vector<Entity> entities;std::size_t population{};bool available{},truncated{};std::string reason;};
 // A coarse point rejects work only; it never supplies mutation authority.
 struct ForceBlastPosition {bool supported{};std::optional<Vec3> position;};
@@ -26,6 +35,8 @@ public:
     virtual std::string blocked()const=0;
     virtual std::optional<SandboxSubject> current()=0;
     virtual std::optional<SandboxView> view()=0;
+    // Optional freshly observed visible target; never a global pool expansion.
+    virtual std::optional<SandboxSubject> priority_target(){return {};}
     // Global pool sample only; not an engine nearby-entity broadphase.
     virtual ForceBlastSample sample(unsigned kind,unsigned capacity)=0;
     virtual ForceBlastPosition coarse_position(Entity){return {};}
@@ -33,6 +44,7 @@ public:
     virtual bool permitted(const SandboxSubject&)=0;
     virtual PhysicsPreparationResult prepare(const SandboxSubject&,std::uint64_t,std::uint64_t){return {PhysicsPreparationState::Ready,{}};}
     virtual SandboxSubmission submit(const SandboxSubject&,Vec3)=0;
+    virtual SandboxSubmission submit_slam(const SandboxSubject& subject,Vec3 value){return submit(subject,value);}
     virtual std::string reason()const{return {};}
 };
 class ForceBlastController {
@@ -56,7 +68,9 @@ private:
         const auto actor=port_.current();const auto view=port_.view();
         if(!actor||!actor->entity||!actor->model||!actor->process||actor->frozen||actor->collision_disabled||!sandbox_position(actor->position)||!view||!sandbox_position(view->position)||!sandbox_finite(view->rotation)||!std::isfinite(view->fov)||view->fov<1||view->fov>179)return {false,"Player must be on foot with a qualified current camera"};
         actor_=*actor;config_=config;direction_=sandbox_forward(view->rotation);cooldown_until_=now+1500;deadline_=now+3000;
-        result_={};candidates_.clear();next_=0;pending_.clear();if(++correlation_==0)++correlation_;
+        const auto correlation=next_force_blast_correlation();if(!correlation)return {false,"Force blast preparation correlation exhausted"};
+        correlation_=correlation;result_={};candidates_.clear();next_=0;pending_.clear();priority_.reset();
+        try{priority_=port_.priority_target();}catch(...){result_.truncated=true;}
         std::array<ForceBlastSample,3> samples;
         for(unsigned kind=0;kind<3;++kind){
             const auto capacity=force_blast_sample_capacities[kind];
@@ -67,6 +81,7 @@ private:
             result_.population+=sample.population;result_.sampled+=sample.entities.size();result_.truncated|=sample.truncated;
         }
         std::set<std::pair<std::uint64_t,std::uint64_t>> seen;
+        if(priority_&&priority_->entity){candidates_.push_back(priority_->entity);seen.emplace(priority_->entity.lo,priority_->entity.hi);}
         for(unsigned index=0;index<force_blast_sample_capacities[0];++index)for(unsigned kind=0;kind<3;++kind){
             const auto& sample=samples[kind];if(!sample.available||index>=sample.entities.size())continue;
             const auto e=sample.entities[index];if(!e||!seen.emplace(e.lo,e.hi).second){++result_.skipped;continue;}candidates_.push_back(e);
@@ -77,8 +92,8 @@ private:
     }
 public:
     void cancel(){if(active_){result_.cancelled=true;finish("Force blast cancelled; submitted requests were not repeated");}}
-    void advance(std::uint64_t now){
-        try{advance_impl(now);}
+    void advance(std::uint64_t now,std::optional<std::uint64_t> shared_work_started={}){
+        try{advance_impl(now,shared_work_started);}
         catch(...){
             // Native observation failure must not escape the owning tick and
             // silently resume at the next pool entry. Previously submitted
@@ -87,13 +102,13 @@ public:
         }
     }
 private:
-    void advance_impl(std::uint64_t now){
+    void advance_impl(std::uint64_t now,std::optional<std::uint64_t> shared_work_started){
         observing_={};
         if(!active_)return;
         if(now>=deadline_){result_.truncated=true;finish("Force blast scan deadline reached; remaining candidates were not attempted");return;}
         if(const auto why=port_.blocked();!why.empty()){result_.cancelled=true;finish(why+"; remaining candidates were not attempted");return;}
         const auto actor=port_.current();if(!actor||!same(*actor,actor_)){result_.cancelled=true;finish("Player changed; remaining blast requests were cancelled");return;}
-        const auto work_started=work_clock_();unsigned scanned=0,inspected=0,writes=0,new_preparations=0;
+        const auto work_started=shared_work_started.value_or(work_clock_());unsigned scanned=0,inspected=0,writes=0,new_preparations=0;
         std::size_t pending_polls=pending_.size();bool pending_turn=true;
         // Calls cannot be preempted: yield BETWEEN candidates after 4 ms, while
         // retaining hard limits of 64 coarse reads, 16 full checks and 3 impulses.
@@ -102,16 +117,17 @@ private:
         while(scanned<64&&inspected<16&&writes<3){
             const bool can_discover=next_<candidates_.size()&&pending_.size()<24&&new_preparations<3;
             if(!pending_polls&&!can_discover)break;
-            if(scanned&&work_clock_()-work_started>=4000){++result_.budget_yields;break;}
+            if((scanned||shared_work_started)&&work_clock_()-work_started>=4000){++result_.budget_yields;break;}
             ++scanned;
             const bool resumed=pending_polls&&(pending_turn||!can_discover);pending_turn=!resumed;
             std::optional<PendingPreparation> pending;
             if(resumed){pending=pending_.front();pending_.pop_front();--pending_polls;}
             const auto e=resumed?pending->subject.entity:candidates_[next_++];if(!resumed)++result_.considered;
+            const bool priority=priority_&&sandbox_same(e,priority_->entity);
             if(resumed&&now>=pending->deadline){skip(e,pending->subject.model,"NPC physics preparation timed out; no task clearing or retry was issued");continue;}
             if(sandbox_same(e,actor_.entity)){skip(e,0,"player");continue;}
             observing_=e;
-            if(!resumed){
+            if(!resumed&&!priority){
                 const auto coarse=port_.coarse_position(e);
                 if(coarse.supported){
                     ++result_.coarse_observed;
@@ -123,7 +139,8 @@ private:
             // mandatory even when the earlier coarse point was inside.
             const auto subject=port_.inspect(e);
             if(resumed&&(!subject||!same(*subject,pending->subject))){skip(e,subject?subject->model:0,"prepared NPC identity changed; no impulse sent");continue;}
-            if(!subject||subject->process!=actor_.process||!subject->model||!in_cone(subject->position)){skip(e,subject?subject->model:0,"outside cone or unavailable");continue;}
+            if(!subject||subject->process!=actor_.process||!subject->model||
+               (priority?(!same(*subject,*priority_)||!sandbox_position(subject->position)):!in_cone(subject->position))){skip(e,subject?subject->model:0,priority?"priority target identity changed or unavailable":"outside cone or unavailable");continue;}
             if(subject->frozen){skip(e,subject->model,"entity is frozen");continue;}
             if(subject->collision_disabled){skip(e,subject->model,"entity collision is disabled");continue;}
             if(!port_.permitted(*subject)){auto why=port_.reason();skip(e,subject->model,why.empty()?"not eligible dynamic local physics":std::move(why));continue;}
@@ -149,7 +166,7 @@ private:
         if(next_>=candidates_.size()&&pending_.empty())finish("Force blast sample finished; submitted impulses are not effect proof");
     }
 private:
-    ForceBlastPort& port_;WorkClock work_clock_;ForceBlastConfig config_;ForceBlastResult result_;SandboxSubject actor_{};Vec3 direction_{};Entity observing_{};
+    ForceBlastPort& port_;WorkClock work_clock_;ForceBlastConfig config_;ForceBlastResult result_;SandboxSubject actor_{};std::optional<SandboxSubject> priority_;Vec3 direction_{};Entity observing_{};
     struct PendingPreparation {SandboxSubject subject;std::uint64_t deadline;};
     std::deque<PendingPreparation> pending_;
     std::vector<Entity> candidates_;std::size_t next_{};bool active_{};std::uint64_t deadline_{},cooldown_until_{},correlation_{};
@@ -158,6 +175,7 @@ private:
     bool in_cone(Vec3 p)const{
         if(!sandbox_position(p))return false;const Vec3 delta{p.x-actor_.position.x,p.y-actor_.position.y,p.z-actor_.position.z};
         const float distance=std::sqrt(sandbox_distance(p,actor_.position));if(distance<1.5f||distance>config_.radius)return false;
+        if(config_.spherical)return true;
         return (delta.x*direction_.x+delta.y*direction_.y+delta.z*direction_.z)/distance>=std::cos(config_.half_angle*.0174532925199433f);
     }
     Vec3 velocity(Vec3 position)const{

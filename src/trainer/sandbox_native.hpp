@@ -25,6 +25,8 @@ public:
     using Profile=std::function<SandboxQualification()>;
     using Owned=std::function<bool(Entity)>;
     using OwnerLookup=std::function<std::optional<std::uint32_t>(std::uint32_t)>;
+    using StoryProtection=std::function<std::string(const SandboxSubject&)>;
+    void story_protection(StoryProtection protect){story_protection_=std::move(protect);}
     NativeSandboxPort(NativePort& port,const HostApi* api,Profile profile,Owned owned={},OwnerLookup lookup={}):port_(port),api_(api),profile_(std::move(profile)),owned_(std::move(owned)),owner_lookup_(std::move(lookup)),probe_(port,true),impulse_(port,[this](){const auto q=this->profile();return PhysicsImpulseQualification{q.process_token,q.physics_impulse};}),ped_preparation_(port,[this](){const auto q=this->profile();return PhysicsImpulseQualification{q.process_token,q.ped_physics_preparation};}),ped_throw_preparation_(port,[this](){const auto q=this->profile();return PhysicsImpulseQualification{q.process_token,q.ped_physics_preparation};}),ped_hold_preparation_(port,[this](){const auto q=this->profile();return PhysicsImpulseQualification{q.process_token,q.ped_physics_preparation};}),ped_detach_(port,[this](){const auto q=this->profile();return PhysicsImpulseQualification{q.process_token,q.ped_detach};}),prop_activation_(port,[this](){const auto q=this->profile();return PhysicsImpulseQualification{q.process_token,q.prop_activation&&q.world_targets&&q.physics_targets&&q.collision};}){}
     std::string blocked(bool camera,bool target=false)const override {
         const auto q=profile();
@@ -329,6 +331,8 @@ public:
         }
         return SandboxThrowPreparation::Unknown;
     }
+    void configure_power_contact(std::function<void(const SandboxSubject&)> callback){power_contact_=std::move(callback);}
+    void power_contact(const SandboxSubject& subject)override {if(power_contact_)power_contact_(subject);}
     SandboxSubmission submit_velocity(const SandboxSubject& subject,Vec3 value)override {
         return submit_velocity_checked(subject,value);
     }
@@ -356,6 +360,17 @@ public:
         catch(...){return SandboxSubmission::NotSubmitted;}
         struct Release {NativeSandboxPort& owner;const SandboxSubject& subject;~Release(){owner.release_manipulation(subject);}}release{*this,subject};
         return submit_velocity_checked(subject,value);
+    }
+    SandboxSubmission submit_slam_velocity(const SandboxSubject& subject,Vec3 value){
+        try{if(!blast_permitted(subject)||!acquire_target(subject))return SandboxSubmission::NotSubmitted;}
+        catch(...){return SandboxSubmission::NotSubmitted;}
+        struct Release {NativeSandboxPort& owner;const SandboxSubject& subject;~Release(){owner.release_manipulation(subject);}}release{*this,subject};
+        const auto fresh=inspect(subject.entity);
+        if(!fresh||fresh->model!=subject.model||fresh->process!=subject.process)return SandboxSubmission::NotSubmitted;
+        // Only an independently inspected vehicle's vertical DOWNWARD slam
+        // gets the stronger bound. Ordinary throws/blasts and NPCs retain50.
+        const bool vehicle_slam=subject.vehicle&&fresh->vehicle&&value.x==0&&value.y==0&&value.z<0;
+        return submit_velocity_checked(subject,value,vehicle_slam?100.f:50.f);
     }
     bool gameplay_rendering()override{return camera_ready()&&has({"IS_GAMEPLAY_CAM_RENDERING"})&&(port_.call("IS_GAMEPLAY_CAM_RENDERING",{})[0]&255)!=0;}
     std::int32_t create_camera()override {
@@ -388,11 +403,11 @@ public:
         port_.call("DESTROY_CAM",{static_cast<std::uint32_t>(cam),0});return true;
     }
 private:
-    SandboxSubmission submit_velocity_checked(const SandboxSubject& subject,Vec3 value){
+    SandboxSubmission submit_velocity_checked(const SandboxSubject& subject,Vec3 value,float component_limit=50.f){
         impulse_result_={};
         try{
             if(!subject_ready(subject)||!profile().physics_impulse||!profile().physics_targets||!same_lease(subject)||!eligible(subject,false)||!sandbox_finite(value)||
-                std::abs(value.x)>50||std::abs(value.y)>50||std::abs(value.z)>50){impulse_result_.message="Held target or impulse preflight is unavailable";return SandboxSubmission::NotSubmitted;}
+                !std::isfinite(component_limit)||component_limit<0||component_limit>100||std::abs(value.x)>component_limit||std::abs(value.y)>component_limit||std::abs(value.z)>component_limit){impulse_result_.message="Held target or impulse preflight is unavailable";return SandboxSubmission::NotSubmitted;}
         }catch(...){impulse_result_.message="Impulse preflight observation failed before physics dispatch";return SandboxSubmission::NotSubmitted;}
         try{impulse_result_=impulse_.submit({subject.entity,subject.model,subject.process},value,impulse_correlation_);}
         catch(...){impulse_result_.submission=PhysicsImpulseSubmission::Unknown;impulse_result_.message="Impulse adapter outcome uncertain; no retry";}
@@ -400,7 +415,7 @@ private:
         return impulse_result_.submission==PhysicsImpulseSubmission::Submitted?SandboxSubmission::Submitted:
             impulse_result_.submission==PhysicsImpulseSubmission::Unknown?SandboxSubmission::Unknown:SandboxSubmission::NotSubmitted;
     }
-    NativePort& port_;const HostApi* api_;Profile profile_;Owned owned_;OwnerLookup owner_lookup_;
+    std::function<void(const SandboxSubject&)> power_contact_;NativePort& port_;const HostApi* api_;Profile profile_;Owned owned_;OwnerLookup owner_lookup_;
     std::uint64_t preview_due_{},proof_generation_{};std::uint32_t preview_state_{};std::optional<SandboxSubject> proof_subject_;CameraTargetProbe probe_;NativePhysicsImpulsePort impulse_;NativePedPhysicsPreparationPort ped_preparation_,ped_throw_preparation_,ped_hold_preparation_;NativePedDetachPreparationPort ped_detach_;NativePropActivationPort prop_activation_;PhysicsImpulseResult impulse_result_{};std::uint64_t impulse_correlation_{},hold_correlation_{};bool hold_ped_ready_{},hold_wake_sent_{},hold_wake_unknown_{};
     std::array<PhysicsImpulseSubject,128> hold_unknown_tasks_{};std::size_t hold_unknown_count_{};
     static std::uint64_t clock(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
@@ -412,6 +427,7 @@ private:
         return freeze_owner_&&s.process==freeze_owner_->subject.process&&s.model==freeze_owner_->subject.model&&sandbox_same(s.entity,freeze_owner_->subject.entity);
     }
     std::string target_error_;
+    StoryProtection story_protection_;
     bool same_lease(const SandboxSubject& value)const {
         return manipulation_&&value.process==manipulation_->process&&value.model==manipulation_->model&&sandbox_same(value.entity,manipulation_->entity);
     }
@@ -431,12 +447,16 @@ private:
         const auto player=slot_value<Entity>(port_.call("PLAYER_PED_ID",{}));
         if(sandbox_same(e,player)){target_error_="The player cannot be a telekinesis target";return false;}
         const auto actor=inspect(player);
-        if(!actor||actor->process!=subject.process||sandbox_distance(actor->position,subject.position)>CameraTargetProbe::range()*CameraTargetProbe::range()){target_error_="Target must remain within 500 metres of the player";return false;}
+        if(!actor||actor->process!=subject.process||sandbox_distance(actor->position,subject.position)>CameraTargetProbe::range()*CameraTargetProbe::range()){target_error_="Target is outside the supported world-coordinate envelope";return false;}
         if(!has({"IS_ENTITY_AN_OBJECT","IS_ENTITY_A_VEHICLE","IS_ENTITY_A_PED","GET_VEHICLE_PED_IS_USING"}))return false;
         const bool vehicle=(port_.call("IS_ENTITY_A_VEHICLE",{e.lo,e.hi})[0]&255)!=0;
         const bool ped=(port_.call("IS_ENTITY_A_PED",{e.lo,e.hi})[0]&255)!=0;
         const bool object=(port_.call("IS_ENTITY_AN_OBJECT",{e.lo,e.hi})[0]&255)!=0;
         if(!vehicle&&!ped&&!object){target_error_="The aimed entity is not a supported ped, vehicle or object";return false;}
+        if((ped||vehicle)&&story_protection_){
+            try{const auto reason=story_protection_(subject);if(!reason.empty()){target_error_=reason;return false;}}
+            catch(...){target_error_="Story-character protection failed; no force applied";return false;}
+        }
         // IS_ENTITY_STATIC reads the current physics component state; it is
         // not a ped/vehicle/world-geometry type test. Kinematic actors can
         // legitimately return true, and our own freeze can alter that state.

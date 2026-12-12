@@ -27,7 +27,7 @@ DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md
         'docs/NATIVE_BINDING_PREPARATION.md','docs/TRANSLATED_SHADER_POLICY.md','docs/PUBLIC_PORTABLE_PACKAGE.md',
         'docs/NAMED_PLAYER_MODELS.md','docs/SANDBOX_OBSERVATION.md','docs/LIVE_TEST_TOOLS.md','docs/TELEKINESIS_TARGETING.md','docs/ANIMAL_BROWSER_REVIEW.md',
         'docs/LOCAL_MODEL_QUALIFICATION.md','docs/TRAINER_MENU_ORGANIZATION.md','docs/SAVE_CONTAINER_SIZE_CONTRACT.md',
-        'docs/AIR_DASH.md','docs/AIR_STEERING.md','docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md','docs/FORCE_BLAST.md','docs/SANDBOX_CONTROLS.md','docs/TELEKINESIS.md','docs/VEHICLE_HOP_AND_VITALS.md'}
+        'docs/SCHEDULED_PLAYER_HANDOFF.md','docs/AIR_DASH.md','docs/AIR_STEERING.md','docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md','docs/FORCE_BLAST.md','docs/SANDBOX_CONTROLS.md','docs/TELEKINESIS.md','docs/VEHICLE_HOP_AND_VITALS.md'}
 UI_NAMES = {'launcher.rs'} | {'launcher/'+name for name in (
     'artwork.rs','artwork_layout.rs','control_paint.rs','graphics_catalog.rs','hardware.rs','inspection.rs',
     'preparation_progress.rs','creator_tools.rs','presets.rs','save_import.rs','profile_bridge.py','saved_config.rs','settings_choices.rs',

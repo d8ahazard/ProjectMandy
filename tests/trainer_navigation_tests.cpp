@@ -17,6 +17,14 @@ public:
     float normal_z=1,heading=1.25f,fov=60.f;mandy::Vec3 camera{1,2,3},rotation{4,5,6};bool heading_applies=true;std::map<std::string,int> calls;std::vector<std::uint64_t> move;std::set<std::string> missing;
     std::function<void(std::string_view)> before_call;
     std::function<float(mandy::Vec3)> ground_height;std::vector<mandy::Vec3> probes;
+    bool checked_supported=true;mandy::NativeCallState move_state{mandy::NativeCallState::Returned};
+    bool checked_calls_available()const override{return checked_supported;}
+    mandy::NativeCallResult checked_call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
+        if(name=="SET_ENTITY_COORDS"&&move_state==mandy::NativeCallState::NotSubmitted)return {{},move_state};
+        auto result=mandy::NativePort::checked_call(name,args);
+        if(name=="SET_ENTITY_COORDS"&&result.state==mandy::NativeCallState::Returned)result.state=move_state;
+        return result;
+    }
     bool available(std::string_view name)const override{return !missing.contains(std::string(name));}
     mandy::Slots call(std::string_view name,std::initializer_list<std::uint64_t> arguments)override{
         ++calls[std::string(name)];if(before_call)before_call(name);std::vector<std::uint64_t> args(arguments);mandy::Slots result{};
@@ -48,8 +56,104 @@ public:
 };
 void prepare(mandy::WaypointTravel& travel,Port& p,std::uint64_t now){p.ground_ready=true;check(travel.start(now),"new travel starts");travel.advance(now+100);travel.advance(now+200);}
 void land(mandy::WaypointTravel& travel,Port& p,std::uint64_t now){p.resident=true;for(unsigned i=1;i<=5;++i)travel.advance(now+i*500);}
+struct HostStatusFixture {
+    inline static int state=0,blocked=0,exists=1,invoked=0;inline static bool null_result=false;inline static std::uint64_t slots[4]{};
+    static mandy::HostApi api(){
+        mandy::HostApi value{};value.size=sizeof(value);value.major=1;
+        value.native_exists=[](std::uint64_t){return exists;};value.is_blocked=[](){return blocked;};
+        value.native_init=[](std::uint64_t){++invoked;};value.native_push64=[](std::uint64_t){};
+        value.native_call=[]()->std::uint64_t*{return null_result?nullptr:slots;};
+        value.native_call_status=[](){return state;};return value;
+    }
+};
 }
 int main(){try{
+    {
+        auto api=HostStatusFixture::api();mandy::HostPort host(&api);
+        api.size=256;check(!host.checked_calls_available()&&host.checked_call("fixture",{}).state==mandy::NativeCallState::Unavailable&&HostStatusFixture::invoked==0,"legacy zero-slot ABI is not advertised as checked mutation support");
+        api.size=sizeof(api);check(host.checked_calls_available(),"append-only host status callback is detected by size");
+        for(const int state:{0,1,2,3}){HostStatusFixture::state=state;const auto result=host.checked_call("fixture",{});check(static_cast<int>(result.state)==state,"checked native status is read immediately without mistaking zero return slots for success");}
+        HostStatusFixture::state=-1;check(host.checked_call("fixture",{}).state==mandy::NativeCallState::Failed,"unavailable status after an attempt is uncertain");
+        HostStatusFixture::state=0;HostStatusFixture::null_result=true;check(host.checked_call("fixture",{}).state==mandy::NativeCallState::Failed,"null return pointer cannot prove completed void invocation");HostStatusFixture::null_result=false;
+        HostStatusFixture::blocked=1;const auto invoked=HostStatusFixture::invoked;
+        check(host.checked_call("fixture",{}).state==mandy::NativeCallState::NotSubmitted&&HostStatusFixture::invoked==invoked,"blocked host refuses before invocation");HostStatusFixture::blocked=0;
+        HostStatusFixture::exists=0;check(host.checked_call("fixture",{}).state==mandy::NativeCallState::NotSubmitted&&HostStatusFixture::invoked==invoked,"unavailable native refuses before invocation");HostStatusFixture::exists=1;
+    }
+    {
+        Port legacy;legacy.checked_supported=false;mandy::WaypointTravel travel(legacy);travel.configure([]{return true;});
+        check(!travel.startAt({100,200,50},0)&&legacy.calls["FREEZE_ENTITY_POSITION"]==0&&legacy.calls["SET_FOCUS_POS_AND_VEL"]==0,"unchecked legacy host cannot begin teleport preparation or freeze");
+    }
+    for(const auto state:{mandy::NativeCallState::Failed,mandy::NativeCallState::Deferred}){
+        Port fault;fault.move_state=state;mandy::WaypointTravel travel(fault);travel.configure([]{return true;});
+        check(travel.startAt({100,200,50},0),"checked relocation can begin");travel.advance(100);travel.advance(200);
+        check(travel.active()&&travel.move_submitted()&&!travel.moved()&&!travel.verified()&&travel.freeze_owned()&&travel.focus_owned(),"failed or deferred mutation retains uncertainty and owned freeze despite coincident destination position");
+        check(std::string(travel.phase())=="relocation-uncertain"&&travel.message().find("Destination position observed")==std::string::npos,"failed native never advances to successful collision/arrival phase");
+        const auto reads=fault.calls["GET_ENTITY_COORDS"];travel.advance(20000);travel.cancel();travel.advance(21000);
+        check(fault.calls["SET_ENTITY_COORDS"]==1&&fault.calls["GET_ENTITY_COORDS"]==reads&&fault.freeze_releases==0&&travel.active(),"uncertain operation is neither resent, readback-promoted nor automatically unfrozen");
+        check(travel.owned_cleanup_recoverable()&&travel.unfreeze(22000),"explicit owned recovery remains available without repeating relocation");
+        travel.advance(22250);travel.advance(22500);travel.advance(22750);
+        check(!travel.active()&&!travel.verified()&&!travel.freeze_owned()&&fault.calls["SET_ENTITY_COORDS"]==1,"explicit freeze recovery never converts failed travel into successful arrival");
+    }
+    {
+        Port deferred;deferred.move_state=mandy::NativeCallState::Deferred;deferred.move_applies=false;std::uint64_t fresh=200;
+        mandy::WaypointTravel travel(deferred);travel.configure([]{return true;});travel.configure_bounded_deferred_moves([]{return true;},[&]{return fresh;});
+        check(travel.startAt({100,200,50},0),"qualified bounded deferred travel starts");travel.advance(100);travel.advance(200);
+        const auto calls=deferred.calls;fresh=3699;
+        check(!travel.unfreeze(3699)&&deferred.calls==calls&&deferred.freeze_releases==0,"explicit unfreeze cannot race a qualified queued move before its fresh-clock expiry");travel.advance(3699);
+        check(deferred.calls==calls&&travel.freeze_owned()&&!travel.moved(),"no native reads, setters or cleanup before the reviewed deferred expiry plus margin");
+        deferred.position={100,200,50};fresh=3700;travel.advance(3700);
+        check(travel.moved()&&std::string(travel.phase())=="collision"&&deferred.calls["SET_ENTITY_COORDS"]==1&&deferred.freeze_releases==0,"original delayed destination readback resumes normal collision checks without replay");
+        land(travel,deferred,3700);check(!travel.active()&&travel.verified()&&!deferred.frozen&&deferred.calls["SET_ENTITY_COORDS"]==1,"bounded deferred success completes collision, thaw and settled arrival with one move");
+        travel.advance(100000);check(deferred.calls["SET_ENTITY_COORDS"]==1,"completed deferred move cannot be resubmitted later");
+    }
+    {
+        Port missed;missed.move_state=mandy::NativeCallState::Deferred;missed.move_applies=false;std::uint64_t fresh=200;
+        mandy::WaypointTravel travel(missed);travel.configure([]{return true;});travel.configure_bounded_deferred_moves([]{return true;},[&]{return fresh;});
+        travel.startAt({100,200,50},0);travel.advance(100);travel.advance(200);fresh=3700;travel.advance(3700);
+        check(!travel.active()&&!travel.verified()&&!missed.frozen&&missed.freeze_releases==1&&missed.calls["SET_ENTITY_COORDS"]==1,"expired deferred miss finishes false through owned cleanup without another relocation");
+    }
+    for(const auto state:{mandy::NativeCallState::Deferred,mandy::NativeCallState::Failed}){
+        Port unknown;unknown.move_state=state;std::uint64_t fresh=200;bool bounded=state==mandy::NativeCallState::Failed;
+        mandy::WaypointTravel travel(unknown);travel.configure([]{return true;});travel.configure_bounded_deferred_moves([&]{return bounded;},[&]{return fresh;});
+        travel.startAt({100,200,50},0);travel.advance(100);travel.advance(200);const auto calls=unknown.calls;fresh=20000;travel.advance(20000);
+        check(travel.active()&&!travel.moved()&&!travel.verified()&&unknown.freeze_releases==0&&unknown.calls==calls,"unqualified Deferred and actual Failed never use bounded completion or cleanup automatically");
+    }
+    for(const bool different_model:{false,true}){
+        Port changed;changed.move_state=mandy::NativeCallState::Deferred;std::uint64_t fresh=200;
+        mandy::WaypointTravel travel(changed);travel.configure([]{return true;});travel.configure_bounded_deferred_moves([]{return true;},[&]{return fresh;});
+        travel.startAt({100,200,50},0);travel.advance(100);travel.advance(200);if(different_model)++changed.model;else ++changed.ped.hi;
+        fresh=3700;travel.advance(3700);travel.advance(3800);
+        check(travel.active()&&!travel.verified()&&travel.freeze_owned()&&changed.freeze_releases==0&&changed.calls["SET_ENTITY_COORDS"]==1,"changed actor or model retains original cleanup without releasing a different player");
+    }
+    {
+        Port delayed;delayed.move_state=mandy::NativeCallState::Deferred;std::uint64_t fresh=200;
+        delayed.before_call=[&](std::string_view name){if(name=="SET_ENTITY_COORDS")fresh=10000;};
+        mandy::WaypointTravel travel(delayed);travel.configure([]{return true;});travel.configure_bounded_deferred_moves([]{return true;},[&]{return fresh;});
+        travel.startAt({100,200,50},0);travel.advance(100);travel.advance(200);const auto calls=delayed.calls;travel.advance(3700);
+        check(delayed.calls==calls&&!travel.moved(),"fresh post-invocation clock prevents stale gameplay now from starting an early expiry");
+        fresh=13499;travel.advance(13499);check(delayed.calls==calls,"full margin is measured after the fresh post-call time");
+        fresh=13500;travel.advance(13500);check(travel.moved()&&delayed.calls["SET_ENTITY_COORDS"]==1,"fresh post-call expiry permits only destination observation");
+    }
+    {
+        Port qualified;qualified.move_state=mandy::NativeCallState::Deferred;std::uint64_t fresh=200;bool bounded=true;
+        mandy::WaypointTravel travel(qualified);travel.configure([]{return true;});travel.configure_bounded_deferred_moves([&]{return bounded;},[&]{return fresh;});
+        travel.startAt({100,200,50},0);travel.advance(100);travel.advance(200);bounded=false;const auto calls=qualified.calls;fresh=3700;travel.advance(3700);
+        check(qualified.calls==calls&&!travel.moved(),"bounded host contract must remain qualified after the elapsed window");
+        bounded=true;fresh=3800;travel.advance(3800);check(travel.moved()&&qualified.calls["SET_ENTITY_COORDS"]==1,"requalified original bounded contract allows readback without resubmission");
+    }
+    {
+        Port fault;fault.move_state=mandy::NativeCallState::Deferred;std::uint64_t fresh=200;
+        mandy::WaypointTravel travel(fault);travel.configure([]{return true;});travel.configure_bounded_deferred_moves([]{return true;},[&]{return fresh;});
+        travel.startAt({100,200,50},0);travel.advance(100);travel.advance(200);
+        fault.before_call=[](std::string_view name){if(name=="GET_ENTITY_COORDS")throw std::runtime_error("readback fault");};fresh=3700;travel.advance(3700);
+        fault.before_call={};fresh=10000;travel.advance(10000);
+        check(travel.active()&&!travel.verified()&&!travel.moved()&&fault.freeze_releases==0&&fault.calls["SET_ENTITY_COORDS"]==1,"failed deferred readback retains explicit recovery rather than promoting return slots");
+    }
+    {
+        Port refused;refused.move_state=mandy::NativeCallState::NotSubmitted;mandy::WaypointTravel travel(refused);travel.configure([]{return true;});
+        travel.startAt({100,200,50},0);travel.advance(100);travel.advance(200);
+        check(!travel.active()&&!travel.move_submitted()&&!travel.verified()&&!refused.frozen&&refused.calls["SET_ENTITY_COORDS"]==0,"definite pre-invocation refusal performs only owned freeze cleanup");
+    }
     {
         Port owner;mandy::WaypointTravel operation(owner);operation.configure([]{return true;});int enters{},leaves{};
         operation.configure_owner_context([&](std::uint32_t program){++enters;check(program==0x11223344u,"cleanup reenters captured program even after callback changes");owner.owner_program=program;return true;},[&]{++leaves;},[]{return true;},[](std::uint32_t uid)->std::optional<std::uint32_t>{return uid?std::optional<std::uint32_t>{0x11223344u}:std::nullopt;});
@@ -111,6 +215,17 @@ int main(){try{
         t.advance(700);check(!t.active()&&!t.verified()&&!t.freeze_owned()&&!t.focus_owned()&&q.calls["SET_ENTITY_COORDS"]==1,"missing immediate and delayed position fails cleanly without another teleport");
     }
     Port p;mandy::WaypointTravel travel(p);
+    {
+        Port fast;fast.resident=true;mandy::WaypointTravel quick(fast);quick.configure([]{return true;});
+        check(quick.startAt({100,200,50},0)&&quick.normal_chainable(),"ordinary travel permits one externally queued later intent");quick.advance(1);quick.advance(2);
+        quick.advance(3);quick.advance(3);check(fast.frozen&&fast.freeze_releases==0,"same-clock duplicate collision sampling cannot release the owned freeze");
+        quick.advance(4);check(!fast.frozen&&fast.freeze_releases==1&&quick.active(),"two independent collision reads release the freeze without a fixed half-second hold");
+        quick.advance(5);quick.advance(5);quick.advance(6);check(quick.active()&&!quick.verified(),"settling retains three independent readbacks, not repeated reads at one clock value");quick.advance(7);
+        check(quick.verified()&&!quick.active()&&!quick.focus_owned()&&!quick.freeze_owned()&&!quick.normal_chainable(),"confirmed arrival and resource release can finish on consecutive callbacks");
+        check(quick.startAt({200,300,50},8),"a cleanly completed arrival immediately accepts the next travel");quick.cancel();
+        Port uncertain;uncertain.move_state=mandy::NativeCallState::Deferred;mandy::WaypointTravel held(uncertain);held.configure([]{return true;});held.startAt({100,200,50},0);held.advance(1);held.advance(2);
+        check(!held.normal_chainable()&&held.active()&&held.freeze_owned(),"uncertain relocation cannot authorize chaining or immediate cleanup");
+    }
     check(!travel.start(0),"unqualified collision natives never mutate player");travel.configure([]{return true;});
     p.marked=false;check(!travel.start(100)&&p.calls["SET_FOCUS_POS_AND_VEL"]==0,"no marker causes no focus/movement");
     p.marked=true;p.missing.insert("FREEZE_ENTITY_POSITION");check(!travel.start(100),"freeze cleanup capability required");p.missing.clear();

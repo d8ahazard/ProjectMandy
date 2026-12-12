@@ -2,6 +2,7 @@
 #pragma once
 #include "host_abi.hpp"
 #include "script_owner_lookup.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -13,6 +14,11 @@ class WaypointTravel {
 public:
     explicit WaypointTravel(NativePort& port):port_(port){}
     void configure(std::function<bool()> qualified){if(!active_)qualified_=std::move(qualified);}
+    // Opt-in only for the reviewed host contract: a queued coordinate move
+    // cannot execute after 3000ms. This is not a generic Deferred guarantee.
+    void configure_bounded_deferred_moves(std::function<bool()> qualified,std::function<std::uint64_t()> monotonic_clock){
+        if(active_)return;bounded_deferred_qualified_=std::move(qualified);deferred_clock_=std::move(monotonic_clock);
+    }
     void configure_owner_context(std::function<bool(std::uint32_t)> enter,std::function<void()> leave,std::function<bool()> qualified,std::function<std::optional<std::uint32_t>(std::uint32_t)> lookup={},std::function<void()> request_owner_tick={}){
         if(active_)return;request_owner_tick_=std::move(request_owner_tick);owner_lookup_=std::move(lookup);owner_enter_=std::move(enter);owner_leave_=std::move(leave);owner_qualified_=std::move(qualified);owner_required_=true;
     }
@@ -32,6 +38,7 @@ public:
         if(active_){message_=freeze_owned_?"Previous travel still owns a freeze; use Teleport / Unfreeze player to recover before travelling again":"Travel is already running";return false;}
         verified_=false;
         if(!qualified_||!qualified_()){message_="Travel/collision native profile is not qualified";return false;}
+        if(!port_.checked_calls_available()){message_="Teleport requires a compatible host with checked native-call status; player is untouched";return false;}
         for(const auto* name:required)if(!port_.available(name)){message_=std::string("Missing native: ")+name;return false;}
         lower_search_=false;target_=destination;ped_=slot_value<Entity>(port_.call("PLAYER_PED_ID",{}));
         if(!ped_||!valid(target_)){message_="Player or waypoint is unavailable";return false;}
@@ -39,7 +46,7 @@ public:
         if(!model_||!subject_exists()||!valid(origin_)){message_="Current player position/model is unavailable";return false;}
         if(frozen()){message_="Player is frozen by the game or an interaction; exit it before travelling";return false;}
         active_=true;verified_=false;recovery_confirmed_=owned_recovery_timed_out_=false;pending_message_.clear();pending_verified_=false;relocation_submitted_=moved_=freeze_owned_=thaw_requested_=cancel_requested_=false;stable_=0;owner_prepared_=false;owner_ground_=ground;stage_=owner_required_?Stage::OwnerPreparing:ground?Stage::Ground:Stage::Preparing;deadline_=now+15000;poll_at_=now;
-        release_attempts_=automatic_releases_=0;release_retry_at_=release_ack_deadline_=0;
+        release_attempts_=automatic_releases_=0;release_retry_at_=release_ack_deadline_=0;deferred_observable_=false;deferred_until_=0;advance_seen_=false;
         if(!owner_required_)focus(target_);message_=owner_required_?"Waiting for a valid owning script callback; player is untouched":ground?"Loading waypoint ground and collision":"Preparing exact XYZ travel and collision; requested Z is preserved";return true;
     }
     // Point queries find candidate floors, not doors or a guaranteed interior.
@@ -55,6 +62,9 @@ public:
     // This does not clear tasks, change player control, move, or set streaming focus.
     bool unfreeze(std::uint64_t now){
         clock_=now;
+        if(active_&&stage_==Stage::MoveUncertain&&deferred_observable_)try{
+            if(std::max(now,deferred_clock_())<deferred_until_){message_="Queued teleport is still finishing; wait for its bounded expiry before unfreezing";return false;}
+        }catch(...){message_="Queued teleport clock is unavailable; release remains deferred";return false;}
         if(stage_==Stage::OwnedRecovery&&active_&&now>=deadline_)owned_recovery_timed_out_=true;
         const bool owned_cleanup=owned_cleanup_recoverable();
         if(active_&&!owned_cleanup){message_="Release/travel is still pending; wait for its acknowledgement before retrying Unfreeze player";return false;}
@@ -99,7 +109,10 @@ public:
     }
     void advance(std::uint64_t now){
         clock_=now;
-        if(!active_||(now<poll_at_&&!cancel_requested_))return;poll_at_=now+100;
+        const bool observing=stage_==Stage::Collision||stage_==Stage::Settling;
+        if(!active_||(now<poll_at_&&!cancel_requested_)||(observing&&advance_seen_&&now<=advance_at_&&!cancel_requested_))return;
+        if(observing){advance_seen_=true;advance_at_=now;}poll_at_=now;
+        if(stage_==Stage::MoveUncertain){reconcile_deferred_move(now);return;}
         if(!qualified_||!qualified_()){if(stage_==Stage::OwnedRecovery){stable_=0;false_since_=0;}message_="Waypoint profile unavailable; mutation and cleanup deferred";return;}
         if(stage_==Stage::OwnedRecovery){advance_owned_recovery(now);return;}
         if(stage_==Stage::Cleanup){
@@ -143,7 +156,7 @@ public:
         }
         if(stage_==Stage::Preparing){collision();freeze_or_relocate(now);return;}
         if(stage_==Stage::Freezing){if(frozen())relocate(now);return;}
-        collision();poll_at_=now+500;
+        collision();
         if(!matches(position())){finish(false,moved_?"Player left the requested waypoint; no repeated teleport":"Teleport destination was not observed; no repeated teleport");return;}
         moved_=true;
         const bool resident=(port_.call("HAS_COLLISION_LOADED_AROUND_ENTITY",{ped_.lo,ped_.hi})[0]&0xff)!=0;
@@ -157,9 +170,12 @@ public:
         if(frozen()){finish(false,"Player was frozen again by the game; arrival was not confirmed");return;}
         if(++stable_>=3)finish(true,lower_search_?"Lower-floor arrival and release confirmed; an entrance or interior is not yet verified":"Arrived at target; collision and settled position confirmed");
     }
-    void cancel(){if(active_&&stage_==Stage::OwnedRecovery){message_="Owned cleanup recovery retains freeze/focus ownership until acknowledgement; no repeated release sent";return;}if(active_){cancel_requested_=true;if(qualified_&&qualified_())finish(false,"Waypoint travel cancelled");else message_="Cancel requested; waiting for qualified cleanup";}}
+    void cancel(){if(active_&&(stage_==Stage::OwnedRecovery||stage_==Stage::MoveUncertain)){message_="Uncertain travel retains freeze/focus ownership; use explicit Unfreeze player recovery; no relocation or release repeated";return;}if(active_){cancel_requested_=true;if(qualified_&&qualified_())finish(false,"Waypoint travel cancelled");else message_="Cancel requested; waiting for qualified cleanup";}}
     bool active()const{return active_;}bool verified()const{return verified_;}
-    bool owned_cleanup_recoverable()const{return active_&&freeze_owned_&&(stage_==Stage::Cleanup||(stage_==Stage::OwnedRecovery&&owned_recovery_timed_out_));}
+    // A later user intent may be queued externally, but never executes until
+    // this transaction has confirmed thaw, arrival and released its focus.
+    bool normal_chainable()const{return active_&&!lower_search_&&!cancel_requested_&&stage_!=Stage::MoveUncertain&&stage_!=Stage::Cleanup&&stage_!=Stage::Recovery&&stage_!=Stage::OwnedRecovery;}
+    bool owned_cleanup_recoverable()const{return active_&&freeze_owned_&&(stage_==Stage::Cleanup||stage_==Stage::MoveUncertain||(stage_==Stage::OwnedRecovery&&owned_recovery_timed_out_));}
     unsigned release_attempts()const{return release_attempts_;}
     bool release_retry_ready()const{return owned_cleanup_recoverable()&&clock_>=release_ack_deadline_;}
     bool recovery_confirmed()const{return recovery_confirmed_;}bool recovery_timed_out()const{return owned_recovery_timed_out_;}
@@ -170,7 +186,8 @@ public:
         switch(stage_){case Stage::OwnerPreparing:return "preparing";case Stage::Ground:return "ground";case Stage::Preparing:return "preparing";case Stage::Freezing:return "freezing";
             case Stage::Collision:return "collision";case Stage::Releasing:return "releasing";case Stage::Settling:return "settling";
             case Stage::Cleanup:return owned_recovery_timed_out_?"cleanup-release-timeout":"cleanup";case Stage::Recovery:return "explicit-recovery";
-            case Stage::OwnedRecovery:return owned_recovery_timed_out_?"owned-cleanup-recovery-timeout":"owned-cleanup-recovery";}
+            case Stage::OwnedRecovery:return owned_recovery_timed_out_?"owned-cleanup-recovery-timeout":"owned-cleanup-recovery";
+            case Stage::MoveUncertain:return "relocation-uncertain";}
         return "unknown";
     }
     Vec3 origin()const{return origin_;}Vec3 target()const{return target_;}
@@ -179,12 +196,13 @@ public:
     inline static constexpr std::array required{"IS_WAYPOINT_ACTIVE","_GET_WAYPOINT_COORDS","PLAYER_PED_ID","GET_ENTITY_COORDS","GET_ENTITY_MODEL","DOES_ENTITY_EXIST","SET_ENTITY_COORDS","SET_FOCUS_POS_AND_VEL","CLEAR_FOCUS","REQUEST_COLLISION_AT_COORD","GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD","FREEZE_ENTITY_POSITION","_IS_ENTITY_FROZEN","HAS_COLLISION_LOADED_AROUND_ENTITY"};
 private:
     inline static constexpr std::array recovery_required{"PLAYER_PED_ID","GET_ENTITY_MODEL","DOES_ENTITY_EXIST","FREEZE_ENTITY_POSITION","_IS_ENTITY_FROZEN"};
-    enum class Stage{OwnerPreparing,Ground,Preparing,Freezing,Collision,Releasing,Settling,Cleanup,Recovery,OwnedRecovery};
+    enum class Stage{OwnerPreparing,Ground,Preparing,Freezing,Collision,Releasing,Settling,Cleanup,Recovery,OwnedRecovery,MoveUncertain};
     NativePort& port_;std::function<bool()> qualified_;Entity ped_{};Vec3 origin_{},target_{};std::uint64_t model_{},poll_at_{},deadline_{},false_since_{};unsigned stable_{};
     std::function<bool(std::uint32_t)> owner_enter_;std::function<bool()> owner_qualified_;std::function<void()> owner_leave_;std::function<std::optional<std::uint32_t>(std::uint32_t)> owner_lookup_;std::function<void()> request_owner_tick_;bool owner_required_{},owner_prepared_{},owner_ground_{};std::uint32_t freeze_owner_uid_{},freeze_owner_program_{};
     Stage stage_{Stage::Ground};bool active_{},verified_{},focus_owned_{},relocation_submitted_{},moved_{},freeze_owned_{},thaw_requested_{},cancel_requested_{},pending_verified_{},recovery_confirmed_{},owned_recovery_timed_out_{};std::string pending_message_{};std::string message_{"No waypoint travel requested"};
     inline static constexpr unsigned max_automatic_releases=3;
-    std::uint64_t clock_{},release_retry_at_{},release_ack_deadline_{};unsigned release_attempts_{},automatic_releases_{};
+    std::uint64_t clock_{},release_retry_at_{},release_ack_deadline_{},advance_at_{};unsigned release_attempts_{},automatic_releases_{};bool advance_seen_{};
+    std::function<bool()> bounded_deferred_qualified_;std::function<std::uint64_t()> deferred_clock_;bool deferred_observable_{};std::uint64_t deferred_until_{};
     bool lower_search_{},inside_search_{};Vec3 roof_{};unsigned probe_index_{},probe_tries_{},ground_samples_{};float last_ground_{};
     void next_lower_probe(){
         static constexpr std::array<std::array<float,2>,8> directions{{{1,0},{.707107f,.707107f},{0,1},{-.707107f,.707107f},{-1,0},{-.707107f,-.707107f},{0,-1},{.707107f,-.707107f}}};
@@ -242,7 +260,7 @@ private:
     // One-shot travel uses the original teleport cleanup path. Keeping tasks
     // here retains attachment-driven position authority and snaps the actor
     // back. Continuous sandbox motion deliberately retains its separate policy.
-    void move(Vec3 p){port_.call("SET_ENTITY_COORDS",{ped_.lo,ped_.hi,xy_slot(p),fslot(p.z),0,0,0,0,fslot(-1.f)});}
+    NativeCallResult move(Vec3 p){return port_.checked_call("SET_ENTITY_COORDS",{ped_.lo,ped_.hi,xy_slot(p),fslot(p.z),0,0,0,0,fslot(-1.f)});}
     bool frozen(){return (port_.call("_IS_ENTITY_FROZEN",{ped_.lo,ped_.hi})[0]&0xff)!=0;}
     void freeze_or_relocate(std::uint64_t now){
         // A game-owned freeze can begin while ground/streaming preparation waits.
@@ -251,7 +269,52 @@ private:
         if(!freeze_call(true)){finish(false,"Stable script owner is unavailable; player was not frozen or moved");return;}
         thaw_requested_=false;stage_=Stage::Freezing;deadline_=now+5000;message_="Waiting for player freeze before relocation";
     }
-    void relocate(std::uint64_t now){move(target_);relocation_submitted_=true;moved_=subject_exists()&&matches(position());stage_=Stage::Collision;stable_=0;deadline_=now+15000;poll_at_=now+500;message_=moved_?"Destination position observed; checking collision and settled arrival":"Teleport submitted; waiting for destination position readback";}
+    void uncertain_move(NativeCallState state,std::uint64_t now=0,bool observe_destination=false){
+        verified_=false;pending_verified_=false;stage_=Stage::MoveUncertain;
+        deferred_observable_=false;deferred_until_=0;
+        if(state==NativeCallState::Deferred&&observe_destination&&bounded_deferred_qualified_&&deferred_clock_)try{
+            if(bounded_deferred_qualified_()){
+                // Sample AFTER native return: the gameplay tick's now may be
+                // stale because the original invocation was preempted.
+                const auto base=std::max(now,deferred_clock_());
+                if(base<=UINT64_MAX-3500){deferred_until_=base+3500;deferred_observable_=true;}
+            }
+        }catch(...){deferred_observable_=false;}
+        pending_message_=state==NativeCallState::Deferred?"Teleport is deferred by the host; outcome pending, freeze/focus ownership retained; no resend":
+            "Teleport native failed; mutation outcome uncertain, freeze/focus ownership retained; no resend";
+        message_=pending_message_;
+    }
+    void reconcile_deferred_move(std::uint64_t sampled_now){
+        message_=pending_message_;
+        if(!deferred_observable_)return;
+        std::uint64_t now{};
+        try{
+            now=std::max(sampled_now,deferred_clock_());
+            if(now<deferred_until_){poll_at_=std::min(poll_at_,deferred_until_);return;}
+            if(!qualified_||!qualified_()||!bounded_deferred_qualified_||!bounded_deferred_qualified_())return;
+        }catch(...){return;}
+        clock_=now;
+        // Only read after expiry plus margin. Never replay the original move,
+        // and never transfer owned cleanup to a replacement player/model.
+        const auto player=port_.checked_call("PLAYER_PED_ID",{});
+        const auto exists=port_.checked_call("DOES_ENTITY_EXIST",{ped_.lo,ped_.hi});
+        const auto model=port_.checked_call("GET_ENTITY_MODEL",{ped_.lo,ped_.hi});
+        if(player.state!=NativeCallState::Returned||exists.state!=NativeCallState::Returned||model.state!=NativeCallState::Returned){deferred_observable_=false;pending_message_="Deferred teleport identity readback failed; use explicit recovery; no resend";message_=pending_message_;return;}
+        const auto current=slot_value<Entity>(player.values);
+        if(current.lo!=ped_.lo||current.hi!=ped_.hi||!(exists.values[0]&0xff)||model.values[0]!=model_){deferred_observable_=false;finish(false,"Player/model changed after deferred teleport; original owned cleanup retained");return;}
+        const auto point=port_.checked_call("GET_ENTITY_COORDS",{ped_.lo,ped_.hi,1});
+        if(point.state!=NativeCallState::Returned){deferred_observable_=false;pending_message_="Deferred teleport position readback failed; use explicit recovery; no resend";message_=pending_message_;return;}
+        deferred_observable_=false;
+        if(!matches(slot_value<Vec3>(point.values))){finish(false,"Bounded deferred teleport expired without destination readback; no move repeated");return;}
+        moved_=true;stage_=Stage::Collision;stable_=0;deadline_=now+15000;poll_at_=now;
+        message_="Deferred destination observed after qualified expiry; checking collision and settled arrival";
+    }
+    void relocate(std::uint64_t now){
+        relocation_submitted_=true;const auto result=move(target_);
+        if(result.state==NativeCallState::NotSubmitted){relocation_submitted_=false;finish(false,"Teleport native was not submitted; no relocation repeated");return;}
+        if(result.state!=NativeCallState::Returned){uncertain_move(result.state,now,true);return;}
+        moved_=subject_exists()&&matches(position());stage_=Stage::Collision;stable_=0;deadline_=now+15000;poll_at_=now;message_=moved_?"Destination position observed; checking collision and settled arrival":"Teleport submitted; waiting for destination position readback";
+    }
     bool thaw(){
         if(!freeze_owned_)return true;
         if(!subject_exists())return false; // Never redirect cleanup to a changed actor.
@@ -326,7 +389,9 @@ private:
         // Roll back only our still-frozen, unchanged target before releasing
         // it into missing collision. Never replace a later actor relocation.
         if(!verified&&moved_&&stage_==Stage::Collision&&freeze_owned_&&subject_exists()&&(port_.call("_IS_ENTITY_FROZEN",{ped_.lo,ped_.hi})[0]&0xff)&&matches(position())){
-            focus(origin_);port_.call("REQUEST_COLLISION_AT_COORD",{xy_slot(origin_),fslot(origin_.z)});move(origin_);message+="; returned to original position";
+            focus(origin_);port_.call("REQUEST_COLLISION_AT_COORD",{xy_slot(origin_),fslot(origin_.z)});const auto rollback=move(origin_);
+            if(rollback.state!=NativeCallState::Returned){uncertain_move(rollback.state);return;}
+            message+="; returned to original position";
         }
         pending_verified_=verified;pending_message_=std::move(message);stage_=Stage::Cleanup;
         if(thaw())complete(pending_verified_,pending_message_);

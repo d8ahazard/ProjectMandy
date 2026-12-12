@@ -8,6 +8,13 @@ import qualify_features as qualify
 import weapon_swap_qualification as swap
 from start_feature_qualifier import candidate_flags
 
+class ReviewedHostConsistency(unittest.TestCase):
+    def test_process_and_addon_host_fingerprints_agree(self):
+        import re
+        source=(ROOT/'src/trainer/feature_qualification.hpp').read_text()
+        fingerprints=set(re.findall(r'k(?:Candidate|CheckedStatus)?FeatureCoreSha="([0-9a-f]{64})"',source))
+        self.assertEqual(fingerprints,set(qualify.REVIEWED_CORE_SHAS))
+
 class Reader:
     def __init__(self):self.memory={};self.mutate=None
     def put(self,address,data):

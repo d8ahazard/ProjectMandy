@@ -25,3 +25,69 @@ desktop input during the integrated acceptance pass. Aimed hold/throw/blast,
 jump/dash/hop, and playable-model controls therefore remain WIP and physically
 untested in that pass. Successful typed menu navigation and qualified native
 spans do not substitute for visible movement, input and cleanup acceptance.
+
+## Shared powers input contract
+
+F2 equips the qualified powers kit. The on-screen hints are the game's own
+prompts. Keyboard play also listens for single unused keys: O grab/drop, U
+throw or force blast, N pull, Page Down/Up distance, F11 reticle teleport, Y
+air dash, semicolon Force Slam, and apostrophe force push. F12 is animal
+charge. R stays with the game. F stays with doors and interact. F4,
+Telekinesis, Keyboard controls changes one key at a time; Enter starts the
+change and Esc cancels. The chosen keys are saved beside the addon home as
+keyboard-bindings.txt.
+
+Controller bindings use one shared table: Y grab/drop; X push/throw; RB+Y pull;
+LB/RB distance while holding; LB+Y reticle teleport; LB+RB dash; RB+X Force Slam;
+LB+X push; normal A jump with qualified human-only boost; B holster.
+LB+A remains an optional native-jump alias. The native prompt glyph follows the
+game's binding for that button. Dash is included only after a qualified
+airborne actor read confirms it is available.
+Animal flight is left to the original body controls; the kit does not apply a
+human jump boost to animals.
+
+## Control hints
+
+Which native prompts show is set by `control-hints.json` in the trainer
+settings folder (`PROJECTMANDY_USER_SETTINGS_DIR`, otherwise
+`%LOCALAPPDATA%\ProjectMandy\trainer-settings`). The plugin writes the default
+table there on first start and reloads the file within a second of each save.
+A file that fails validation is reported and the previous table stays in use.
+
+Each hint names an `action`, an optional built-in `label`, an `order`, and a
+`when` list of conditions; `!` excludes a condition. Conditions are
+`equipped`, `holding`, `aim_grabbable` (the aim probe found a target Grab
+accepts), `aim_surface` (the aim probe hit something within
+`teleport_max_metres`), `airborne`, `dash_ready`, `jump_ready`, `animal`,
+`animal_combat` and `animal_charge`. Power actions always use the chord that
+dispatches the power, so a hint cannot show a button that does nothing. Only
+`jump` and the animal attacks, which the game performs itself, accept an
+`input` override. A button the game refuses to bind is dropped from later
+sets and reported, rather than hiding every hint.
+
+Options: `max_visible`, `contextual` (attribute 37), `contextual_limit`,
+`one_per_button`, `poll_ms`, `show_after_ms` / `hide_after_ms` (aim and body
+readings must hold for this long before the hints follow) and
+`teleport_max_metres`. The attribute-37 path appends to a four-slot engine
+list without a bounds check, so `contextual_limit` defaults to 4; it can be
+raised for testing.
+
+F4, Telekinesis, Control hints shows every row with its live state: shown,
+hidden and why, refused by the HUD with the engine's reason code, or
+flickering with a change count. The same data is in the status reply under
+`control_hints` and in `control-hints-live.json` in the addon home. The HUD
+state is read from the engine's own prompt records for our handles only.
+
+Animal Attack uses the native attack and melee glyphs, which follow the game's
+own keys. Separate Charge uses the charge key on a keyboard and the RB+B chord
+on a controller. Ordinary X/native melee is not an automatic Charge request.
+
+`powers_kit.bindings` includes readable action, controller chord, explicit alias,
+native action names, qualification, held-target context and input ownership.
+Unavailable input is reported without claiming that a target or movement is safe.
+
+Native prompt storage accepts twelve registrations, but this is not evidence of
+twelve simultaneous visible hints. Holding a target used to register eight
+contextual prompts, past the four-slot list described above, and the prompts
+cycled. No overlay, rotation, arbitrary prompt flags or weakened teleport
+landing checks are used.

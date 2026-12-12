@@ -101,11 +101,11 @@ def model_loadouts(typed,psin,xml):
         out[key]=row
     return out
 
-def collect_model_loadouts(reader,title,typed,psin,xml):
+def collect_model_loadouts(reader,title,typed,psin,xml,*,model_keys=None):
     import feature_vehicle_registry as models
     import ped_model_metadata as peds
     models.validate_model_profile(reader,title);peds.validate_species_profile(reader,title)
-    mappings=model_loadouts(typed,psin,xml)
+    mappings=registered_model_mappings(reader,title,xml,model_keys=model_keys) if xml and typed is None and psin is None else model_loadouts(typed,psin,xml)
     pool=reader.read(title+0x76d5c98,48);slots=struct.unpack_from('<Q',pool)[0];stride,capacity=struct.unpack_from('<II',pool,8);bitmap=struct.unpack_from('<Q',pool,40)[0]
     if not 8<=stride<=4096 or not 1<=capacity<=1048576 or capacity*stride>64<<20:raise ValueError('Ped model pool bound differs')
     count_word=reader.read(title+0x76d5cd4,4);count=struct.unpack('<I',count_word)[0]
@@ -152,3 +152,152 @@ def collect_model_loadouts(reader,title,typed,psin,xml):
         if registered_loadout(reader,title,*key)!=proof:raise ValueError('Loadout registry changed during model mapping')
     models.validate_model_profile(reader,title);peds.validate_species_profile(reader,title)
     return rows
+
+
+def registered_model_mappings(reader,title,xml,*,model_keys=None):
+    """Join the qualified model fallback field to installed loadout definitions.
+
+    This read-only, launch-time path does not need a second decoded ped archive.
+    Its caller must verify SPANS/MODEL_SPANS before using these candidate links;
+    collect_model_loadouts additionally revalidates every model and collection.
+    """
+    import feature_vehicle_registry as models
+    source=Path(xml)
+    if not 0<source.stat().st_size<=32<<20:raise ValueError('Loadout XML exceeds read bound')
+    raw=source.read_bytes()
+    if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():raise ValueError('Loadout XML contains entity declarations')
+    root=ET.fromstring(raw)
+    if root.tag!='CPedInventoryLoadOutManager':raise ValueError('Not the installed loadout schema')
+    definitions={};seen=set()
+    for row in root.findall('./LoadOuts/Item'):
+        name=row.findtext('Name')
+        if not name:continue
+        key=_hash(name)
+        if key in seen:raise ValueError('Ambiguous installed loadout identity')
+        seen.add(key)
+        items=row.findall('./Items/Item')
+        if len(items)!=1 or items[0].get('type')!='CLoadOutWeapon':continue
+        weapon=items[0].findtext('WeaponSpec')
+        if weapon:definitions[key]=dict(loadout_key=key,weapon_key=_hash(weapon),item_count=1,source_sha256=hashlib.sha256(raw).hexdigest())
+    if len(seen)>8192:raise ValueError('Installed loadout count exceeds bound')
+    census={'rows':prepared_model_tokens(reader,title,model_keys)} if model_keys is not None else models.model_census(reader,title)
+    pool=reader.read(title+0x76d5c98,48)
+    slots,stride,capacity,bitmap=struct.unpack_from('<Q',pool)[0],struct.unpack_from('<I',pool,8)[0],struct.unpack_from('<I',pool,12)[0],struct.unpack_from('<Q',pool,40)[0]
+    if not 8<=stride<=4096 or not 0<capacity<=1048576 or capacity*stride>64<<20:raise ValueError('Ped pool bounds differ')
+    mappings={};stable=[]
+    for entry in census['rows']:
+        if entry['model_type']!=6:continue
+        key=int(entry['key'],0);index=int(entry['token'],0)&0x3fffff
+        if index>=capacity:raise ValueError('Ped slot exceeds pool')
+        occupancy=reader.read(bitmap+(index>>3),1)
+        if not occupancy[0]&(1<<(index&7)):raise ValueError('Ped slot changed during loadout mapping')
+        word=reader.read(slots+index*stride,8);pointer=struct.unpack('<Q',word)[0]
+        if not pointer:raise ValueError('Ped pointer is unavailable')
+        data=reader.read(pointer+0x60,0x208)
+        if struct.unpack_from('<Q',data)[0]!=key or data[0x39]&7!=6:raise ValueError('Ped identity changed during loadout mapping')
+        species=struct.unpack_from('<I',data,0x204)[0];loadout=struct.unpack_from('<I',data,0xe0)[0]
+        stable.extend([(slots+index*stride,word),(bitmap+(index>>3),occupancy),(pointer+0x60,data[:8]),(pointer+0x99,data[0x39:0x3a]),(pointer+0x140,data[0xe0:0xe4]),(pointer+0x264,data[0x204:0x208])])
+        if species not in (0,0xf6a70676) and loadout in definitions:
+            mappings[key]=dict(definitions[loadout],model_key=f'0x{key:016X}',source_offset=0x140,source_kind='qualified_registered_model_fallback')
+    if reader.read(title+0x76d5c98,48)!=pool:raise ValueError('Ped pool changed during loadout mapping')
+    for address,data in stable:
+        if reader.read(address,len(data))!=data:raise ValueError('Ped fallback changed during loadout mapping')
+    return mappings
+
+
+def prepared_model_keys(path):
+    """Address-free prepared identities only; never a source of authority."""
+    import json
+    path=Path(path)
+    if path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=4<<20:raise ValueError('Prepared model index is absent, linked or exceeds bound')
+    value=json.loads(path.read_text(encoding='utf-8-sig'));rows=value.get('models')
+    if value.get('schema')!='ProjectMandy.UserModels' or value.get('version')!=1 or not isinstance(rows,list) or len(rows)>4096:raise ValueError('Prepared model index schema/count differs')
+    keys=set()
+    for row in rows:
+        if not isinstance(row,dict) or row.get('kind')!='ped':continue
+        key=row.get('key')
+        if not isinstance(key,str) or not key.startswith('0x') or len(key)!=18:raise ValueError('Prepared model key width differs')
+        key=int(key,16)
+        if not key:raise ValueError('Prepared model key is zero')
+        keys.add(key)
+    return sorted(keys)
+
+
+def prepared_model_tokens(reader,title,keys):
+    """Exact mode-0 lookups for prepared keys; no all-model census/pool copy."""
+    if not isinstance(keys,(list,tuple)) or len(keys)>4096 or any(type(k)is not int or not 0<k<1<<64 for k in keys):raise ValueError('Prepared model key bound differs')
+    count_word=reader.read(title+0x76d5cd4,4);count=struct.unpack('<I',count_word)[0]
+    if not 0<count<=65536:raise ValueError('Prepared model bucket count differs')
+    buckets={};stable=[];rows=[]
+    for key in sorted(set(keys)):
+        bucket=key%count
+        if bucket not in buckets:
+            address=title+0x76d5cd0+bucket*88;header=reader.read(address,88)
+            length=struct.unpack_from('<I',header,12)[0];excluded=struct.unpack_from('<I',header,44)[0]
+            if length>65536 or excluded>65536:raise ValueError('Prepared model bucket exceeds bound')
+            key_at,token_at,excluded_at=[struct.unpack_from('<Q',header,x)[0]for x in (16,32,48)]
+            values=reader.read(key_at,length*8)if length else b'';tokens=reader.read(token_at,length*4)if length else b'';exclusions=reader.read(excluded_at,excluded*4)if excluded else b''
+            actual=[x[0]for x in struct.iter_unpack('<Q',values)]
+            if len(set(actual))!=len(actual) or any(k and k%count!=bucket for k in actual):raise ValueError('Prepared model bucket identities differ')
+            buckets[bucket]=({k:struct.unpack_from('<I',tokens,i*4)[0]for i,k in enumerate(actual)},{x[0]&0x3fffff for x in struct.iter_unpack('<I',exclusions)})
+            stable.extend([(address,header)]+[(a,b)for a,b in ((key_at,values),(token_at,tokens),(excluded_at,exclusions))if b])
+        tokens,exclusions=buckets[bucket];token=tokens.get(key)
+        if token is not None and token&0x3fffff not in exclusions and token&0x3fffff!=0x3fffff:rows.append(dict(key=hex(key),token=hex(token),model_type=6))
+    if reader.read(title+0x76d5cd4,4)!=count_word:raise ValueError('Model bucket generation changed')
+    for address,data in stable:
+        if reader.read(address,len(data))!=data:raise ValueError('Prepared model bucket changed')
+    return rows
+
+
+def stage_installed_source(prepared,home):
+    """Stage a private source reference, never extracted data in the package."""
+    import json
+    import os
+    import uuid
+    home=Path(home);installation=prepared.get('installation')or{}
+    marker=dict(version=1,state='unavailable',reason='Prepared generation has no installed loadout XML')
+    index=installation.get('index_file')
+    if index:
+        directory=Path(index).resolve().parent;inventory=directory/'archive-inventory.private.json'
+        if inventory.is_file() and inventory.stat().st_size<=128<<20:
+            rows=json.loads(inventory.read_text(encoding='utf-8-sig'))
+            if not isinstance(rows,list) or len(rows)>2_000_000:raise ValueError('Archive inventory exceeds its bound')
+            found=[];total=0;examined=0
+            for row in rows:
+                if row.get('archive')!='common.rpf' or row.get('kind')!='xml' or not row.get('payload'):continue
+                name=row['payload']
+                if not isinstance(name,str) or Path(name).name!=name:raise ValueError('Loadout source escapes prepared metadata')
+                source=directory/'metadata'/name
+                if source.is_symlink() or not source.is_file() or source.stat().st_size>32<<20:raise ValueError('Installed XML source is absent, linked or exceeds bound')
+                total+=source.stat().st_size;examined+=1
+                if total>64<<20 or examined>4096:raise ValueError('Loadout source search exceeds its preparation bound')
+                raw=source.read_bytes()
+                if b'<CPedInventoryLoadOutManager' not in raw[:1024]:continue
+                if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():raise ValueError('Loadout XML contains entity declarations')
+                if ET.fromstring(raw).tag=='CPedInventoryLoadOutManager':found.append((source,hashlib.sha256(raw).hexdigest()))
+            if len(found)>1:raise ValueError('Installed loadout source is ambiguous')
+            if found:
+                source,digest=found[0]
+                marker=dict(version=1,state='ready',xml=str(source),sha256=digest,title_sha256=installation['game_identity']['title_sha256'])
+    target=home/'animal-loadout-source.private.json';part=home/('animal-loadout-source.'+uuid.uuid4().hex+'.tmp')
+    try:part.write_text(json.dumps(marker)+'\n',encoding='utf-8');os.replace(part,target)
+    finally:part.unlink(missing_ok=True)
+    return marker
+
+
+def stable_model_links(collect, *, sleep=None):
+    """Retry changing read-only registry snapshots, never contract mismatches.
+
+    The caller retains one bounded reader and one exact process identity across
+    all attempts. No partial result is published and no gameplay mutation occurs.
+    """
+    import time
+    wait=time.sleep if sleep is None else sleep
+    transient={'Prepared model bucket changed','Model bucket generation changed',
+               'Model registry changed during mapping','Model/loadout changed during mapping',
+               'Loadout registry changed during model mapping'}
+    for attempt,delay in enumerate((0,.5,1,2)):
+        if delay:wait(delay)
+        try:return collect()
+        except ValueError as error:
+            if str(error) not in transient or attempt==3:raise

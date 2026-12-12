@@ -816,6 +816,26 @@
       "path": "src/trainer/navigation.hpp"
     },
     {
+      "source": "src/trainer/control_hints.hpp",
+      "path": "src/trainer/control_hints.hpp"
+    },
+    {
+      "source": "src/trainer/keyboard_bindings.hpp",
+      "path": "src/trainer/keyboard_bindings.hpp"
+    },
+    {
+      "source": "src/trainer/native_prompt_readback.hpp",
+      "path": "src/trainer/native_prompt_readback.hpp"
+    },
+    {
+      "source": "tests/powers_kit_tests.cpp",
+      "path": "tests/powers_kit_tests.cpp"
+    },
+    {
+      "source": "src/trainer/neo_flight.hpp",
+      "path": "src/trainer/neo_flight.hpp"
+    },
+    {
       "source": "src/trainer/npc_wardrobe.hpp",
       "path": "src/trainer/npc_wardrobe.hpp"
     },
@@ -1520,6 +1540,10 @@
       "path": "tests/trainer_navigation_tests.cpp"
     },
     {
+      "source": "tests/trainer_neo_flight_tests.cpp",
+      "path": "tests/trainer_neo_flight_tests.cpp"
+    },
+    {
       "source": "tests/trainer_npc_wardrobe_tests.cpp",
       "path": "tests/trainer_npc_wardrobe_tests.cpp"
     },
@@ -2146,6 +2170,150 @@
     {
       "source": "tests/test_catalog_handoff.py",
       "path": "tests/test_catalog_handoff.py"
+    },
+    {
+      "source": "src/trainer/animal_attack.hpp",
+      "path": "src/trainer/animal_attack.hpp"
+    },
+    {
+      "source": "src/trainer/animal_combat.hpp",
+      "path": "src/trainer/animal_combat.hpp"
+    },
+    {
+      "source": "src/trainer/camera_aim.hpp",
+      "path": "src/trainer/camera_aim.hpp"
+    },
+    {
+      "source": "src/trainer/force_slam.hpp",
+      "path": "src/trainer/force_slam.hpp"
+    },
+    {
+      "source": "src/trainer/native_control_hints.hpp",
+      "path": "src/trainer/native_control_hints.hpp"
+    },
+    {
+      "source": "src/trainer/native_prompt_context.hpp",
+      "path": "src/trainer/native_prompt_context.hpp"
+    },
+    {
+      "source": "src/trainer/nearby_doors.hpp",
+      "path": "src/trainer/nearby_doors.hpp"
+    },
+    {
+      "source": "src/trainer/player_handoff_probe.hpp",
+      "path": "src/trainer/player_handoff_probe.hpp"
+    },
+    {
+      "source": "src/trainer/player_handoff_vm.hpp",
+      "path": "src/trainer/player_handoff_vm.hpp"
+    },
+    {
+      "source": "src/trainer/power_bindings.hpp",
+      "path": "src/trainer/power_bindings.hpp"
+    },
+    {
+      "source": "src/trainer/power_contact.hpp",
+      "path": "src/trainer/power_contact.hpp"
+    },
+    {
+      "source": "src/trainer/power_crime.hpp",
+      "path": "src/trainer/power_crime.hpp"
+    },
+    {
+      "source": "src/trainer/powers_kit.hpp",
+      "path": "src/trainer/powers_kit.hpp"
+    },
+    {
+      "source": "src/trainer/protected_story_actors.hpp",
+      "path": "src/trainer/protected_story_actors.hpp"
+    },
+    {
+      "source": "src/trainer/replacement_source_reacquisition.hpp",
+      "path": "src/trainer/replacement_source_reacquisition.hpp"
+    },
+    {
+      "source": "src/trainer/reticle_travel.hpp",
+      "path": "src/trainer/reticle_travel.hpp"
+    },
+    {
+      "source": "src/trainer/reticle_vehicle_entry.hpp",
+      "path": "src/trainer/reticle_vehicle_entry.hpp"
+    },
+    {
+      "source": "src/trainer/script_task_status.hpp",
+      "path": "src/trainer/script_task_status.hpp"
+    },
+    {
+      "source": "tools/animal_attack_qualification.py",
+      "path": "tools/animal_attack_qualification.py"
+    },
+    {
+      "source": "tools/animal_combat_qualification.py",
+      "path": "tools/animal_combat_qualification.py"
+    },
+    {
+      "source": "tools/camera_aim_qualification.py",
+      "path": "tools/camera_aim_qualification.py"
+    },
+    {
+      "source": "tools/candidate_pair_qualification.py",
+      "path": "tools/candidate_pair_qualification.py"
+    },
+    {
+      "source": "tools/native_prompt_qualification.py",
+      "path": "tools/native_prompt_qualification.py"
+    },
+    {
+      "source": "tools/nearby_doors_qualification.py",
+      "path": "tools/nearby_doors_qualification.py"
+    },
+    {
+      "source": "tools/player_handoff_vm_qualification.py",
+      "path": "tools/player_handoff_vm_qualification.py"
+    },
+    {
+      "source": "tools/power_contact_qualification.py",
+      "path": "tools/power_contact_qualification.py"
+    },
+    {
+      "source": "tools/power_crime_qualification.py",
+      "path": "tools/power_crime_qualification.py"
+    },
+    {
+      "source": "tools/reticle_vehicle_entry_qualification.py",
+      "path": "tools/reticle_vehicle_entry_qualification.py"
+    },
+    {
+      "source": "tests/test_diagnostic_input_script.py",
+      "path": "tests/test_diagnostic_input_script.py"
+    },
+    {
+      "source": "tests/test_animal_input_probe_cadence.py",
+      "path": "tests/test_animal_input_probe_cadence.py"
+    },
+    {
+      "source": "src/features/player_handoff_schedule_host.cpp",
+      "path": "src/features/player_handoff_schedule_host.cpp"
+    },
+    {
+      "source": "src/features/player_handoff_schedule_host.hpp",
+      "path": "src/features/player_handoff_schedule_host.hpp"
+    },
+    {
+      "source": "src/features/player_handoff_schedule_queue.hpp",
+      "path": "src/features/player_handoff_schedule_queue.hpp"
+    },
+    {
+      "source": "src/trainer/player_handoff_schedule.hpp",
+      "path": "src/trainer/player_handoff_schedule.hpp"
+    },
+    {
+      "source": "tests/player_handoff_schedule_queue_tests.cpp",
+      "path": "tests/player_handoff_schedule_queue_tests.cpp"
+    },
+    {
+      "source": "docs/SCHEDULED_PLAYER_HANDOFF.md",
+      "path": "docs/SCHEDULED_PLAYER_HANDOFF.md"
     }
   ]
 }

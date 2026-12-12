@@ -132,6 +132,25 @@ class LarpAdapterTests(unittest.TestCase):
             self.assertNotIn('PROJECTMANDY_NATIVE_SUBMENU_PROTOTYPE',backend.plan(selected,'preload',inherited=inherited)['env'])
         for invalid in ('1',1,None):
             with self.assertRaisesRegex(ValueError,'boolean'):backend.plan(dict(profile,native_submenu_prototype=invalid))
+    def test_only_validated_private_pad_replay_enables_input_step_debug(self):
+        _,profile=self.prepare()
+        path=self.root/'private-input.txt';raw=b'i240s press A 180\n';path.write_bytes(raw)
+        selected=dict(profile,diagnostic_input_script={'path':str(path),'sha256':hashlib.sha256(raw).hexdigest()})
+        lease={'PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE':'1'}
+        with mock.patch.object(backend,'addon_environment',return_value=(lease,None)):
+            planned=backend.plan(selected,'play',inherited={'LARP_LOG':'trace'})
+            self.assertEqual(planned['explicit_env']['LARP_LOG'],'info,larp_hle::modules::gameinput::script=debug')
+            self.assertEqual(planned['env']['LARP_LOG'],planned['explicit_env']['LARP_LOG'])
+            self.assertEqual(planned['diagnostic_input_script']['sha256'],hashlib.sha256(raw).hexdigest())
+            self.assertEqual(backend.plan(profile,'play',inherited={'LARP_LOG':'trace'})['explicit_env']['LARP_LOG'],'info')
+            with self.assertRaisesRegex(ValueError,'play-only'):backend.plan(selected,'preload')
+            path.write_bytes(raw+b'# changed\n')
+            with self.assertRaisesRegex(ValueError,'SHA changed'):backend.plan(selected,'play')
+        path.write_bytes(raw)
+        with mock.patch.object(backend,'addon_environment',return_value=({},None)),self.assertRaisesRegex(ValueError,'lease'):
+            backend.plan(selected,'play')
+        with mock.patch.object(backend,'addon_environment',return_value=({**lease,'PROJECTMANDY_PUBLIC_RELEASE':'1'},None)),self.assertRaisesRegex(ValueError,'Public'):
+            backend.plan(selected,'play')
     def test_pipeline_debug_is_explicit_and_preload_only(self):
         _,profile=self.prepare()
         selected=dict(profile,preload_pipeline_diagnostics=True)

@@ -9,13 +9,28 @@
 #include "sandbox_test_target.hpp"
 #include "super_jump.hpp"
 #include "power_session.hpp"
+#include "powers_kit.hpp"
+#include "protected_story_actors.hpp"
 #include "air_dash.hpp"
+#include "neo_flight.hpp"
 #include "diagnostic_action_lease.hpp"
 #include "air_steering.hpp"
 #include "vehicle_hop.hpp"
 #include "player_transform.hpp"
 #include "animal_loadout.hpp"
+#include "animal_attack.hpp"
+#include "animal_combat.hpp"
+#include "native_control_hints.hpp"
+#include "native_prompt_readback.hpp"
+#include "keyboard_bindings.hpp"
+#include "native_prompt_context.hpp"
+#include "reticle_travel.hpp"
+#include "camera_aim.hpp"
+#include "reticle_vehicle_entry.hpp"
+#include "nearby_doors.hpp"
 #include "force_blast_native.hpp"
+#include "force_slam.hpp"
+#include "power_crime.hpp"
 #include "../features/spawn_host_adapter.hpp"
 #include "json.hpp"
 #include "appearance_qualification.hpp"
@@ -52,6 +67,7 @@
 #include "wardrobe_source_preflight.hpp"
 #include "mandy_composition.hpp"
 #include "replacement_composition.hpp"
+#include "replacement_source_reacquisition.hpp"
 #include "composition_session.hpp"
 #include "clothing_leaf_port.hpp"
 #include "feature_qualification.hpp"
@@ -106,20 +122,84 @@ std::unique_ptr<NativeSandboxObservationPort> sandbox_observation_port;std::uniq
 std::unique_ptr<NativeSuperJumpPort> super_jump_port;std::unique_ptr<SuperJumpController> super_jump_controller;
 std::unique_ptr<NativeAirSteeringPort> air_steering_port;std::unique_ptr<AirSteeringController> air_steering_controller;
 std::unique_ptr<NativeAirDashPort> air_dash_port;std::unique_ptr<AirDashController> air_dash_controller;
+std::unique_ptr<NativeNeoFlightPort> neo_flight_port;std::unique_ptr<NeoFlightController> neo_flight;std::uint64_t neo_flight_notes{};
+std::unique_ptr<LandingProtection> landing_protection;std::uint64_t landing_boosts{},landing_dashes{},landing_flights{},landing_due{},flight_started{};float flight_peak{};bool landing_assisted{},jump_was_held{};
+OwnedPowerToggle powers_dash_owner,powers_jump_owner;
+HumanJumpSupport powers_human_jump;
+HeldPowerHandoff held_power_handoff;bool held_power_requires_equipped{};
+std::optional<PowerIdentity> power_identity_snapshot;
+std::unique_ptr<StoryPowerProtection> story_power_protection;
 std::unique_ptr<NativeVehicleHopPort> vehicle_hop_port;std::unique_ptr<VehicleHopController> vehicle_hop_controller;
 std::unique_ptr<NativePlayerRecreationPort> player_transform_port;std::unique_ptr<PlayerTransformController> player_transform_controller;
 std::unique_ptr<NativeAnimalLoadout> animal_loadout;
+std::unique_ptr<AnimalAttack> animal_attack;
+std::unique_ptr<AnimalCombat> animal_combat;
+AnimalCombatStatus animal_combat_archived;
+bool animal_combat_intent{};std::uint64_t animal_combat_intent_until{},animal_combat_intent_after{},animal_combat_intent_model{};
+Entity animal_combat_intent_actor{};
+std::optional<SandboxSubject> animal_combat_spawned_target;std::uint64_t animal_combat_spawned_correlation{};
+std::uint32_t animal_input_probe{};std::uint64_t animal_input_probe_after{},animal_input_probe_model{};Entity animal_input_probe_actor{};std::string animal_input_probe_result{"No native input probe requested"};
+std::uint64_t animal_native_attack_presses{};
+std::unique_ptr<NativeGameplayPrompts> native_gameplay_prompts;
+std::optional<ScriptResourceOwnerObservation> native_hints_script_owner;
+std::uint64_t native_hints_due{};bool native_hints_requested{};std::string native_hints_reason{"Hints inactive"};
+std::vector<NativeGameplayPromptSpec> native_hint_bindings;
+HintProfile hint_profile=default_hint_profile();HintFlagFilter hint_flags;HintSelection hint_selection,hint_applied;std::uint64_t hint_changed_at{};std::uint32_t hint_structural{};
+std::filesystem::path hint_profile_path;std::filesystem::file_time_type hint_profile_time{};std::uint64_t hint_profile_due{},hint_live_due{};
+std::string hint_profile_status{"Built-in hint table"},hint_live_text;std::vector<std::uint32_t> hint_refused_controls;std::uint32_t hint_raw_flags{};bool hint_surface{},hint_flight{};std::uint64_t hint_still_since{};
+std::vector<std::string> hint_states,hint_codes;
+std::unique_ptr<NativePromptReadback> native_prompt_readback;std::map<std::uint32_t,NativePromptPresentation> hint_presentation;
+KeyboardBindings keyboard_bindings{KeyboardBindings::defaults()};
+std::string keyboard_rebind_row;bool keyboard_rebind_block{};
+std::unique_ptr<AnimalIntimidation> animal_intimidation;
+std::unique_ptr<AnimalAttackTarget> animal_attack_target;
+std::unique_ptr<ReticleTravel> reticle_travel;
+std::unique_ptr<CameraAimController> diagnostic_camera_aim;
+std::unique_ptr<CameraWakeController> diagnostic_camera_wake;
+Vec3 diagnostic_camera_target{};
+std::uint64_t reticle_focus_process{};
+std::unique_ptr<ReticleVehicleEntry> reticle_vehicle_entry;
+Entity reticle_vehicle_target{};std::uint64_t reticle_vehicle_generation{};std::uint64_t reticle_travel_resume_at{};bool reticle_requires_powers{};
+AnimalAttackInput animal_key_input;std::array<AnimalAttackChord,4> animal_pad_inputs;
+std::mutex animal_pad_mutex;std::atomic<bool> animal_attack_available{},animal_hud_available{},animal_pad_attack{};
+bool animal_attack_requested{};std::uint64_t animal_attack_resume_at{},animal_availability_due{};
+Entity animal_charge_actor{};std::uint64_t animal_charge_model{},animal_charge_process{};
+bool animal_reaction_observing{};std::uint64_t animal_reaction_deadline{};std::string animal_reaction_notice{"No nearby reaction observation requested"};
+std::unique_ptr<NearbyDoors> nearby_doors;
+std::unique_ptr<PowerContact> power_contact;
+std::unique_ptr<PowerCrime> power_crime;
+std::uint64_t power_pulse_sequence{},force_blast_pulse{},force_slam_pulse{};
+std::uint64_t next_power_pulse(){return power_pulse_sequence==UINT64_MAX?0:++power_pulse_sequence;}
 AnimalLoadoutStatus animal_loadout_archived;
 std::set<std::pair<std::uint64_t,std::uint64_t>> animal_loadout_attempted;
 Entity animal_loadout_queued_actor{};std::uint64_t animal_loadout_queued_model{},animal_loadout_queued_correlation{},animal_loadout_resume_at{},animal_loadout_seen_transform{};
 bool animal_loadout_queued{};std::string animal_loadout_notice{"No compatible loadout requested"};
 
-std::uint64_t player_transform_original_model{},vehicle_hop_resume_at{},player_transform_resume_at{},force_blast_resume_at{},sandbox_resume_at{};
+std::uint64_t vehicle_hop_resume_at{},player_transform_resume_at{},force_blast_resume_at{},sandbox_resume_at{};
 DiagnosticActionLease diagnostic_action_lease;
 bool diagnostic_hold_dispatch{};
+bool physical_power_dispatch{},held_power_physical_dispatch{};ReticleChainIntent reticle_chain_intent;
+struct PhysicalPowerDispatchScope {
+    bool before;explicit PhysicalPowerDispatchScope(bool ready):before(physical_power_dispatch){physical_power_dispatch=ready;}
+    ~PhysicalPowerDispatchScope(){physical_power_dispatch=before;}
+};
+std::uint64_t current_power_dispatch_delay(std::uint64_t now);
 std::unique_ptr<NativeForceBlastPort> force_blast_port;std::unique_ptr<ForceBlastController> force_blast_controller;
+std::unique_ptr<ForceSlamController> force_slam_controller;
+bool force_slam_requires_equipped{};std::uint64_t force_slam_resume_at{};
+bool area_power_active(){return (force_blast_controller&&force_blast_controller->active())||(force_slam_controller&&force_slam_controller->active());}
 bool force_blast_requires_equipped{};
-SandboxKeyboard sandbox_keyboard;SandboxHotkeys sandbox_hotkeys;std::atomic<bool> sandbox_hotkeys_enabled{};SandboxQualification sandbox_qualification_cache;SpawnHostQualification spawn_qualification_cache;
+SandboxKeyboard sandbox_keyboard;SandboxHotkeys sandbox_hotkeys;std::atomic<bool> sandbox_hotkeys_enabled{};
+void apply_keyboard_bindings(){sandbox_hotkeys.set_keyboard_bindings(keyboard_bindings);}
+bool save_keyboard_bindings(){return !home.empty()&&keyboard_bindings.save(home/L"keyboard-bindings.txt");}SandboxQualification sandbox_qualification_cache;SpawnHostQualification spawn_qualification_cache;
+std::optional<ActionResult> release_held_before_power(unsigned command,std::uint64_t now){
+    if(!sandbox_controller||sandbox_controller->mode()!=SandboxController::Mode::Telekinesis)return {};
+    if(held_power_handoff.pending())return ActionResult{false,held_power_handoff.status()};
+    const auto actor=sandbox_port?sandbox_port->current():std::nullopt;
+    if(!actor||!held_power_handoff.begin(command,{actor->entity,actor->model,actor->process,true},now))return ActionResult{false,"Held-target handoff unavailable; no power submitted"};
+    held_power_requires_equipped=sandbox_hotkeys.armed();held_power_physical_dispatch=physical_power_dispatch;sandbox_controller->stop(now,"Release held target before next power");trainer->show(false);
+    return ActionResult{true,held_power_handoff.status()+"; no follow-up action submitted yet"};
+}
 // Gameplay-thread target qualification is published as a tiny HUD snapshot.
 // The renderer never queries collision, entities or mutable probe state.
 std::atomic<unsigned> sandbox_target_preview{};
@@ -157,13 +237,71 @@ bool npc_body_phase{};std::optional<CompositionSubject> npc_leaf_before;
 std::unique_ptr<CompositionController> composition_controller;
 std::unique_ptr<ClothingLeafController> clothing_leaf;
 ClothingLeafFunctions leaf_api;bool wardrobe_leaf_job{};std::optional<CompositionSubject> leaf_before;
-std::shared_ptr<CompositionCatalogueAssets> composition_assets;
+std::shared_ptr<CompositionCatalogueAssets> composition_assets,outgoing_composition_assets;
+std::unique_ptr<ReplacementSourceReacquisition> replacement_reacquisition;
+std::vector<CompositionPart> replacement_verified_source_parts;
+bool mandy_outgoing_wait{};
 std::vector<CompositionPart> replacement_source_parts;
 std::optional<ReplacementProfile> pending_replacement_profile;
 bool mandy_clothes_job{},mandy_clothes_verified{},mandy_preflight_active{},mandy_preflight_cancel{};std::optional<CompositionSubject> mandy_preflight_before;std::string mandy_clothes_message{"Mandy-with-clothes candidate not started"};
 CompositionSession composition_session;std::optional<CompositionPlan> wardrobe_plan;
 std::unique_ptr<ReplyOutbox> reply_outbox;std::array<bool,4> deferred_commit_logged{};bool request_claim_logged{};
 FeatureQualification feature_qualification;std::string feature_receipt_text,feature_catalogue_text,feature_job_id,feature_job_action;bool feature_job_pending{};
+std::uint32_t qualified_power_bindings(){
+    const auto& q=feature_qualification;std::uint32_t mask=power_binding_bit(PowerBindingId::Unequip)|power_binding_bit(PowerBindingId::Jump);
+    const bool target=q.native_profile_verified&&q.sandbox_camera_ray_verified&&q.sandbox_rendered_view_verified&&q.sandbox_physics_targets_verified;
+    if(target)for(const auto id:{PowerBindingId::GrabDrop,PowerBindingId::ThrowPush,PowerBindingId::Pull,PowerBindingId::Near,PowerBindingId::Far})mask|=power_binding_bit(id);
+    if(q.native_profile_verified&&q.physics_impulse_verified&&q.sandbox_world_targets_verified&&q.sandbox_physics_targets_verified){mask|=power_binding_bit(PowerBindingId::Push)|power_binding_bit(PowerBindingId::Slam);if(!sandbox_controller||sandbox_controller->mode()!=SandboxController::Mode::Telekinesis)mask|=power_binding_bit(PowerBindingId::ThrowPush);}
+    if(q.native_profile_verified&&q.navigation_profile_verified&&q.sandbox_camera_ray_verified&&q.sandbox_rendered_view_verified)mask|=power_binding_bit(PowerBindingId::Teleport);
+    if(air_dash_controller&&air_dash_controller->enabled()&&q.native_profile_verified&&q.super_jump_verified&&q.sandbox_rendered_view_verified)mask|=power_binding_bit(PowerBindingId::Dash);
+    return mask;
+}
+json::Value camera_aim_status(){
+    if(!diagnostic_camera_aim)return json::Value::Object{{"qualified",false},{"pending",false},{"message","Unavailable"}};
+    const auto& r=diagnostic_camera_aim->result();
+    return json::Value::Object{{"qualified",feature_qualification.camera_aim_verified},{"pending",r.pending},{"submitted",r.submitted},{"verified",r.verified},
+        {"alignment_dot",r.alignment_dot},{"agreeing_samples",static_cast<double>(r.agreeing_samples)},{"message",r.message},
+        {"observed_before",r.observed_before},{"observed_after",r.observed_after},{"gameplay_before",r.gameplay_before},{"gameplay_after",r.gameplay_after},{"idle_before",r.idle_before},{"idle_after",r.idle_after},
+        {"origin_before",json::Value::Array{r.origin_before.x,r.origin_before.y,r.origin_before.z}},{"origin_after",json::Value::Array{r.origin_after.x,r.origin_after.y,r.origin_after.z}},
+        {"rotation_before",json::Value::Array{r.rotation_before.x,r.rotation_before.y,r.rotation_before.z}},{"rotation_after",json::Value::Array{r.rotation_after.x,r.rotation_after.y,r.rotation_after.z}},
+        {"relative_yaw_before",r.relative_yaw_before},{"relative_yaw_after",r.relative_yaw_after},{"relative_pitch_before",r.relative_pitch_before},{"relative_pitch_after",r.relative_pitch_after},
+        {"wanted_yaw",r.wanted_yaw},{"wanted_pitch",r.wanted_pitch},{"requested_yaw",r.requested_yaw},{"requested_pitch",r.requested_pitch},{"call_status",static_cast<int>(r.call_status)}};
+}
+json::Value camera_wake_status(){
+    if(!diagnostic_camera_wake)return json::Value::Object{{"pending",false},{"message","Unavailable"}};
+    const auto& r=diagnostic_camera_wake->result();
+    return json::Value::Object{{"pending",r.pending},{"submitted",r.submitted},{"release_attempted",r.release_attempted},
+        {"cleanup_verified",r.cleanup_verified},{"input_observed",r.input_observed},{"exit_verified",r.exit_verified},{"unknown",r.unknown},
+        {"pulse_status",static_cast<int>(r.pulse_status)},{"release_status",static_cast<int>(r.release_status)},
+        {"gameplay_before",r.gameplay_before},{"gameplay_after",r.gameplay_after},{"idle_before",r.idle_before},{"idle_after",r.idle_after},{"control_before",r.control_before},{"control_after",r.control_after},
+        {"agreeing_samples",static_cast<double>(r.agreeing_samples)},
+        {"position_before",json::Value::Array{r.position_before.x,r.position_before.y,r.position_before.z}},
+        {"position_after",json::Value::Array{r.position_after.x,r.position_after.y,r.position_after.z}},{"message",r.message}};
+}
+json::Value reticle_debug_status(){
+    if(!reticle_travel)return json::Value::Object{{"query_active",false},{"message","Unavailable"}};
+    const auto& p=reticle_travel->probe_snapshot();
+    const auto vector=[](Vec3 v)->json::Value{return json::Value::Array{v.x,v.y,v.z};};
+    return json::Value::Object{{"query_active",reticle_travel->active()},{"submitted",reticle_travel->submitted()},
+        {"focus_owned",reticle_travel->focus_owned()},{"phase",reticle_travel->phase()},{"preparation_stage",static_cast<double>(reticle_travel->preparation_stage())},
+        {"origin",vector(p.origin)},{"endpoint",vector(p.endpoint)},{"hit_point",vector(p.point)},{"hit_normal",vector(p.normal)},
+        {"query_distance_metres",p.query_distance_metres},{"hit_distance_metres",p.hit_distance_metres},{"hit_distance_available",p.hit_distance_available},
+        {"query_status",static_cast<double>(p.status)},{"query_hit",static_cast<double>(p.hit)},{"rejection",p.rejection},{"message",reticle_travel->message()}};
+}
+json::Value powers_kit_status(){
+    const bool requested=sandbox_hotkeys.armed();
+    const bool input_ready=sandbox_hotkeys_enabled.load();
+    const bool effective=requested&&input_ready&&!held_power_handoff.pending();
+    const auto mask=qualified_power_bindings();json::Value::Array bindings;
+    const bool held=sandbox_controller&&sandbox_controller->mode()==SandboxController::Mode::Telekinesis;
+    for(const auto& b:power_bindings){
+        const bool qualified=(mask&power_binding_bit(b.id))!=0,context=power_context_ready(b.id,held);
+        const bool ready=power_input_ready(b.id,held,requested,input_ready,qualified,held_power_handoff.pending());
+        const std::string reason=!requested?"Equip powers with F2":!input_ready?"Gameplay input is not owned; close menus and focus the game":held_power_handoff.pending()?"Waiting for owned target cleanup":!qualified?"Native qualification unavailable":!context?"Hold a target first":"Input ready; target and movement checks still apply";
+        bindings.emplace_back(json::Value::Object{{"id",static_cast<int>(b.id)},{"label",std::string(power_control_name(b.id,held))},{"controller_chord",std::string(power_pad_chord(b.id))},{"legacy_keyboard_alias",std::string(power_keyboard_alias(b.id))},{"pad_buttons",static_cast<double>(b.buttons)},{"legacy_key",static_cast<double>(b.key)},{"native_action_name",std::string(b.native)},{"additional_action_name",std::string(b.extra)},{"native_action",static_cast<double>(static_cast<std::uint32_t>(engine_hash(b.native)))},{"additional_action",b.extra.empty()?0.0:static_cast<double>(static_cast<std::uint32_t>(engine_hash(b.extra)))},{"qualified",qualified},{"context_ready",context},{"input_ready",ready},{"reason",reason}});
+    }
+    return json::Value::Object{{"requested",requested},{"input_ready",input_ready},{"effective",json::Value::Object{{"grab",effective&&(mask&power_binding_bit(PowerBindingId::GrabDrop))!=0},{"push",effective&&(mask&power_binding_bit(PowerBindingId::Push))!=0},{"slam",effective&&(mask&power_binding_bit(PowerBindingId::Slam))!=0},{"teleport",effective&&(mask&power_binding_bit(PowerBindingId::Teleport))!=0},{"dash",effective&&(mask&power_binding_bit(PowerBindingId::Dash))!=0&&air_dash_controller&&air_dash_controller->enabled()},{"super_jump",effective&&super_jump_controller&&super_jump_controller->enabled()&&powers_human_jump.supported()},{"native_jump",effective&&(mask&power_binding_bit(PowerBindingId::Jump))!=0}}},{"jump_owned",powers_jump_owner.owned()},{"dash_owned",powers_dash_owner.owned()},{"held_handoff_pending",held_power_handoff.pending()},{"status",held_power_handoff.pending()?held_power_handoff.status():requested?std::string("Powers requested; per-feature qualification and actual input ownership apply"):std::string("Powers holstered")},{"bindings",std::move(bindings)}};
+}
 std::optional<CompositionSubject> armor_identity_before;
 std::optional<CompositionSubject> armor_profile_identity_before;
 AppearanceWatch appearance_watch;
@@ -172,6 +310,7 @@ std::unique_ptr<AppearancePersistence> persistence;AppearanceContextObservation 
 std::uint64_t user_intent_epoch{},preview_intent_epoch{},keep_intent_epoch{},wardrobe_intent_epoch{},body_intent_epoch{},armor_intent_epoch{};
 bool record_appearance_intent(std::uint64_t epoch,bool enable);
 json::Value status();
+json::Value control_hints_status();
 struct DeferredTravel {CompositionSubject subject;Vec3 target;bool ground{};int lower_mode{};};std::optional<DeferredTravel> deferred_travel;std::string deferred_travel_message;
 bool explicit_appearance_action(const std::string& id){return id=="replacement.preserve.vicki"||id=="replacement.restoreoutfit"||id=="replacement.vicki"||id=="mandy.apply"||id=="mandy.skin"||id=="mandy.skinrestore"||id=="mandy.skinjason"||id=="mandy.preset"||id=="mandy.restore"||id=="mandy.preview"||id=="mandy.keepclothes"||id=="mandy.bodyon"||id=="mandy.bodyoff"||id=="mandy.identity"||id=="wardrobe.preview"||id=="wardrobe.apply"||id=="wardrobe.clear"||id=="wardrobe.reset"||id=="wardrobe.restore"||id=="armor.apply"||id=="armor.equip";}
 
@@ -299,11 +438,20 @@ void poll_feature_files(){
     }
     if(parsed.features.vehicle_wrapper_verified&&vehicle&&experimental){auto module=GetModuleHandleW(L"ProjectMandyHost.dll");using Capability=std::uint32_t(*)();using Prepare=std::uint32_t(*)(std::uint64_t);auto capability=module?reinterpret_cast<Capability>(GetProcAddress(module,"pm_vehicle_thunk_capability")):nullptr;auto prepare=module?reinterpret_cast<Prepare>(GetProcAddress(module,"pm_vehicle_thunk_prepare")):nullptr;
         if(capability&&prepare&&capability()==1){feature_qualification.vehicle_wrapper_offset=prepare(parsed.program);feature_qualification.vehicle_wrapper_verified=feature_qualification.vehicle_wrapper_offset!=0;}}
+    feature_qualification.player_handoff_vm_verified=false;
+    feature_qualification.player_handoff_vm_offset=0;feature_qualification.player_handoff_vm_program=0;
+    if(parsed.features.player_handoff_vm_verified&&experimental&&host_script_call_available(host)){
+        const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");using Capability=std::uint32_t(*)();using Prepare=std::uint32_t(*)(std::uint64_t);
+        const auto capability=module?reinterpret_cast<Capability>(GetProcAddress(module,"pm_player_handoff_thunk_capability")):nullptr;
+        const auto prepare=module?reinterpret_cast<Prepare>(GetProcAddress(module,"pm_player_handoff_thunk_prepare")):nullptr;
+        if(capability&&prepare&&capability()==1){const auto offset=prepare(parsed.program);
+            if(offset){feature_qualification.player_handoff_vm_offset=offset;feature_qualification.player_handoff_vm_program=parsed.program;feature_qualification.player_handoff_vm_verified=true;}}
+    }
     log("Feature profile loaded; item_adapter="+std::to_string(feature_qualification.item_wrapper_verified)+" offset="+std::to_string(feature_qualification.item_wrapper_offset)+" vehicle="+std::to_string(feature_qualification.vehicle_wrapper_verified));
 }
 bool feature_work_active(){return trainer->vehicle_control_pending()||trainer->features().active()||trainer->weapon_selection_pending()||trainer->owned_armor().active()||trainer->armor_profile().active();}
 void begin_feature_job(const std::string& action,bool activated,bool accepted,bool was_busy){
-    if(activated&&accepted&&(action=="sandbox.hold"||action=="sandbox.noclip"||action=="sandbox.free_camera")){trainer->show(false);sandbox_resume_at=GetTickCount64()+250;}
+    if(activated&&accepted&&(action=="sandbox.hold"||action=="sandbox.noclip"||action=="sandbox.free_camera")){const auto now=GetTickCount64();const auto delay=action=="sandbox.hold"?current_power_dispatch_delay(now):250;trainer->show(false);sandbox_resume_at=now+delay;}
     if(!new_feature_job(action,activated,accepted,was_busy,feature_work_active(),feature_job_pending))return;
     feature_job_id=std::to_string(GetCurrentProcessId())+"-feature-"+std::to_string(++sequence);feature_job_action=action;feature_job_pending=true;
 }
@@ -525,7 +673,7 @@ GarmentSubmission body_detail_submit(Entity target,std::uint64_t low,std::uint32
     else{using Merge=int(*)(std::uint64_t,std::uint64_t,std::uint32_t);auto fn=reinterpret_cast<Merge>(GetProcAddress(module,"pm_merge_body_recipe"));code=fn(reinterpret_cast<std::uintptr_t>(ped),low,high);}
     return code==0?GarmentSubmission::Accepted:code==6?GarmentSubmission::Uncertain:GarmentSubmission::Refused;
 }
-bool appearance_busy_without_persistence() {return (wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held()))||(player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions())||(npc_wardrobe&&npc_wardrobe->session())||(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))||mandy_preflight_active||preview->active()||selective->active()||(garments&&garments->active())||(body_detail&&body_detail->active())||(wardrobe_flow&&wardrobe_flow->active())||(composition_controller&&(composition_controller->active()||composition_controller->lease_held()));}
+bool appearance_busy_without_persistence() {return (replacement_reacquisition&&replacement_reacquisition->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held()))||(player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions())||(npc_wardrobe&&npc_wardrobe->session())||(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))||mandy_preflight_active||preview->active()||selective->active()||(garments&&garments->active())||(body_detail&&body_detail->active())||(wardrobe_flow&&wardrobe_flow->active())||(composition_controller&&(composition_controller->active()||composition_controller->lease_held()));}
 bool appearance_busy(){return (sandbox_controller&&sandbox_controller->active())||appearance_busy_without_persistence()||(persistence&&persistence->held());}
 AppearanceIntentFunctions intent_functions(){
     AppearanceIntentFunctions out;const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");if(!module)return out;
@@ -589,6 +737,10 @@ bool record_appearance_intent(std::uint64_t epoch,bool enable){
     return accepted;
 }
 std::optional<ActionResult> user_appearance_request(const std::string& id){
+    if((id=="teleport.cancel"||id=="teleport.unfreeze")&&reticle_travel&&reticle_travel->active()){
+        reticle_travel->cancel("Reticle query cancelled before travel");
+        if(id=="teleport.cancel")return ActionResult{true,reticle_travel->message()};
+    }
     // Recovery joins the old transaction; it is not a new appearance intent.
     if(id=="wardrobe.reset"&&wardrobe_gameplay_pending)return {};
     if(id=="teleport.unfreeze"&&deferred_travel){deferred_travel.reset();deferred_travel_message="Queued destination cancelled for player-release recovery";}
@@ -715,9 +867,28 @@ ActionResult start_full_preview(std::uint64_t type,std::uint64_t now,const Repla
     const bool okay=preview->begin_target(profile,type,now,false);if(okay){preview_intent_epoch=user_intent_epoch;selected_replacement=profile;replacement_redirect=false;}trainer->set_appearance_busy(appearance_busy());
     return {okay,preview->message()};
 }
+ActionResult start_registered_replacement_provider(const CompositionSubject& current,const ReplacementProfile& profile){
+    std::vector<CompositionRow> before;for(const auto& part:current.parts)before.push_back(composition_row(part));
+    if(current.persona!=0xd058819f||!pm::appearance::replacement_identity::player_model(current.model))return {false,"Choose logical Lucia with a supported female model first"};
+    if(!replacement_outfit_baseline.remember(current))return {false,"Original outfit capture belongs to another unresolved subject; no appearance changed"};
+    appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;const auto off=appearance_mode(0);if(!off.ok)return off;replacement_redirect=false;
+    CompositionPlan provider;provider.before=current;provider.rows=before;provider.replacement_model=profile.model;provider.replacement_provider={profile.expected_descriptor(),0xff030404};
+    const auto state=composition_assets->begin(provider,GetTickCount64());if(state==CompositionAssetState::Refused)return {false,"Selected character provider could not start"};
+    pending_replacement_profile=profile;trainer->set_number("replacement.model",profile.id=="vicki"?1:0);keep_selected_look=true;trainer->set_auto_reapply(true);
+    mandy_preflight_before=current;mandy_clothes_verified=false;mandy_preflight_active=true;mandy_preflight_cancel=state==CompositionAssetState::Uncertain;mandy_clothes_job=true;
+    keep_intent_epoch=user_intent_epoch;mandy_clothes_message="Preparing "+profile.label+" face, body and hair while retaining current clothes";trainer->set_appearance_busy(true);return {true,mandy_clothes_message};
+}
 void advance_mandy_preflight(std::uint64_t now){
     if(!mandy_preflight_active)return;
-    if(mandy_preflight_cancel){if(composition_assets->release(now)){mandy_preflight_active=false;mandy_preflight_cancel=false;mandy_clothes_job=false;mandy_clothes_verified=false;mandy_clothes_message+="; prepared provider released without appearance apply";pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}return;}
+    if(mandy_preflight_cancel){if(composition_assets->release(now)&&(!replacement_reacquisition||replacement_reacquisition->release(now))){mandy_outgoing_wait=false;mandy_preflight_active=false;mandy_preflight_cancel=false;mandy_clothes_job=false;mandy_clothes_verified=false;mandy_clothes_message+="; prepared provider released without appearance apply";pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}return;}
+    if(mandy_outgoing_wait){
+        const auto state=replacement_reacquisition->advance(now);mandy_clothes_message=replacement_reacquisition->message();
+        if(state==CompositionAssetState::Pending)return;
+        if(state!=CompositionAssetState::Ready||!replacement_reacquisition->ready_subject()){mandy_preflight_cancel=true;return;}
+        const auto fresh=*replacement_reacquisition->ready_subject();mandy_outgoing_wait=false;
+        const auto started=start_registered_replacement_provider(fresh,*pending_replacement_profile);
+        if(!started.ok){mandy_clothes_message=started.message;mandy_preflight_cancel=true;}return;
+    }
     const auto state=composition_assets->poll(now);
     if(state==CompositionAssetState::Pending)return;
     if(state!=CompositionAssetState::Ready){mandy_preflight_cancel=true;mandy_clothes_message="Selected character provider failed readiness; draining owned resources";return;}
@@ -735,16 +906,16 @@ void advance_mandy_preflight(std::uint64_t now){
 ActionResult start_mandy_preserving_clothes(const ReplacementProfile& profile=default_mandy_profile()){
     if(appearance_busy()||trainer->appearance_diagnostic_pending()||wardrobe_gameplay_pending)return {false,"Another appearance operation or retained lease is pending"};
     wchar_t consent[4]{};if(GetEnvironmentVariableW(L"PROJECT_MANDY_EXPERIMENTAL",consent,4)!=1||consent[0]!=L'1'||!wardrobe_candidate_current()||!composition_port||!composition_port->replacement_qualified()||!appearance_qualification_type_current(false))return {false,"Character replacement requires exact process, native and full-provider qualification"};
-    const auto current=composition_port->capture();if(!current)return {false,"Current actual player appearance cannot be captured"};
-    std::vector<CompositionRow> before;for(const auto& part:current->parts)before.push_back(composition_row(part));
-    if(current->persona!=0xd058819f||!pm::appearance::replacement_identity::player_model(current->model))return {false,"Choose logical Lucia with a supported female model first"};
-    if(!replacement_outfit_baseline.remember(*current))return {false,"Original outfit capture belongs to another unresolved subject; no appearance changed"};
-    appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;const auto off=appearance_mode(0);if(!off.ok)return off;replacement_redirect=false;
-    CompositionPlan provider;provider.before=*current;provider.rows=before;provider.replacement_model=profile.model;provider.replacement_provider={profile.expected_descriptor(),0xff030404};
-    const auto state=composition_assets->begin(provider,GetTickCount64());if(state==CompositionAssetState::Refused)return {false,"Selected character provider could not start"};
-    pending_replacement_profile=profile;trainer->set_number("replacement.model",profile.id=="vicki"?1:0);keep_selected_look=true;trainer->set_auto_reapply(true);
-    mandy_preflight_before=*current;mandy_clothes_verified=false;mandy_preflight_active=true;mandy_preflight_cancel=state==CompositionAssetState::Uncertain;mandy_clothes_job=true;
-    keep_intent_epoch=user_intent_epoch;mandy_clothes_message="Preparing "+profile.label+" face, body and hair while retaining current clothes";trainer->set_appearance_busy(true);return {true,mandy_clothes_message};
+    const auto current=composition_port->capture();
+    if(current)return start_registered_replacement_provider(*current,profile);
+    // No registration is synthesized from an observed actor-owned row. Hold
+    // the LAST VERIFIED outgoing provider separately, then require strict
+    // recapture before planning or acquiring the incoming appearance recipe.
+    if(!replacement_reacquisition||replacement_verified_source_parts.empty()||
+       !replacement_reacquisition->begin(selected_replacement,replacement_verified_source_parts,GetTickCount64()))
+        return {false,replacement_reacquisition?replacement_reacquisition->message():"Current actual player appearance cannot be captured"};
+    pending_replacement_profile=profile;mandy_preflight_active=mandy_outgoing_wait=mandy_clothes_job=true;mandy_preflight_cancel=false;
+    mandy_clothes_message=replacement_reacquisition->message();trainer->set_appearance_busy(true);return {true,mandy_clothes_message};
 }
 ActionResult keep_look_policy(bool enable,bool capture_current){
     if(enable&&player_transform_controller&&player_transform_controller->active())return {false,"Wait for the generic player transformation before preserving an appearance"};
@@ -1386,6 +1557,12 @@ json::Value benchmark_status(){
         {"fov_raw",captured.view.fov},{"final_fov_raw",captured.view.final_fov},{"relative_yaw_raw",captured.view.relative_yaw},{"relative_pitch_raw",captured.view.relative_pitch}};
 }
 json::Value status() {
+    json::Value::Array outgoing_missing;if(replacement_reacquisition)for(const auto key:replacement_reacquisition->missing_keys())outgoing_missing.emplace_back(std::to_string(key));
+    json::Value::Array prompt_registrations;
+    if(native_gameplay_prompts)for(const auto& prompt:native_gameplay_prompts->registrations()){
+        json::Value::Array extra,slots;for(const auto action:prompt.requested.additional_actions)extra.emplace_back(static_cast<double>(action));for(const auto slot:prompt.control_slots)slots.emplace_back(slot);
+        prompt_registrations.emplace_back(json::Value::Object{{"label_key",static_cast<double>(prompt.requested.label.key)},{"action",static_cast<double>(prompt.requested.action)},{"additional_actions",std::move(extra)},{"owned_handle",static_cast<double>(prompt.handle)},{"handle_owned",prompt.owned},{"registration_complete",prompt.registration_complete},{"registration_state",std::string(prompt.state)},{"contextual_coexist_requested",prompt.requested.contextual_coexist},{"contextual_attribute_submitted",prompt.contextual_attribute_submitted},{"delete_submitted",prompt.delete_submitted},{"binding_slots",std::move(slots)},{"visibility_verified",false}});
+    }
     json::Value::Array rows;
     const auto& visible_rows=trainer->rows();const std::size_t rows_offset=trainer->cursor()>24?trainer->cursor()-24:0;
     const auto rows_end=std::min(visible_rows.size(),rows_offset+64);
@@ -1409,6 +1586,14 @@ json::Value status() {
     const auto jump_state=!jump_submission?"none":*jump_submission==SuperJumpSubmission::Submitted?"submitted":*jump_submission==SuperJumpSubmission::NotSubmitted?"not-submitted":"unknown";
     json::Value::Array blast_outcomes;if(force_blast_controller)for(const auto& outcome:force_blast_controller->result().outcomes)blast_outcomes.emplace_back(json::Value::Object{
         {"entity_lo",std::to_string(outcome.entity.lo)},{"entity_hi",std::to_string(outcome.entity.hi)},{"model",std::to_string(outcome.model)},{"state",outcome.state},{"reason",outcome.reason},{"position_before_observed",outcome.position_before_observed},{"position_before",json::Value::Array{outcome.position_before.x,outcome.position_before.y,outcome.position_before.z}}});
+    json::Value::Array slam_outcomes;
+    if(force_slam_controller)for(const auto& outcome:force_slam_controller->result().outcomes)slam_outcomes.emplace_back(json::Value::Object{
+        {"entity_lo",std::to_string(outcome.entity.lo)},{"entity_hi",std::to_string(outcome.entity.hi)},
+        {"model",std::to_string(outcome.model)},{"state",outcome.state},{"reason",outcome.reason},
+        {"lift_requested",outcome.lift_requested},{"lift_observed",outcome.lift_observed},
+        {"slam_requested",outcome.slam_requested},{"unknown",outcome.unknown},
+        {"observed_rise",std::isfinite(outcome.observed_rise)?json::Value(outcome.observed_rise):json::Value{}},
+        {"position_before",json::Value::Array{outcome.position_before.x,outcome.position_before.y,outcome.position_before.z}}});
     const auto probe=sandbox_port?sandbox_port->target_probe_result():CameraProbeSnapshot{};
     const auto impulse=sandbox_port?sandbox_port->impulse_result():PhysicsImpulseResult{};
     auto finite_value=[](float value)->json::Value{return std::isfinite(value)?json::Value(static_cast<double>(value)):json::Value{};};
@@ -1436,24 +1621,47 @@ json::Value status() {
             {"target_model",held_subject?std::to_string(held_subject->model):"0"},
             {"throw_submission",throw_state},
             {"camera_qualified",feature_qualification.sandbox_camera_verified},{"targeting_qualified",feature_qualification.sandbox_targeting_verified},{"world_targets_qualified",feature_qualification.sandbox_world_targets_verified}}},
-        {"super_jump",json::Value::Object{{"enabled",super_jump_controller&&super_jump_controller->enabled()},{"qualified",feature_qualification.super_jump_verified},{"message",super_jump_controller?super_jump_controller->message():"Unavailable"},{"last_submission",jump_state}}},
+        {"super_jump",json::Value::Object{{"enabled",super_jump_controller&&super_jump_controller->enabled()},{"qualified",feature_qualification.super_jump_verified},{"message",super_jump_controller?super_jump_controller->message():"Unavailable"},{"last_submission",jump_state},
+            {"launch_speed",super_jump_controller?static_cast<double>(super_jump_controller->speed()):0.0},{"boosts",super_jump_controller?static_cast<double>(super_jump_controller->boosts()):0.0},
+            {"landing_protection",json::Value::Object{{"active",landing_protection&&landing_protection->active()},{"message",landing_protection?landing_protection->message():std::string("Unavailable")}}}}},
         {"air_steering",json::Value::Object{{"enabled",air_steering_controller&&air_steering_controller->enabled()},{"active",air_steering_controller&&air_steering_controller->active()},{"message",air_steering_controller?air_steering_controller->message():"Unavailable"},{"qualified",feature_qualification.super_jump_verified&&feature_qualification.sandbox_rendered_view_verified},{"input","Keyboard WASD / Q E; controller axes are not transported"}}},
         {"vehicle_controls",json::Value::Object{{"pending",trainer->vehicle_control_pending()},{"submitted",trainer->vehicle_control_result().submitted},{"verified",trainer->vehicle_control_result().verified},{"token",std::to_string(trainer->vehicle_control_result().token)},{"message",trainer->vehicle_control_result().message}}},
         {"damage_restore_pending",trainer->damage_restore_pending()},
+        {"reticle_vehicle_entry",json::Value::Object{{"qualified",feature_qualification.reticle_vehicle_entry_verified},{"generation",std::to_string(reticle_vehicle_generation)},{"target_low",std::to_string(reticle_vehicle_target.lo)},{"target_high",std::to_string(reticle_vehicle_target.hi)},{"pending",reticle_vehicle_entry&&reticle_vehicle_entry->active()},{"submitted",reticle_vehicle_entry&&reticle_vehicle_entry->result().submitted},{"verified",reticle_vehicle_entry&&reticle_vehicle_entry->result().verified},{"message",reticle_vehicle_entry?reticle_vehicle_entry->result().message:"Unavailable"}}},
+        {"force_slam",json::Value::Object{{"active",force_slam_controller&&force_slam_controller->active()},{"lift_requested",static_cast<double>(force_slam_controller?force_slam_controller->result().lift_requested:0)},{"lift_observed",static_cast<double>(force_slam_controller?force_slam_controller->result().lift_observed:0)},{"slam_requested",static_cast<double>(force_slam_controller?force_slam_controller->result().slam_requested:0)},{"unknown",static_cast<double>(force_slam_controller?force_slam_controller->result().unknown:0)},{"message",force_slam_controller?force_slam_controller->result().message:"Unavailable"},{"outcomes",std::move(slam_outcomes)}}},
+        {"neo_flight",json::Value::Object{{"enabled",neo_flight&&neo_flight->enabled()},{"flying",neo_flight&&neo_flight->flying()},{"starts",neo_flight?static_cast<double>(neo_flight->starts()):0.0},
+            {"message",neo_flight?neo_flight->message():std::string("Unavailable")},{"last_note",neo_flight?neo_flight->note():std::string()},{"blocked",neo_flight_port?neo_flight_port->blocked():std::string("Unavailable")}}},
         {"air_dash",json::Value::Object{{"enabled",air_dash_controller&&air_dash_controller->enabled()},{"message",air_dash_controller?air_dash_controller->message():"Unavailable"},{"qualified",feature_qualification.super_jump_verified&&feature_qualification.sandbox_rendered_view_verified}}},
         {"vehicle_hop",json::Value::Object{{"pending",vehicle_hop_controller&&vehicle_hop_controller->active()},{"verified",vehicle_hop_controller&&vehicle_hop_controller->result().verified},{"phase",vehicle_hop_controller?vehicle_hop_controller->result().phase:"unavailable"},{"message",vehicle_hop_controller?vehicle_hop_controller->result().message:"Unavailable"}}},
         {"animal_loadout",json::Value::Object{{"qualified",feature_qualification.animal_loadout_verified},{"queued",animal_loadout_queued},{"readback_pending",loadout.active},{"submitted",loadout.submitted},{"unknown",loadout.unknown},{"weapon_verified",loadout.verified},{"attack_verified",false},{"correlation",std::to_string(loadout.correlation)},{"actor_lo",std::to_string(loadout.actor.lo)},{"actor_hi",std::to_string(loadout.actor.hi)},{"model",std::to_string(loadout.model)},{"loadout",static_cast<double>(loadout.loadout)},{"expected_weapon",static_cast<double>(loadout.expected_weapon)},{"current",static_cast<double>(loadout.actual)},{"requested",static_cast<double>(loadout.requested)},{"current_returned",loadout.actual_returned},{"requested_agrees",loadout.requested_agrees},{"agreeing_reads",static_cast<int>(loadout.agreeing_reads)},{"inventory_known",loadout.inventory_known},{"inventory_present",loadout.inventory_present},{"inventory_agreeing_reads",static_cast<int>(loadout.inventory_agreeing_reads)},{"equip_submitted",loadout.equip_submitted},{"equip_unknown",loadout.equip_unknown},{"equip_blocker",loadout.equip_blocker},{"attempted_actors",static_cast<int>(animal_loadout_attempted.size())},{"message",animal_loadout_queued?animal_loadout_notice:animal_loadout?loadout.message:animal_loadout_notice},{"archived_unknown",animal_loadout_archived.unknown},{"archived_message",animal_loadout_archived.message}}},
+        {"story_power_protection",json::Value::Object{{"configured",bool(story_power_protection)},{"last_read_failure",story_power_protection?story_power_protection->last_failure():"Not configured"},{"scope","Direct force targeting and dispatch; secondary collisions are not suppressed"}}},
+        {"camera_wake",camera_wake_status()},
+        {"player_handoff_vm",json::Value::Object{{"qualified",feature_qualification.player_handoff_vm_verified},{"prepared",feature_qualification.player_handoff_vm_offset!=0&&feature_qualification.player_handoff_vm_program!=0},{"scope","Original six-cell BOOL through script VM; repeated-swap stability requires live evidence"}}},
         {"player_transform",json::Value::Object{{"pending",player_transform_controller&&player_transform_controller->active()},{"submitted",player_transform_controller&&player_transform_controller->result().submitted},{"model_changed",player_transform_controller&&player_transform_controller->result().model_changed},{"correlation",std::to_string(player_transform_controller?player_transform_controller->result().correlation:0)},{"model",std::to_string(player_transform_controller?player_transform_controller->result().confirmed_model:0)},{"physical_controls_verified",false},{"persona_changed",player_transform_controller&&player_transform_controller->result().persona_changed},{"story_identity_preserved",player_transform_controller&&player_transform_controller->result().story_identity_preserved},{"recreation_qualified",feature_qualification.player_recreation_verified},{"observation_qualified",feature_qualification.player_observation_verified},{"legacy_queue_qualified",feature_qualification.player_transform_verified},
-            {"owned_player_confirmed",player_transform_controller&&player_transform_controller->result().owned_player_confirmed},{"camera_matches_before",player_transform_controller&&player_transform_controller->result().camera_matches_before},{"camera_confirmation_observed",player_transform_controller&&player_transform_controller->result().camera_confirmation_observed},{"agreeing_reads",static_cast<int>(player_transform_controller?player_transform_controller->result().agreeing_reads:0)},{"original_model",std::to_string(player_transform_controller?player_transform_controller->result().original_model:0)},{"requested_model",std::to_string(player_transform_controller?player_transform_controller->result().requested_model:0)},
+            {"original_body_captured",player_transform_port&&player_transform_port->original_player().has_value()},{"original_body_available",player_transform_port&&player_transform_port->original_available()},{"original_body_preserved",player_transform_port&&player_transform_port->original_preserved()},{"original_body_reason",player_transform_port?player_transform_port->original_reason():std::string("Unavailable")},{"returning_original_body",player_transform_controller&&player_transform_controller->returning_existing()&&player_transform_controller->active()},{"owned_player_confirmed",player_transform_controller&&player_transform_controller->result().owned_player_confirmed},{"camera_matches_before",player_transform_controller&&player_transform_controller->result().camera_matches_before},{"camera_confirmation_observed",player_transform_controller&&player_transform_controller->result().camera_confirmation_observed},{"agreeing_reads",static_cast<int>(player_transform_controller?player_transform_controller->result().agreeing_reads:0)},{"original_model",std::to_string(player_transform_controller?player_transform_controller->result().original_model:0)},{"requested_model",std::to_string(player_transform_controller?player_transform_controller->result().requested_model:0)},
             {"observed_model",std::to_string(player_transform_controller?player_transform_controller->result().after.model:0)},{"current_actor_lo",std::to_string(player_transform_controller?player_transform_controller->result().current_actor.lo:0)},{"current_actor_hi",std::to_string(player_transform_controller?player_transform_controller->result().current_actor.hi:0)},
             {"before_persona",std::to_string(player_transform_controller?player_transform_controller->result().before.persona:0)},{"after_persona",std::to_string(player_transform_controller?player_transform_controller->result().after.persona:0)},
             {"player_index",static_cast<double>(player_transform_controller?player_transform_controller->result().before.player_index:0)},
             {"creation_phase",recreation.creation_phase},{"creation_message",recreation.creation_message},{"creation_busy",recreation.creation_busy},{"creation_submitted",recreation.creation_submitted},
             {"creation_resources_released",recreation.creation_resources_released},{"candidate_lo",std::to_string(recreation.candidate.lo)},{"candidate_hi",std::to_string(recreation.candidate.hi)},
             {"pose_drift_squared",recreation.pose_drift_squared},{"handoff_stage",recreation.handoff_stage},{"handoff_message",recreation.handoff_message},{"preparation_failure",recreation.preparation_failure},
-            {"invocation_attempted",invocation.attempted},{"invocation_returned",invocation.returned},{"invocation_result",std::to_string(invocation.result)},{"player_predicate_observed",invocation.player_predicate_observed},{"player_predicate_value",invocation.player_predicate_value},{"candidate_kind_observed",invocation.candidate_kind_observed},{"candidate_is_ped",invocation.candidate_is_ped},{"invocation_stage",invocation.stage},{"invocation_message",invocation.message},
+            {"schedule_submitted",invocation.schedule_submitted},{"schedule_correlation",std::to_string(invocation.schedule_correlation)},{"schedule_state",static_cast<int>(invocation.schedule_state)},{"invocation_attempted",invocation.attempted},{"invocation_returned",invocation.returned},{"invocation_result",std::to_string(invocation.result)},{"player_predicate_observed",invocation.player_predicate_observed},{"player_predicate_value",invocation.player_predicate_value},{"candidate_kind_observed",invocation.candidate_kind_observed},{"candidate_is_ped",invocation.candidate_is_ped},{"invocation_stage",invocation.stage},{"invocation_message",invocation.message},
             {"message",player_transform_controller?player_transform_controller->result().message:"Unavailable"}}},
         {"stamina_refill",json::Value::Object{{"pending",trainer->cheats().stamina_refill_pending()},{"token",std::to_string(trainer->cheats().stamina_refill_result().token)},{"ok",trainer->cheats().stamina_refill_result().ok},{"message",trainer->cheats().stamina_refill_result().message}}},
+        {"powers_kit",powers_kit_status()},
+        {"control_hints",control_hints_status()},
+        {"native_controls",json::Value::Object{{"prompt_registrations",std::move(prompt_registrations)},{"registration_observation_scope","Addon registration calls only; no native presentation/visibility readback"},{"code_verified",feature_qualification.native_prompts_verified},{"labels_verified",feature_qualification.native_prompt_labels_verified},{"requested",native_hints_requested},{"hint_requested_count",static_cast<int>(native_hint_bindings.size())},{"hint_registered_count",static_cast<int>(native_gameplay_prompts&&native_gameplay_prompts->visible()?native_gameplay_prompts->owned_count():0)},{"hint_owned_count",static_cast<int>(native_gameplay_prompts?native_gameplay_prompts->owned_count():0)},{"capacity",static_cast<int>(NativeGameplayPrompts::capacity)},{"visibility_verified",false},{"visibility_evidence","Requires live capture of the complete current native set"},{"cleanup_pending",native_gameplay_prompts&&native_gameplay_prompts->cleanup_pending()},{"reason",native_hints_reason}}},
+        {"animal_combat",json::Value::Object{{"qualified",feature_qualification.animal_combat_verified},{"intent_pending",animal_combat_intent},{"native_attack_presses",static_cast<double>(animal_native_attack_presses)},{"phase",animal_combat?animal_combat_phase_name(animal_combat->status().phase):"unavailable"},{"submitted",animal_combat&&animal_combat->status().submitted},{"pending",animal_combat&&animal_combat->status().pending},{"task_status",animal_combat?animal_combat->status().task_status:-1},{"actor_lo",std::to_string(animal_combat?animal_combat->status().actor.lo:0)},{"actor_hi",std::to_string(animal_combat?animal_combat->status().actor.hi:0)},{"target_lo",std::to_string(animal_combat?animal_combat->status().target.lo:0)},{"target_hi",std::to_string(animal_combat?animal_combat->status().target.hi:0)},{"registered_observed",animal_combat&&animal_combat->status().registered_observed},{"action_task139_observed",animal_combat&&animal_combat->status().action_task139_observed},{"action_task139_active",animal_combat&&animal_combat->status().action_task139_active},{"action_task139_readback_available",animal_combat&&animal_combat->status().action_task139_readback_available},{"action_task139_sample_ms",static_cast<double>(animal_combat?animal_combat->status().action_task139_sample_ms:0)},{"melee_observed",animal_combat&&animal_combat->status().melee_observed},{"damage_observed",animal_combat&&animal_combat->status().damage_observed},{"health_before",static_cast<double>(animal_combat?animal_combat->status().health_before:0)},{"health_after",static_cast<double>(animal_combat?animal_combat->status().health_after:0)},{"terminal_confirmed",animal_combat&&animal_combat->status().terminal_confirmed},{"message",animal_combat?animal_combat->status().message:"Unavailable"},{"archived_pending",animal_combat_archived.pending},{"archived_message",animal_combat_archived.message}}},
+        {"animal_attack",json::Value::Object{{"requested",animal_attack_requested},{"pending",animal_attack_requested||(animal_attack&&animal_attack->active())},{"eligible",animal_attack_available.load()},{ "hud_eligible",animal_hud_available.load()},{"active",animal_attack&&animal_attack->active()},{"submitted",animal_attack&&animal_attack->status().submitted},{"unknown",animal_attack&&animal_attack->status().unknown},{"melee_observed",animal_attack&&animal_attack->status().melee_observed},{"damage_observed",animal_attack&&animal_attack->status().damage_observed},{"input_action",static_cast<double>(animal_attack?animal_attack->status().input_action:0)},{"method",animal_attack&&animal_attack->status().direct_task?"direct-animal-task":"player-input"},{"task_status",animal_attack?animal_attack->status().task_status:7},{"health_before",animal_attack?std::to_string(animal_attack->status().health_before):"0"},{"health_after",animal_attack?std::to_string(animal_attack->status().health_after):"0"},{"message",animal_attack?animal_attack->status().message:"Unavailable"}}},
+        {"camera_aim",camera_aim_status()},
+        {"reticle_travel",reticle_debug_status()},
+        {"animal_intimidation",json::Value::Object{{"enabled",animal_intimidation&&animal_intimidation->enabled()},{"requested",animal_intimidation&&animal_intimidation->requested()},{"message",animal_intimidation?animal_intimidation->message():"Unavailable"}}},
+        {"animal_input_probe",json::Value::Object{{"queued",animal_input_probe!=0},{"message",animal_input_probe_result}}},
+        {"animal_targeting",json::Value::Object{{"candidates",static_cast<int>(animal_attack_target?animal_attack_target->candidates():0)},{"visibility_checks",static_cast<int>(animal_attack_target?animal_attack_target->visibility_checks():0)}}},
+        {"animal_reactions",json::Value::Object{{"pending",animal_reaction_observing},{"available",animal_attack_target&&animal_attack_target->reactions().available},{"complete",animal_attack_target&&animal_attack_target->reactions().complete},{"truncated",animal_attack_target&&animal_attack_target->reactions().truncated},{"nearby",static_cast<int>(animal_attack_target?animal_attack_target->reactions().nearby:0)},{"fleeing",static_cast<int>(animal_attack_target?animal_attack_target->reactions().fleeing:0)},{"responding",static_cast<int>(animal_attack_target?animal_attack_target->reactions().responding:0)},{"message",animal_reaction_notice}}},
+        {"nearby_doors",json::Value::Object{{"enabled",nearby_doors&&nearby_doors->enabled()},{"qualified",feature_qualification.nearby_doors_verified},{"message",nearby_doors?nearby_doors->message():"Unavailable"}}},
+        {"power_crime",json::Value::Object{{"qualified",feature_qualification.power_crime_verified},{"pending",power_crime&&power_crime->active()},{"verified",power_crime&&power_crime->verified()},{"request_id",std::to_string(power_crime?power_crime->request_id():0)},{"explicit_level",power_crime&&power_crime->explicit_level_request()},{"requested_level",static_cast<int>(power_crime?power_crime->requested_level():0)},{"observed_level",static_cast<int>(power_crime?power_crime->observed_level():0)},{"message",power_crime?power_crime->message():"Unavailable"}}},
+        {"power_contact",json::Value::Object{{"qualified",feature_qualification.power_contact_verified},{"message",power_contact?power_contact->message():"Unavailable"}}},
         {"force_blast",json::Value::Object{{"active",force_blast_controller&&force_blast_controller->active()},{"message",force_blast_controller?force_blast_controller->result().message:"Unavailable"},
             {"sampled",static_cast<int>(force_blast_controller?force_blast_controller->result().sampled:0)},{"considered",static_cast<int>(force_blast_controller?force_blast_controller->result().considered:0)},
             {"coarse_observed",static_cast<int>(force_blast_controller?force_blast_controller->result().coarse_observed:0)},{"coarse_rejected",static_cast<int>(force_blast_controller?force_blast_controller->result().coarse_rejected:0)},
@@ -1557,7 +1765,8 @@ json::Value status() {
             {"has_more",trainer->wardrobe().has_more()},{"mandy_identity_protected",true},
             {"preview_available",trainer->wardrobe().capabilities().preview},{"apply_available",trainer->wardrobe().capabilities().apply},
             {"remove_available",trainer->wardrobe().capabilities().remove},{"restore_scene_available",trainer->wardrobe().capabilities().restore_scene},{"reset_captured_available",trainer->wardrobe().capabilities().reset_captured}}},
-        {"composition_source",json::Value::Object{{"abi_bytes",composition_port&&composition_port->passive_qualified()?24:0},{"provider_message",composition_assets?composition_assets->message():"unavailable"},{"provider_status",composition_assets?static_cast<int>(composition_assets->last_status()):0},{"provider_task",composition_assets?std::to_string(composition_assets->task_object()):"0"},{"provider_low",composition_assets?std::to_string(composition_assets->descriptor().low):"0"},{"provider_high",composition_assets?std::to_string(composition_assets->descriptor().high):"0"}}},
+        {"replacement_source_reacquisition",json::Value::Object{{"waiting",mandy_outgoing_wait},{"held",replacement_reacquisition&&replacement_reacquisition->held()},{"missing_keys",std::move(outgoing_missing)},{"provider_state",replacement_reacquisition?replacement_reacquisition->provider_state():"unavailable"},{"last_provider_message",replacement_reacquisition?replacement_reacquisition->provider_diagnostic().message:"Unavailable"},{"last_native_task_status",replacement_reacquisition?static_cast<int>(replacement_reacquisition->provider_diagnostic().native_task_status):0},{"last_task_present",replacement_reacquisition&&replacement_reacquisition->provider_diagnostic().task_present},{"last_provider_held",replacement_reacquisition&&replacement_reacquisition->provider_diagnostic().held},{"message",replacement_reacquisition?replacement_reacquisition->message():"Unavailable"}}},
+        {"composition_source",json::Value::Object{{"held",composition_assets&&composition_assets->held()},{"abi_bytes",composition_port&&composition_port->passive_qualified()?24:0},{"provider_message",composition_assets?composition_assets->message():"unavailable"},{"provider_status",composition_assets?static_cast<int>(composition_assets->last_status()):0},{"provider_task",composition_assets?std::to_string(composition_assets->task_object()):"0"},{"provider_low",composition_assets?std::to_string(composition_assets->source_descriptor().low):"0"},{"provider_high",composition_assets?std::to_string(composition_assets->source_descriptor().high):"0"}}},
         {"wardrobe_retained_ownership",json::Value::Object{{"targeted_parts",static_cast<int>(wardrobe_flow?wardrobe_flow->addon_parts():0u)},{"actual_player_parts",static_cast<int>(player_jason_wardrobe?player_jason_wardrobe->addon_parts():0u)},{"composition_parts",static_cast<int>(composition_session.addon_parts())},{"targeted_baseline",wardrobe_flow&&wardrobe_flow->has_baseline()},{"targeted_stage",wardrobe_flow?wardrobe_flow->stage():"unavailable"},{"targeted_message",wardrobe_flow?wardrobe_flow->message():"unavailable"},{"scope","Retained per-controller ownership claims; independent of last operation; a captured baseline does not establish that the current identity still permits Reset"}}},
         {"wardrobe_flow",json::Value::Object{{"active",wardrobe_runtime_active()||(wardrobe_provider_wrapped&&wardrobe_provider&&wardrobe_provider->active())},{"stage",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->stage():wardrobe_runtime_stage()},{"message",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->message():wardrobe_runtime_message()},{"verified",wardrobe_provider_wrapped?wardrobe_provider->verified()&&wardrobe_provider_job_verified&&wardrobe_provider_intent_recorded:wardrobe_runtime_verified()},{"captured",wardrobe_runtime_captured()},{"addon_parts",static_cast<int>(wardrobe_runtime_addon_parts())},{"actor_acknowledged",composition_controller->actor_acknowledged()},{"recovery_pending",composition_controller->recovery_pending()},{"rollback_verified",composition_controller->rollback_verified()}}},
         {"body_detail",json::Value::Object{{"requested",body_detail_requested},{"stage",body_detail->stage()},{"message",body_detail->message()},
@@ -1592,7 +1801,11 @@ void advance_clothing(std::uint64_t now){
     }
     refresh_wardrobe_recovery_readiness();
     garments->advance(now);const auto previous=wardrobe_runtime_message();composition_controller->advance(now);if(clothing_leaf&&!(wardrobe_flow_job&&targeted_clothing&&targeted_clothing->active()))clothing_leaf->advance(now);if(targeted_clothing)targeted_clothing->advance(now);if(wardrobe_flow)wardrobe_flow->advance(now);if(player_jason_wardrobe)player_jason_wardrobe->advance(now);trainer->set_appearance_busy(appearance_busy());
-    if(mandy_clothes_job&&!mandy_preflight_active){mandy_clothes_message=composition_controller->message();if(!composition_controller->active()){mandy_clothes_verified=composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){if(pending_replacement_profile)selected_replacement=*pending_replacement_profile;pending_replacement_profile.reset();if(persistence)persistence->replacement_profile(selected_replacement.model,selected_replacement.expected_descriptor(),replacement_source_parts);record_appearance_intent(keep_intent_epoch,keep_selected_look);if(keep_selected_look){const auto kept=keep_look_policy(true,false);trainer->set_message(kept.message);log(kept.message);}replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}}}
+    if(mandy_clothes_job&&!mandy_preflight_active){mandy_clothes_message=composition_controller->message();
+        const bool recipe_done=!composition_controller->active()&&!composition_controller->lease_held()&&!composition_controller->recovery_pending();
+        bool outgoing_done=!replacement_reacquisition||!replacement_reacquisition->held();
+        if(recipe_done&&!outgoing_done){outgoing_done=replacement_reacquisition->release(now);if(!outgoing_done)mandy_clothes_message="Appearance recipe finished; draining the separately owned outgoing provider";}
+        if(recipe_done&&outgoing_done){mandy_clothes_verified=composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){replacement_verified_source_parts=replacement_source_parts;if(pending_replacement_profile)selected_replacement=*pending_replacement_profile;pending_replacement_profile.reset();if(persistence)persistence->replacement_profile(selected_replacement.model,selected_replacement.expected_descriptor(),replacement_source_parts);record_appearance_intent(keep_intent_epoch,keep_selected_look);if(keep_selected_look){const auto kept=keep_look_policy(true,false);trainer->set_message(kept.message);log(kept.message);}replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}}}
     if(prior_mandy!=mandy_clothes_message){trainer->set_message(mandy_clothes_message);log(mandy_clothes_message);publish_ui(UiCommit::Status,status());}
     if(previous!=wardrobe_runtime_message()){trainer->set_message(wardrobe_runtime_message());log(wardrobe_runtime_message());publish_ui(UiCommit::Status,status());}
     if(wardrobe_gameplay_pending&&!wardrobe_runtime_active()&&!composition_controller->active()){
@@ -1686,6 +1899,28 @@ void poll_research() {
         publish_ui(UiCommit::Status,status());log("save reply "+id+": "+trainer->last());
     }catch(const std::exception& e){log(std::string("Ignored malformed research reply: ")+e.what());}
 }
+bool host_settings_open();
+ActionResult queue_animal_combat_intent(std::uint64_t now,std::uint64_t delay);
+std::string diagnostic_spawned_combat_blocker(const SandboxSubject& expected,std::uint64_t correlation){
+    if(!diagnostic_action_lease.enabled()||!feature_qualification.animal_combat_verified||!trainer->toggled("settings.experimental"))return "Private owned-spawn animal diagnostic is disabled";
+    if(!sandbox_spawner||sandbox_spawner->busy()||!sandbox_port||!story_power_protection)return "Owned spawn or protection inspection is unavailable";
+    const auto& result=sandbox_spawner->result();
+    if(!result.ok||result.pending||!result.resources_released||result.entity_quarantined||result.correlation!=correlation||!sandbox_same(result.entity,expected.entity)||!sandbox_owned_entities.contains({expected.entity.lo,expected.entity.hi}))return "Last successful owned NPC spawn changed or is not ready";
+    if(expected.process!=sandbox_process_token)return "Spawn belongs to another process";
+    const auto fresh=sandbox_port->inspect(expected.entity),actor=sandbox_port->current();
+    if(!fresh||!actor||fresh->process!=expected.process||fresh->model!=expected.model||sandbox_same(fresh->entity,actor->entity)||sandbox_distance(fresh->position,actor->position)>144.f)return "Captured NPC or current player changed, or NPC is beyond12 metres";
+    if(const auto why=story_power_protection->block_reason(*fresh);!why.empty())return why;
+    if(!native->call("IS_ENTITY_A_PED",{expected.entity.lo,expected.entity.hi})[0]||native->call("IS_PED_A_PLAYER",{expected.entity.lo,expected.entity.hi})[0]||native->call("NETWORK_GET_ENTITY_IS_NETWORKED",{expected.entity.lo,expected.entity.hi})[0]||!native->call("GET_ENTITY_HEALTH",{expected.entity.lo,expected.entity.hi})[0])return "Owned target is not a local living non-player NPC";
+    return {};
+}
+bool diagnostic_camera_motion_idle(bool allow_addon_menu=false){
+    return trainer&&(allow_addon_menu||!trainer->open())&&!host_settings_open()&&!appearance_busy()&&!wardrobe_gameplay_pending&&
+        !trainer->travel().active()&&!deferred_travel&&(!reticle_travel||!reticle_travel->active())&&
+        !trainer->features().active()&&!trainer->vehicle_control_pending()&&
+        (!diagnostic_camera_aim||!diagnostic_camera_aim->active())&&(!sandbox_controller||!sandbox_controller->active())&&
+        !sandbox_hotkeys.armed()&&!area_power_active()&&(!air_steering_controller||!air_steering_controller->enabled())&&
+        (!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active());
+}
 ActionResult ui_action(const json::Value& q) {
     const auto action=field(q,"action"),value=field(q,"value");
     if(const auto* expected=q.get("expected_actor")){
@@ -1698,6 +1933,58 @@ ActionResult ui_action(const json::Value& q) {
     // Capability display work belongs to an actual UI request, not idle gameplay.
     // Backend actions still perform their own fresh process/native checks.
     if(!wardrobe_gameplay_pending)trainer->update_wardrobe_caps(current_wardrobe_caps(trainer->wardrobe().source()));
+    if(action=="activate"&&value=="tests.animal.attack_spawned"){
+        if(!diagnostic_action_lease.enabled()||!animal_combat||!animal_combat->eligible()||!animal_attack||animal_attack->active()||animal_attack_requested||animal_reaction_observing||animal_combat_intent||animal_combat->active())return {false,"Private owned-spawn attack requires an idle qualified animal context"};
+        if(!sandbox_spawner||sandbox_spawner->busy()||!sandbox_port)return {false,"No completed owned NPC spawn is available"};
+        const auto result=sandbox_spawner->result();const auto target=sandbox_port->inspect(result.entity);
+        if(!target)return {false,"The last spawned NPC cannot be freshly inspected"};
+        if(const auto why=diagnostic_spawned_combat_blocker(*target,result.correlation);!why.empty())return {false,why};
+        const auto queued=queue_animal_combat_intent(GetTickCount64(),250);
+        if(!queued.ok)return queued;
+        animal_combat_spawned_target=*target;animal_combat_spawned_correlation=result.correlation;trainer->show(false);
+        return {true,"One attack queued against the last verified owned NPC; resume250ms before dispatch"};
+    }
+    if(action=="activate"&&(value=="tests.animal.native_attack"||value=="tests.animal.native_melee"||value=="tests.animal.native_fire"||value=="tests.animal.native_hold_on")){
+        if(!diagnostic_action_lease.enabled()||!animal_combat||!animal_combat->active()||!animal_attack||animal_attack->active()||animal_input_probe)return {false,"Native input probe requires an idle input pulse and an active animal combat context"};
+        const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+        if(!sandbox_same(actor,animal_combat->status().actor)||!native->call("IS_PED_IN_MELEE_COMBAT",{actor.lo,actor.hi})[0])return {false,"Wait for the captured animal's original melee context before probing input"};
+        animal_input_probe_actor=actor;animal_input_probe_model=native->call("GET_ENTITY_MODEL",{actor.lo,actor.hi})[0];
+        const auto control=value=="tests.animal.native_fire"?"INPUT_MELEE_FIRE":value=="tests.animal.native_hold_on"?"INPUT_MELEE_ATTACK_HOLD_ON":value=="tests.animal.native_melee"?"INPUT_MELEE_ATTACK":"INPUT_ATTACK";
+        animal_input_probe=static_cast<std::uint32_t>(engine_hash(control));animal_input_probe_after=0;
+        // This handler already runs on the owning script thread. The next loop
+        // dispatch rechecks actor/model/melee; an added250ms wait can outlive
+        // the actual short player melee context. Zero also avoids comparing
+        // this callback's fresh clock with the loop's earlier sampled now.
+        animal_input_probe_result="One qualified native input probe queued; no OS input or melee-action key is synthesized";return {true,animal_input_probe_result};
+    }
+    if(diagnostic_camera_wake&&diagnostic_camera_wake->active()&&action=="activate")return {false,"Camera input cleanup is finishing; no competing action submitted"};
+    if(value.starts_with("tests.camera.")){
+        if(!diagnostic_action_lease.enabled())return {false,"Camera acceptance controls are disabled in this session"};
+        if(action=="set"){
+            const auto* n=q.get("number");const auto v=n?n->number(-1e300):-1e300;
+            const bool z=value=="tests.camera.z";const auto bound=z?telekinesis_world_z:telekinesis_world_xy;
+            if(!n||!std::isfinite(v)||std::abs(v)>=bound)return {false,"Camera target coordinate is outside the supported world"};
+            if((diagnostic_camera_aim&&diagnostic_camera_aim->active())||(diagnostic_camera_wake&&diagnostic_camera_wake->active()))return {false,"Previous camera request is still pending; no new target staged"};
+            if(value=="tests.camera.x")diagnostic_camera_target.x=static_cast<float>(v);
+            else if(value=="tests.camera.y")diagnostic_camera_target.y=static_cast<float>(v);
+            else if(z)diagnostic_camera_target.z=static_cast<float>(v);
+            else return {false,"Unknown camera acceptance coordinate"};
+            return {true,"Camera target staged; no camera or player movement requested"};
+        }
+        if(action=="activate"&&value=="tests.camera.wake"){
+            if(!diagnostic_camera_wake||!diagnostic_camera_motion_idle(true))return {false,"Finish current camera, travel or player work before waking the camera"};
+            trainer->show(false);const auto okay=diagnostic_camera_wake->begin(GetTickCount64(),diagnostic_action_lease.enabled(),diagnostic_camera_motion_idle());
+            return {okay,diagnostic_camera_wake->result().message};
+        }
+        if(action=="activate"&&value=="tests.camera.aim"){
+            if(!diagnostic_camera_aim||trainer->travel().active()||deferred_travel||(reticle_travel&&reticle_travel->active())||
+               appearance_busy()||wardrobe_gameplay_pending||(sandbox_controller&&sandbox_controller->active())||area_power_active()||
+               (player_transform_controller&&player_transform_controller->active()))return {false,"Finish current camera, travel or player work before aiming"};
+            trainer->show(false);const auto okay=diagnostic_camera_aim->begin(diagnostic_camera_target,GetTickCount64());
+            return {okay,diagnostic_camera_aim->result().message};
+        }
+        return {false,"Unknown camera acceptance action"};
+    }
     if(action=="open"){trainer->show(true);return {true,"Menu opened"};}
     if(action=="close"){trainer->show(false);return {true,"Menu closed"};}
     if(action=="page")return {trainer->set_page(value),"Page selection: "+value};
@@ -1900,8 +2187,344 @@ bool host_settings_open(){
     if(!window||!GetWindowThreadProcessId(window,&pid)||pid!=GetCurrentProcessId())return false;
     return GetPropW(window,L"ProjectMandy.SettingsOpen")!=nullptr;
 }
+// The process whose window has keyboard focus. A private agent-play session
+// (live PAD input under the diagnostic lease, never a public release) counts
+// as focused, so its pad steps reach the powers without desktop focus.
+DWORD focused_process(){
+    static const bool agent_play=!replacement_setting(L"LARP_INPUT_LIVE").empty()&&replacement_setting(L"PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE")==L"1"&&replacement_setting(L"PROJECTMANDY_PUBLIC_RELEASE")!=L"1";
+    if(agent_play)return GetCurrentProcessId();
+    DWORD pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&pid);return pid;
+}
+std::uint64_t current_power_dispatch_delay(std::uint64_t now){
+    DWORD foreground{};foreground=focused_process();
+    const bool ready=trainer&&sandbox_hotkeys.armed()&&sandbox_hotkeys_enabled.load()&&!launch_catalog_inputs.blocked()&&!menu_input.blocks_game(now)&&(!native_trainer_enabled||native_input_mode.load()==0);
+    return power_dispatch_delay(physical_power_dispatch,foreground==GetCurrentProcessId(),ready,!trainer||trainer->open(),host_settings_open());
+}
+void reset_animal_combat(){
+    if(animal_combat)animal_combat_archived=animal_combat->status();
+    animal_combat=std::make_unique<AnimalCombat>(*native,[]{return AnimalCombatProfile{
+        sandbox_process_token,
+        feature_qualification.native_profile_verified&&feature_qualification.animal_combat_verified&&feature_qualification.animal_attack_verified&&host&&!host->is_blocked(),
+        feature_qualification.animal_combat_verified,
+        [](std::uint64_t key){return feature_qualification.animal_loadout_verified&&feature_qualification.animal_loadouts.contains(key);},
+        [](std::uint64_t key){return feature_qualification.animal_loadout_verified&&feature_qualification.animal_loadouts.contains(key)&&direct_animal_melee_candidate(key);}};});
+}
+ActionResult queue_animal_charge(std::uint64_t now,std::uint64_t delay=0){
+    if(!animal_attack||!animal_attack->eligible()||!feature_qualification.animal_combat_verified||!feature_qualification.animal_attack_verified||!trainer->toggled("settings.experimental"))return {false,"The current animal charge contract is unavailable"};
+    if(animal_attack->active()||animal_attack_requested||(animal_combat&&animal_combat->active())||animal_combat_intent||animal_reaction_observing)return {false,"The current animal action is still finishing; no second charge queued"};
+    if(launch_catalog_inputs.blocked()||host_settings_open()||sandbox_hotkeys.armed()||(sandbox_controller&&sandbox_controller->active())||area_power_active()||(player_transform_controller&&player_transform_controller->active())||trainer->travel().active()||appearance_busy()||wardrobe_gameplay_pending)return {false,"Finish the current player operation and holster powers before charging"};
+    animal_charge_actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+    animal_charge_model=native->call("GET_ENTITY_MODEL",{animal_charge_actor.lo,animal_charge_actor.hi})[0];
+    if(!animal_charge_actor||!animal_charge_model)return {false,"The current animal is unavailable"};
+    animal_charge_process=sandbox_process_token;animal_attack_resume_at=now+delay;animal_attack_requested=true;
+    return {true,"Charge queued once; resume gameplay to execute"};
+}
+ActionResult queue_animal_combat_intent(std::uint64_t now,std::uint64_t delay=0){
+    if(!animal_combat||!animal_combat->eligible())return {false,"The current animal combat contract is unavailable"};
+    if(animal_combat->active()||animal_combat_intent)return {false,"The current attack is still finishing; no second attack queued"};
+    animal_combat_spawned_target.reset();animal_combat_spawned_correlation=0;
+    animal_combat_intent_actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+    animal_combat_intent_model=native->call("GET_ENTITY_MODEL",{animal_combat_intent_actor.lo,animal_combat_intent_actor.hi})[0];
+    animal_combat_intent=true;animal_combat_intent_after=now+delay;animal_combat_intent_until=now+delay+2000;
+    return {true,"Attack queued once; finding a visible nearby target"};
+}
+NativePromptContextHooks native_prompt_context_hooks(){
+ return {
+  [](std::uint32_t program){return host_script_context_available(host)&&host->script_context_enter(program)==0;},
+  []{if(host_script_context_available(host))host->script_context_leave();},
+  []()->std::optional<ScriptResourceOwnerObservation>{
+   if(!host_owner_tick_available(host)||host->script_owner_tick()!=0||!native||!native->checked_calls_available())return {};
+   const auto id=native->checked_call("GET_ID_OF_THIS_THREAD",{});
+   if(id.state!=NativeCallState::Returned||!id.values[0]||id.values[0]>UINT32_MAX)return {};
+   return read_script_resource_owner([](std::uint64_t address,void* out,std::size_t size){SIZE_T read{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),out,size,&read)!=0&&read==size;},feature_qualification.title_base,static_cast<std::uint32_t>(id.values[0]));
+  }
+ };
+}
+// A short arm reach toward a power's target through the game's own IK.
+// SET_IK_TARGET: player, part (3 left arm, 4 right arm), target entity (none
+// means a world point), bone (<= 0: none), offset, flags, blend in/out ms.
+struct PowerGesture {std::uint64_t until{};Vec3 target{};bool slam{};Entity ped{};} power_gesture;
+ActionResult start_power_gesture(bool slam,std::uint64_t now){
+ if(!trainer||!trainer->toggled("gesture.enabled"))return {false,"Power gestures are off"};
+ if(!native||!native->available("SET_IK_TARGET")||!native->available("GET_ENTITY_COORDS"))return {false,"The game's arm IK call is unavailable"};
+ try{
+  const auto ped=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));if(!ped)return {false,"The player is unavailable"};
+  const auto view=sandbox_port?sandbox_port->gameplay_view():std::nullopt;if(!view)return {false,"The camera view is unavailable"};
+  const auto at=slot_value<Vec3>(native->call("GET_ENTITY_COORDS",{ped.lo,ped.hi,1}));if(!sandbox_position(at))return {false,"The player position is unavailable"};
+  const auto f=sandbox_forward(view->rotation);const float level=std::hypot(f.x,f.y);
+  const Vec3 flat=level>.01f?Vec3{f.x/level,f.y/level,0}:Vec3{0,1,0};const float reach=static_cast<float>(trainer->number("gesture.reach"));
+  const Vec3 target=slam?Vec3{at.x+flat.x*1.2f,at.y+flat.y*1.2f,at.z-.6f}:Vec3{at.x+f.x*reach,at.y+f.y*reach,at.z+.5f+f.z*reach};
+  power_gesture={now+static_cast<std::uint64_t>(trainer->number("gesture.ms")),target,slam,ped};
+  return {true,slam?"Slam gesture: both arms reach forward and down":"Blast gesture: right arm reaches along your aim"};
+ }catch(...){return {false,"The gesture could not read the player or camera"};}
+}
+void advance_power_gesture(std::uint64_t now){
+ if(!power_gesture.until)return;
+ if(now>=power_gesture.until||!trainer->toggled("gesture.enabled")){power_gesture.until=0;return;}
+ try{
+  const auto ped=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+  if(ped.lo!=power_gesture.ped.lo||ped.hi!=power_gesture.ped.hi){power_gesture.until=0;return;}
+  Vec3 point=power_gesture.target;Entity anchor{};
+  if(trainer->number("gesture.mode")>=.5){
+   const auto at=slot_value<Vec3>(native->call("GET_ENTITY_COORDS",{ped.lo,ped.hi,1}));
+   point={point.x-at.x,point.y-at.y,point.z-at.z};anchor=ped;
+  }
+  const auto flags=static_cast<std::uint64_t>(trainer->number("gesture.flags")),in=static_cast<std::uint64_t>(trainer->number("gesture.blend_in")),out=static_cast<std::uint64_t>(trainer->number("gesture.blend_out"));
+  for(const std::uint64_t part:{4ull,3ull}){
+   if(part==3&&!power_gesture.slam)continue;
+   native->call("SET_IK_TARGET",{ped.lo,ped.hi,part,anchor.lo,anchor.hi,0xffffffffull,xy_slot(point),fslot(point.z),flags,in,out});
+  }
+ }catch(...){power_gesture.until=0;}
+}
+std::filesystem::path control_hints_file(){
+ const auto root=replacement_setting(L"PROJECTMANDY_USER_SETTINGS_DIR");
+ return (root.empty()?std::filesystem::path(replacement_setting(L"LOCALAPPDATA"))/L"ProjectMandy"/L"trainer-settings":std::filesystem::path(root))/L"control-hints.json";
+}
+std::string path_text(const std::filesystem::path& p){const auto text=p.u8string();return std::string(text.begin(),text.end());}
+std::string hint_row_label(std::size_t index){
+ const auto& row=hint_profile.rows[index];std::string label(hint_label_name(row.label));
+ for(std::size_t i=0;i<hint_profile.rows.size();++i)if(i!=index&&hint_profile.rows[i].label==row.label){label+=" ("+row.id+")";break;}
+ return label+"  "+hint_buttons(row);
+}
+void publish_hint_rows(){
+ if(!trainer)return;std::vector<std::pair<std::string,std::string>> rows;
+ for(std::size_t i=0;i<hint_profile.rows.size();++i)rows.emplace_back("hints.live."+hint_profile.rows[i].id,hint_row_label(i));
+ trainer->configure_control_hints(std::move(rows));
+}
+bool save_hint_profile(){
+ try{
+  std::filesystem::create_directories(hint_profile_path.parent_path());write_blob(hint_profile_path,hint_profile_text(hint_profile));
+  std::error_code ec;hint_profile_time=std::filesystem::last_write_time(hint_profile_path,ec);return true;
+ }catch(...){return false;}
+}
+void use_hint_profile(HintProfile profile,std::string status){
+ hint_profile=std::move(profile);hint_profile_status=std::move(status);hint_refused_controls.clear();hint_flags.reset();
+ hint_selection={};hint_applied={};hint_states.clear();hint_codes.clear();native_hints_due=0;publish_hint_rows();
+}
+std::string reload_hint_profile(){
+ std::error_code ec;
+ if(!std::filesystem::exists(hint_profile_path,ec)){use_hint_profile(default_hint_profile(),"Built-in table");return hint_profile_status=save_hint_profile()?"Wrote the default hint file":"Built-in table; the hint file could not be written";}
+ hint_profile_time=std::filesystem::last_write_time(hint_profile_path,ec);
+ const auto text=read_file(hint_profile_path,65536);std::string error;std::optional<HintProfile> parsed;
+ if(!text.empty())parsed=parse_hint_profile(text,error);
+ if(!parsed)hint_profile_status="Kept the previous table: "+(text.empty()?std::string("the file is empty or larger than 64 KB"):error);
+ else{const auto count=parsed->rows.size();use_hint_profile(std::move(*parsed),"Loaded "+std::to_string(count)+" hints");}
+ log("Control hints: "+hint_profile_status);return hint_profile_status;
+}
+void poll_hint_profile(std::uint64_t now){
+ if(now<hint_profile_due||hint_profile_path.empty())return;hint_profile_due=now+1000;
+ std::error_code ec;const auto time=std::filesystem::last_write_time(hint_profile_path,ec);
+ if((ec&&hint_profile_time!=std::filesystem::file_time_type{})||(!ec&&time!=hint_profile_time)){const auto message=reload_hint_profile();if(trainer)trainer->set_message("Control hints: "+message);}
+}
+// Per-row text for the in-game page, the status reply and control-hints-live.json.
+void refresh_hint_states(){
+ const auto count=hint_profile.rows.size();hint_states.assign(count,{});hint_codes.assign(count,{});
+ const auto registrations=native_gameplay_prompts?native_gameplay_prompts->registrations():std::vector<NativeGameplayPromptRegistration>{};
+ for(std::size_t i=0;i<count;++i){
+  auto& state=hint_states[i];auto& code=hint_codes[i];
+  const auto why=i<hint_selection.reasons.size()?hint_selection.reasons[i]:native_hints_reason;
+  if(!why.empty()){
+   state=why;
+   code=why.starts_with("needs ")||why.starts_with("hidden while ")?"hidden":why.starts_with("off ")?"off":why.starts_with("power not")?"unqualified":why.starts_with("the game refused")?"game refused":why.starts_with("button already")?"button taken":why.find("limit")!=std::string::npos||why.find("holds 4")!=std::string::npos?"over limit":"inactive";
+   continue;
+  }
+  const auto at=std::find(hint_selection.rows.begin(),hint_selection.rows.end(),i);const auto slot=static_cast<std::size_t>(at-hint_selection.rows.begin());
+  state=hint_buttons(hint_profile.rows[i]);
+  if(at==hint_selection.rows.end()||slot>=registrations.size()||!registrations[slot].registration_complete){
+   const std::string registration=slot<registrations.size()?std::string(registrations[slot].state):"not registered";
+   state+=": "+registration+"; "+native_hints_reason;code=registration=="control_rejected"?"game refused":"waiting";continue;
+  }
+  const auto seen=hint_presentation.find(registrations[slot].handle);
+  if(seen==hint_presentation.end()||!seen->second.read){state+=": registered; the HUD record was not read"+(seen==hint_presentation.end()?std::string():" ("+seen->second.error+")");code="registered";continue;}
+  const auto& p=seen->second;
+  if(p.reason){state+=": the HUD refused it (engine reason "+std::to_string(p.reason)+")";code="refused "+std::to_string(p.reason);}
+  else{state+=": accepted by the HUD";code="shown";}
+  if(p.reason_changes>=2){state+="; it changed state "+std::to_string(p.reason_changes)+" times in 2 s";code="flicker x"+std::to_string(p.reason_changes);}
+ }
+}
+json::Value control_hints_status(){
+ const auto names=[](std::uint32_t bits){json::Value::Array out;for(std::size_t i=0;i<hint_flag_names.size();++i)if(bits&(1u<<i))out.emplace_back(std::string(hint_flag_names[i]));return out;};
+ const auto registrations=native_gameplay_prompts?native_gameplay_prompts->registrations():std::vector<NativeGameplayPromptRegistration>{};
+ json::Value::Array rows,refused;for(const auto action:hint_refused_controls)refused.emplace_back(static_cast<double>(action));
+ for(std::size_t i=0;i<hint_profile.rows.size();++i){
+  const auto& row=hint_profile.rows[i];const auto at=std::find(hint_selection.rows.begin(),hint_selection.rows.end(),i);const auto slot=static_cast<std::size_t>(at-hint_selection.rows.begin());
+  json::Value::Object out{{"id",row.id},{"action",std::string(hint_actions[row.action].name)},{"label",std::string(hint_label_name(row.label))},{"buttons",hint_buttons(row)},{"input",std::string(hint_input(row))},
+   {"when",[&]{json::Value::Array w;for(const auto& c:hint_when(row))w.emplace_back(c);return w;}()},{"selected",at!=hint_selection.rows.end()},
+   {"state",i<hint_states.size()?hint_states[i]:std::string()},{"code",i<hint_codes.size()?hint_codes[i]:std::string()}};
+  if(at!=hint_selection.rows.end()&&slot<registrations.size()){
+   const auto& r=registrations[slot];out["handle"]=static_cast<double>(r.handle);out["registration"]=std::string(r.state);
+   if(const auto seen=hint_presentation.find(r.handle);seen!=hint_presentation.end()){
+    out["engine_read"]=seen->second.read;out["engine_reason"]=static_cast<double>(seen->second.reason);out["engine_text"]=seen->second.text;
+    out["reason_changes_2s"]=static_cast<double>(seen->second.reason_changes);out["record_changes_2s"]=static_cast<double>(seen->second.record_changes);
+    if(!seen->second.error.empty())out["engine_error"]=seen->second.error;
+   }
+  }
+  rows.emplace_back(std::move(out));
+ }
+ const auto& o=hint_profile.options;
+ return json::Value::Object{{"file",path_text(hint_profile_path)},{"file_status",hint_profile_status},{"reason",native_hints_reason},
+  {"options",json::Value::Object{{"max_visible",static_cast<double>(o.max_visible)},{"contextual",o.contextual},{"one_per_button",o.one_per_button},{"contextual_limit",static_cast<double>(o.contextual_limit)},{"poll_ms",static_cast<double>(o.poll_ms)},{"show_after_ms",static_cast<double>(o.show_after_ms)},{"hide_after_ms",static_cast<double>(o.hide_after_ms)},{"teleport_max_metres",static_cast<double>(o.teleport_max_metres)},{"min_change_ms",static_cast<double>(o.min_change_ms)}}},
+  {"contextual_capacity",static_cast<double>(NativeGameplayPrompts::contextual_capacity)},{"raw_flags",names(hint_raw_flags)},{"flags",names(hint_flags.stable())},
+  {"refused_inputs",std::move(refused)},{"engine_readback",native_prompt_readback&&native_prompt_readback->ready()},{"rows",std::move(rows)}};
+}
+void write_hint_live(std::uint64_t now){
+ if(now<hint_live_due||home.empty())return;hint_live_due=now+500;
+ try{auto text=json::dump(control_hints_status())+'\n';if(text==hint_live_text)return;write_blob(home/L"control-hints-live.json",text);hint_live_text=std::move(text);}catch(...){}
+}
+std::string control_hint_caption(std::string_view id){
+ const auto& o=hint_profile.options;
+ if(id=="hints.contextual")return o.contextual?"ON":"OFF";
+ if(id=="hints.one_per_button")return o.one_per_button?"ON":"OFF";
+ if(id=="hints.max")return std::to_string(o.max_visible)+(o.contextual&&o.max_visible>o.contextual_limit?" ("+std::to_string(o.contextual_limit)+")":"");
+ if(id=="hints.contextual_limit")return std::to_string(o.contextual_limit);
+ if(id=="hints.poll")return std::to_string(o.poll_ms)+" ms";
+ if(id=="hints.file")return hint_profile_status.starts_with("Kept")?"error":"loaded";
+ if(id.starts_with("hints.live.")){
+  for(std::size_t i=0;i<hint_profile.rows.size();++i)if(hint_profile.rows[i].id==id.substr(11))return i<hint_codes.size()?hint_codes[i]:std::string("waiting");
+ }
+ return {};
+}
+std::string control_hint_description(std::string_view id){
+ if(id=="hints.file")return path_text(hint_profile_path)+". "+hint_profile_status+".";
+ if(id=="hints.reload")return "Read the hint file again now. It is also reloaded within a second of being saved.";
+ if(id=="hints.contextual")return "Show powers in the game's contextual prompt list, beside its own prompts. Off uses the game's normal per-button arbitration.";
+ if(id=="hints.one_per_button")return "Skip a hint whose button is already shown by a higher hint, so no two prompts share a button.";
+ if(id=="hints.max")return "Most hints on screen at once.";
+ if(id=="hints.contextual_limit")return "Most hints in contextual mode. The game's list has four slots; raise this to test more and watch each row for flicker.";
+ if(id=="hints.poll")return "How often hints are recomputed. Lower reacts faster to aiming.";
+ if(id=="hints.save")return "Write the current settings and rows to the hint file so they survive a restart.";
+ if(id=="hints.defaults")return "Replace the hint file with the built-in table.";
+ if(id.starts_with("hints.live.")){
+  for(std::size_t i=0;i<hint_profile.rows.size();++i)if(hint_profile.rows[i].id==id.substr(11)){
+   std::string when;for(const auto& c:hint_when(hint_profile.rows[i]))when+=(when.empty()?"":", ")+c;
+   return (i<hint_states.size()&&!hint_states[i].empty()?hint_states[i]:native_hints_reason)+". Shows when: "+(when.empty()?"always":when)+".";
+  }
+ }
+ return {};
+}
+ActionResult control_hint_action(const std::string& id,int dir){
+ auto& o=hint_profile.options;const auto applied=[&](std::string text){native_hints_due=0;return ActionResult{true,text+". Save keeps it after a restart"};};
+ if(id=="hints.contextual"){o.contextual=!o.contextual;return applied(o.contextual?"Contextual list on":"Contextual list off; the game's own button arbitration applies");}
+ if(id=="hints.contextual_limit"){if(!dir)return {true,"Use Left and Right to change"};o.contextual_limit=static_cast<std::size_t>(std::clamp(static_cast<int>(o.contextual_limit)+dir,1,12));return applied("Up to "+std::to_string(o.contextual_limit)+" contextual hints");}
+ if(id=="hints.one_per_button"){o.one_per_button=!o.one_per_button;return applied(o.one_per_button?"One hint per button":"Hints may share a button");}
+ if(id=="hints.max"){if(!dir)return {true,"Use Left and Right to change"};o.max_visible=static_cast<std::size_t>(std::clamp(static_cast<int>(o.max_visible)+dir,1,12));return applied("Up to "+std::to_string(o.max_visible)+" hints");}
+ if(id=="hints.poll"){if(!dir)return {true,"Use Left and Right to change"};o.poll_ms=static_cast<unsigned>(std::clamp(static_cast<int>(o.poll_ms)+dir*50,50,1000));return applied("Recomputed every "+std::to_string(o.poll_ms)+" ms");}
+ if(id=="hints.reload")return {!hint_profile_status.starts_with("Kept"),reload_hint_profile()};
+ if(id=="hints.save"){const bool ok=save_hint_profile();return {ok,ok?"Saved "+path_text(hint_profile_path):"The hint file could not be written"};}
+ if(id=="hints.defaults"){use_hint_profile(default_hint_profile(),"Built-in table");const bool ok=save_hint_profile();hint_profile_status=ok?"Wrote the default hint file":"Built-in table; the hint file could not be written";return {ok,hint_profile_status};}
+ if(id.starts_with("hints."))return {true,control_hint_description(id)};
+ return {false,"Unknown hint setting"};
+}
+bool clear_native_control_hints(bool transport){
+ native_hint_bindings.clear();hint_selection={};hint_applied={};hint_presentation.clear();
+ if(!native_gameplay_prompts)return true;
+ if(!native_gameplay_prompts->visible()&&!native_gameplay_prompts->cleanup_pending()){native_hints_script_owner.reset();return true;}
+ if(!transport){native_gameplay_prompts->clear(false);return false;}
+ NativePromptContextScope scope(native_prompt_context_hooks(),native_hints_script_owner?native_hints_script_owner->program:0x5b5eeffeu,native_hints_script_owner);
+ if(!scope){native_gameplay_prompts->clear(false);return false;}
+ const auto done=native_gameplay_prompts->clear(true);
+ if(done)native_hints_script_owner.reset();return done;
+}
+void update_native_control_hints_impl(std::uint64_t now);
+void update_native_control_hints(std::uint64_t now){
+ if(!native_gameplay_prompts||!trainer)return;
+ poll_hint_profile(now);
+ const auto due=native_hints_due;update_native_control_hints_impl(now);
+ if(native_hints_due!=due){refresh_hint_states();write_hint_live(now);}
+}
+void update_native_control_hints_impl(std::uint64_t now){
+ const auto& q=feature_qualification;
+ const bool transport=q.native_profile_verified&&q.native_prompts_verified&&q.freeze_owner_context_verified&&q.freeze_owner_lookup_verified;
+ const bool powers=sandbox_hotkeys.armed();
+ const bool animal_session=q.animal_loadout_verified&&animal_hud_available.load()&&trainer->toggled("settings.experimental");
+ const bool charge=animal_session&&q.animal_attack_verified;
+ if(!powers&&!animal_session&&!native_gameplay_prompts->visible()&&!native_gameplay_prompts->cleanup_pending()){native_hints_requested=false;native_hint_bindings.clear();hint_selection={};hint_applied={};native_hints_reason="No equipped powers or eligible animal controls";native_hints_due=0;return;}
+ // HUD presentation has its own original script/resource owner. It is distinct
+ // from foreground keyboard ownership and must never run under an empty VM.
+ const bool gameplay=!trainer->open()&&!host_settings_open()&&!launch_catalog_inputs.blocked()&&!menu_input.blocks_game(now)&&(!player_transform_controller||!player_transform_controller->active())&&!trainer->travel().active();
+ if(!gameplay||!q.native_prompt_labels_verified||(!powers&&!animal_session)){
+  clear_native_control_hints(transport);native_hints_requested=false;native_hints_reason=!gameplay?"Menu or startup owns the HUD":!q.native_prompt_labels_verified?"Native labels unavailable":"Hints inactive";native_hints_due=0;return;
+ }
+ if(now<native_hints_due)return;native_hints_due=now+hint_profile.options.poll_ms;
+ try{
+  const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+  if(!actor||!native->call("GET_ENTITY_HEALTH",{actor.lo,actor.hi})[0]){clear_native_control_hints(transport);native_hints_requested=false;native_hints_reason="Player unavailable or dead; controls inactive";return;}
+  const auto model=native->call("GET_ENTITY_MODEL",{actor.lo,actor.hi})[0];
+  const bool animal=animal_session&&q.animal_loadouts.contains(model);
+  if(!powers&&!animal){clear_native_control_hints(transport);native_hints_requested=false;native_hint_bindings.clear();native_hints_reason="Current player has no active powers or eligible animal controls";return;}
+  if(!transport){clear_native_control_hints(false);native_hints_requested=false;native_hints_reason="Native HUD owner contract unavailable";return;}
+  NativePromptContextScope scope(native_prompt_context_hooks(),native_hints_script_owner?native_hints_script_owner->program:0x5b5eeffeu,native_hints_script_owner);
+  if(!scope){native_hints_reason="Waiting for a live HUD script resource owner; existing hints left in place";return;}
+  native_hints_script_owner=scope.owner();
+  const NativeGameplayPromptOwner owner{sandbox_process_token,actor.lo,actor.hi,model};
+  const NativeGameplayPromptContract contract{transport,q.native_prompt_labels_verified,transport,transport,transport,"_0x62CFE87AB90C8339","_0xD1E3705136AD7FE8",12,q.native_prompts_verified};
+  const bool held=sandbox_controller&&sandbox_controller->held_subject().has_value()&&!sandbox_controller->cleanup_pending();
+  const auto binding_mask=qualified_power_bindings();
+  std::optional<SuperJumpState> body;
+  if(powers&&super_jump_port)try{if(super_jump_port->blocked().empty())body=super_jump_port->current();}catch(...){body.reset();}
+  const bool on_foot=body&&super_jump_eligible(*body)&&body->actor.lo==actor.lo&&body->actor.hi==actor.hi;
+  // The game's in-air, jumping and speed readings flicker through a jump.
+  // Hold "in flight" from takeoff until the player has stood still briefly,
+  // so the jump and dash hints change once each way.
+  if(!on_foot){hint_flight=false;hint_still_since=0;}
+  else if(super_jump_in_flight(*body)||body->falling||body->jumping){hint_flight=true;hint_still_since=0;}
+  else if(std::abs(body->velocity.z)<.5f){if(!hint_still_since)hint_still_since=now;if(now-hint_still_since>=300)hint_flight=false;}
+  const bool dash_hint=powers&&hint_flight&&!(neo_flight&&neo_flight->enabled())&&air_dash_controller&&air_dash_controller->enabled()&&!air_dash_controller->awaiting_landing()&&(binding_mask&power_binding_bit(PowerBindingId::Dash));
+  const bool jump_hint=on_foot&&!hint_flight&&!(neo_flight&&neo_flight->flying())&&super_jump_controller&&super_jump_controller->enabled()&&powers_human_jump.supported();
+  // The aim preview runs only while powers are equipped and nothing is held.
+  // Keep the last completed probe answer between rays.
+  const bool aiming=now<sandbox_target_preview_until.load();const auto aim_state=aiming?sandbox_target_preview.load():0u;
+  if(!aiming||!sandbox_port)hint_surface=false;
+  else if(const auto& probe=sandbox_port->target_probe_result();probe.rejection!="pending")hint_surface=probe.hit_distance_available&&probe.hit_distance_metres<=hint_profile.options.teleport_max_metres;
+  std::uint32_t raw{};const auto set=[&](HintFlag flag,bool on){if(on)raw|=hint_bit(flag);};
+  set(HintFlag::Equipped,powers);set(HintFlag::Holding,held);set(HintFlag::AimGrabbable,powers&&!held&&aim_state==2);set(HintFlag::AimSurface,powers&&!held&&hint_surface);
+  set(HintFlag::Airborne,hint_flight);set(HintFlag::DashReady,dash_hint);set(HintFlag::JumpReady,jump_hint);
+  set(HintFlag::Animal,animal);set(HintFlag::AnimalCombat,animal);set(HintFlag::AnimalCharge,animal&&charge);
+  hint_raw_flags=raw;
+  const auto flags=hint_flags.update(raw,now,hint_profile.options.show_after_ms,hint_profile.options.hide_after_ms);
+  hint_selection=select_hints(hint_profile,flags,binding_mask,sandbox_process_token,hint_refused_controls);
+  // Equip, hold and model changes apply at once; anything else may change the
+  // shown set at most once per min_change_ms.
+  const auto structural=flags&(hint_bit(HintFlag::Equipped)|hint_bit(HintFlag::Holding)|hint_bit(HintFlag::Animal));
+  if(hint_selection.specs!=hint_applied.specs){
+   if(structural==hint_structural&&!hint_applied.specs.empty()&&now-hint_changed_at<hint_profile.options.min_change_ms)hint_selection=hint_applied;
+   else{hint_applied=hint_selection;hint_changed_at=now;}
+  }
+  hint_structural=structural;
+  native_hint_bindings=hint_selection.specs;
+  if(native_hint_bindings.empty()){
+   if(native_gameplay_prompts->visible()||native_gameplay_prompts->cleanup_pending())native_gameplay_prompts->clear(true);
+   native_hints_requested=false;native_hints_reason="No hint applies right now";hint_presentation.clear();return;
+  }
+  native_gameplay_prompts->set_contextual_limit(hint_profile.options.contextual_limit);
+  native_hints_requested=native_gameplay_prompts->synchronize(owner,contract,native_hint_bindings,true,transport);
+  native_hints_reason=native_hints_requested?"Native control hints registered":"Native prompt registration or binding was refused";
+  // A button the game will not bind is dropped from the next set instead of
+  // taking the whole set down with it.
+  if(!native_hints_requested)for(const auto& row:native_gameplay_prompts->registrations()){
+   if(row.state!="control_rejected")continue;
+   for(std::size_t i=0;i<row.control_slots.size();++i)if(row.control_slots[i]==4){
+    const auto action=i==0?row.requested.action:row.requested.additional_actions[i-1];
+    if(action&&std::find(hint_refused_controls.begin(),hint_refused_controls.end(),action)==hint_refused_controls.end()){hint_refused_controls.push_back(action);native_hints_due=now+1;log("Control hints: the game refused input "+std::to_string(action)+"; hints using it are hidden");}
+   }
+  }
+  hint_presentation.clear();
+  if(!native_prompt_readback&&q.title_base)native_prompt_readback=std::make_unique<NativePromptReadback>([](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},q.title_base);
+  if(native_prompt_readback&&native_gameplay_prompts->visible()){
+   std::vector<std::uint32_t> handles;for(const auto& row:native_gameplay_prompts->registrations())if(row.owned&&row.registration_complete)handles.push_back(row.handle);
+   for(auto& row:native_prompt_readback->sample(handles,now))hint_presentation[row.handle]=std::move(row);
+  }
+ }catch(const std::exception& error){clear_native_control_hints(transport);native_hints_requested=false;native_hints_reason=std::string("Native prompt error: ")+error.what();}catch(...){clear_native_control_hints(transport);native_hints_requested=false;native_hints_reason="Native prompt call failed";}
+}
 void keyboard(std::uint32_t key,int is_down,void*) {
     if(!trainer_input_ready.load(std::memory_order_acquire))return;
+    if(!keyboard_rebind_row.empty()){
+        if(!trainer||!trainer->open()){keyboard_rebind_row.clear();keyboard_rebind_block=false;}
+        else if(is_down&&key==0x1b){keyboard_rebind_row.clear();keyboard_rebind_block=false;trainer->set_message("Key change cancelled");return;}
+        else if(keyboard_rebind_block){if(key==0x0d&&!is_down)keyboard_rebind_block=false;return;}
+        else if(is_down){std::string why;if(keyboard_bindings.rebind(keyboard_rebind_row,key,why)){apply_keyboard_bindings();if(!save_keyboard_bindings())why+=". The new key works now; saving it failed.";}trainer->set_message(why);keyboard_rebind_row.clear();return;}
+        else return;
+    }
     if(launch_catalog_inputs.keyboard(key,is_down!=0))return;
     // The native settings pane owns foreground input; releases still drain.
     const auto now=GetTickCount64();
@@ -1946,30 +2569,7 @@ void draw() {
         for(float x:{.5f-rx,.5f+rx-th})for(float y:{.5f-ry,.5f+ry-ly})tick(x,y,th,ly);
         tick(.4994f,.4989f,.0012f,.0022f);
     }
-    if(!trainer->open()&&sandbox_hotkeys_enabled.load()&&(sandbox_hotkeys.armed()||(sandbox_controller&&sandbox_controller->mode()==SandboxController::Mode::Telekinesis))){
-        const bool held=sandbox_controller&&sandbox_controller->mode()==SandboxController::Mode::Telekinesis;
-        const bool pending=held&&!sandbox_controller->verified();
-        // Honest original keycap fallback, positioned beside the game's usual
-        // contextual prompts. Stock native action glyphs would show incorrect
-        // keyboard bindings here. Native registration remains qualification-only.
-        const auto hints=gameplay_control_hints({true,held,pending,sandbox_last_pad.load(),false,false});
-        const auto controls=hints.controls();
-        for(std::size_t i=0;i<controls.size();++i){
-            const auto& hint=controls[i];const auto p=gameplay_control_placement(hint,i,controls.size());
-            std::uint32_t accent=0xeeeef4ff;
-            if(hints.gamepad){if(hint.key=="A")accent=0x8fe2a3ff;else if(hint.key=="X")accent=0x83baffff;else if(hint.key=="Y")accent=0xf5d47bff;else if(hint.key=="B")accent=0xf099a1ff;}
-            rect(p.x,p.y,p.key_width,.025f,0x0a0e15c8);
-            rect(p.x,p.y+.023f,p.key_width,.0013f,0x9aa8b7b0);
-            text(hint.key,p.x+.008f,p.y+.001f,.23f,accent);
-            text(hint.label,p.x+p.key_width+.010f,p.y+.001f,.23f,0xf3f2efff);
-        }
-        const float heading_y=.943f-.030f*static_cast<float>(controls.size())-.005f;
-        char label[64]{};std::snprintf(label,sizeof(label),held?"Telekinesis  %.1f m":"Telekinesis",held?sandbox_controller->hold_distance():0.f);
-        text(hints.status.empty()?std::string_view(label):hints.status,.794f,heading_y,.22f,0x9de1e6ff);
-    }else if(!trainer->open()&&!sandbox_notice.empty()&&GetTickCount64()<sandbox_notice_until){
-        rect(.60f,.88f,.38f,.06f,0x10121bba);
-        text(clipped(sandbox_notice,68),.612f,.895f,.23f,0xf3efffff);
-    }
+
     if(!trainer->open())return;
     const float x=menu_layout.x,y=menu_layout.y;
     constexpr float w=MenuLayout::width,row=.034f;
@@ -2070,6 +2670,8 @@ void script(void*) {
         catch(const std::exception& error){if(!deferred_commit_logged[index])log(std::string("UI commit queued for retry; action will not repeat: ")+error.what());deferred_commit_logged[index]=true;return false;}
     });
     native=std::make_unique<HostPort>(host);
+    native_gameplay_prompts=std::make_unique<NativeGameplayPrompts>(*native);
+    reset_animal_combat();
     preview=std::make_unique<OutfitPreview>(host,*native,[](std::uint64_t address,void* data,std::size_t size){
         SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;
     });
@@ -2078,7 +2680,10 @@ void script(void*) {
     },apply_identity);
     composition_assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
     composition_port=std::make_unique<CompositionPort>(host,*native,composition_functions(),process_creation_token(),composition_assets);
+    outgoing_composition_assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
+    replacement_reacquisition=std::make_unique<ReplacementSourceReacquisition>(*outgoing_composition_assets,[]{return composition_port->capture_owned_sources();},[]{return composition_port->capture();},[]{return ReplacementSourceProviderDiagnostic{outgoing_composition_assets->message(),outgoing_composition_assets->last_status(),outgoing_composition_assets->held(),outgoing_composition_assets->task_object()!=0};});
     auto player_backend=composition_port->backend();player_backend.capture=[](){const auto selected=composition_port->capture_selected();return selected&&selected->persona==0x072b3ff4&&selected->model==0xfbf1dae41545b75dull?composition_port->capture_targeted():composition_port->capture();};
+    player_backend.observe_after_release=[](){return composition_port->observe_selected();};
     composition_controller=std::make_unique<CompositionController>(std::move(player_backend),[](const CompositionPlan& plan){if(plan.replacement_model){const auto source=composition_port->replacement_source();CompositionPlan expected;std::string why;return source&&plan_replacement_preserving_clothes(plan.before,plan.replacement_model==default_vicki_profile().model?default_vicki_profile():default_mandy_profile(),*source,expected,why)&&expected.rows==plan.rows&&expected.replacement_model==plan.replacement_model;}return plan.mandy_identity?valid_mandy_composition_plan(plan,composition_port->planner_lookup()):valid_composition_plan(plan);});
     leaf_api=clothing_leaf_functions();
     clothing_leaf=std::make_unique<ClothingLeafController>(clothing_leaf_backend(leaf_api,[]{return composition_ready();},
@@ -2133,6 +2738,10 @@ void script(void*) {
     persistence_backend.assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
     persistence=std::make_unique<AppearancePersistence>(std::move(persistence_backend),intent_functions(),[](Entity entity){return host->entity_ptr?reinterpret_cast<std::uintptr_t>(host->entity_ptr(&entity)):0ull;},process_creation_token()^0x494e54454e545f31ull,[]{auto current=composition_port->observe_selected();const auto now=GetTickCount64();if(current&&now>=persistence_context_due){persistence_context_due=now+2000;persistence_context=observe_lucia_scene_actor(*native,current->ped);}return current;});
     trainer=std::make_unique<Trainer>(*native,research,appearance_mode,appearance_experiment,wardrobe_backend);
+    trainer->set_key_caption([](std::string_view id){return keyboard_bindings.caption(id);});
+    trainer->configure_control_hint_hooks(control_hint_caption,control_hint_description,control_hint_action);
+    trainer->configure_gesture_test([](bool slam){const auto result=start_power_gesture(slam,GetTickCount64());log("Power gesture test: "+result.message);return result;});
+    hint_profile_path=control_hints_file();reload_hint_profile();
     initialize_scene_census();
     trainer->configure_user_appearance(user_appearance_request,[](const std::string& id,bool accepted){if(persistence&&explicit_appearance_action(id)&&!(id=="wardrobe.reset"&&wardrobe_gameplay_pending))persistence->user_result(user_intent_epoch,accepted,GetTickCount64());});
     wchar_t npc_lab[4]{},model_lab[4]{};
@@ -2140,6 +2749,7 @@ void script(void*) {
     trainer->set_model_rebuild_lab(GetEnvironmentVariableW(L"PROJECT_MANDY_MODEL_REBUILD_LAB",model_lab,4)==1&&model_lab[0]==L'1');
     initialize_npc_wardrobe();
     trainer->configure_navigation([]{return feature_qualification.native_profile_verified&&feature_qualification.navigation_profile_verified;});
+    trainer->configure_navigation_deferred_moves([]{return feature_qualification.bounded_deferred_moves_verified;},[]{return GetTickCount64();});
     trainer->configure_navigation_owner([](std::uint32_t program){return host_script_context_available(host)&&host->script_context_enter(program)==0;},
         []{if(host_script_context_available(host))host->script_context_leave();},
         []{return feature_qualification.native_profile_verified&&feature_qualification.freeze_owner_context_verified&&feature_qualification.freeze_owner_lookup_verified;},current_owner_program,[]{if(host_owner_tick_available(host))host->script_owner_tick();});
@@ -2180,6 +2790,12 @@ void script(void*) {
         if(sandbox_owned_entities.contains({entity.lo,entity.hi}))return true;
         const auto vehicle=trainer->features().spawned_entity();return entity&&entity.lo==vehicle.lo&&entity.hi==vehicle.hi;
     },current_owner_program);
+    story_power_protection=std::make_unique<StoryPowerProtection>(*native,[]{
+        StoryProtectionProfile profile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.sandbox_world_targets_verified&&host&&host->is_blocked&&!host->is_blocked()};
+        if(player_transform_port&&player_transform_port->original_player()){const auto& before=*player_transform_port->original_player();profile.retained_actor=before.actor;profile.retained_process=before.process_token;}
+        return profile;
+    });
+    sandbox_port->story_protection([](const SandboxSubject& subject){return story_power_protection?story_power_protection->block_reason(subject):std::string("Story-character protection unavailable");});
     sandbox_controller=std::make_unique<SandboxController>(*sandbox_port,250);trainer->configure_sandbox(sandbox_controller.get());
     sandbox_observation_port=std::make_unique<NativeSandboxObservationPort>(*sandbox_port,*native,
         []{return feature_qualification.native_profile_verified&&feature_qualification.navigation_profile_verified&&feature_qualification.benchmark_native_verified&&host&&host->is_blocked&&!host->is_blocked();},
@@ -2188,10 +2804,31 @@ void script(void*) {
     sandbox_observer=std::make_unique<SandboxObserver>(*sandbox_observation_port);
     trainer->configure_sandbox_observer([]()->ActionResult{if(!sandbox_observer)return {false,"Physics observer is unavailable"};const bool okay=sandbox_observer->capture(GetTickCount64(),sandbox_controller?sandbox_controller->held_subject():std::nullopt);return {okay,sandbox_observer->snapshot().message};});
     trainer->configure_sandbox_controls([]{return sandbox_hotkeys.armed();},[](bool on){return on&&diagnostic_hold_dispatch?true:sandbox_hotkeys.set_armed(on);});
-    super_jump_port=std::make_unique<NativeSuperJumpPort>(*native,[]{return SuperJumpQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.super_jump_verified,host&&host->is_blocked&&!host->is_blocked()};});
+    super_jump_port=std::make_unique<NativeSuperJumpPort>(*native,[]{return SuperJumpQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.super_jump_verified,host&&host->is_blocked&&!host->is_blocked(),feature_qualification.native_profile_verified&&feature_qualification.sandbox_motion_verified};},
+        []{return host_owner_tick_available(host)&&host->script_owner_tick()==0;});
     super_jump_controller=std::make_unique<SuperJumpController>(*super_jump_port);
+    neo_flight_port=std::make_unique<NativeNeoFlightPort>(*native,*super_jump_port,[]()->std::optional<Vec3>{
+        if(!sandbox_port||!feature_qualification.sandbox_rendered_view_verified)return std::nullopt;
+        const auto view=sandbox_port->gameplay_view();if(!view)return std::nullopt;
+        const auto forward=sandbox_forward(view->rotation);if(!std::isfinite(forward.x)||!std::isfinite(forward.y)||!std::isfinite(forward.z))return std::nullopt;
+        return forward;
+    },[]{return host_owner_tick_available(host)&&host->script_owner_tick()==0;});
+    neo_flight=std::make_unique<NeoFlightController>(*neo_flight_port);
+    trainer->configure_flight_toggle([]()->ActionResult{
+        if(!neo_flight||!neo_flight->enabled())return {false,"Turn on powers and Neo flight first"};
+        trainer->show(false);const bool ok=neo_flight->toggle(GetTickCount64());return {ok,neo_flight->message()};
+    });
     air_dash_port=std::make_unique<NativeAirDashPort>(*native,[]{return AirDashQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.super_jump_verified,feature_qualification.sandbox_rendered_view_verified,host&&host->is_blocked&&!host->is_blocked()};});
     air_dash_controller=std::make_unique<AirDashController>(*air_dash_port);
+    landing_protection=std::make_unique<LandingProtection>([](Entity actor,bool on){
+        if(!native->available("SET_ENTITY_INVINCIBLE"))return false;
+        native->call("SET_ENTITY_INVINCIBLE",{actor.lo,actor.hi,on?1ull:0ull});return true;
+    },[](Entity actor,bool on){
+        // No ragdoll getter exists in this build, so landing restores the
+        // game's default of ragdoll allowed.
+        if(!native->available("SET_PED_CAN_RAGDOLL"))return false;
+        native->call("SET_PED_CAN_RAGDOLL",{actor.lo,actor.hi,on?0ull:1ull});return true;
+    });
     trainer->configure_air_dash([]{return air_dash_controller&&air_dash_controller->enabled();},[](bool on)->ActionResult{
         if(!air_dash_controller||!air_dash_port)return {false,"Air dash is unavailable"};
         if(on){const auto why=air_dash_port->blocked();if(!why.empty())return {false,why};}
@@ -2201,19 +2838,21 @@ void script(void*) {
     air_steering_controller=std::make_unique<AirSteeringController>(*air_steering_port);
     trainer->configure_air_steering([]{return air_steering_controller&&air_steering_controller->enabled();},[](bool on)->ActionResult{
         if(!air_steering_controller||!air_steering_port)return {false,"Air steering is unavailable"};
-        if(on){const auto why=air_steering_port->blocked();if(!why.empty())return {false,why};if(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||trainer->vehicle_control_pending()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(force_blast_controller&&force_blast_controller->active()))return {false,"Finish the current movement/player operation first"};if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);}
+        if(on){const auto why=air_steering_port->blocked();if(!why.empty())return {false,why};if(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||trainer->vehicle_control_pending()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(area_power_active()))return {false,"Finish the current movement/player operation first"};if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);}
         air_steering_controller->set_enabled(on);return {true,air_steering_controller->message()};
     },[]{return air_steering_port?air_steering_port->blocked():std::string("Air steering is unavailable");});
     trainer->configure_vehicle_controls([]{return VehicleControlQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.vehicle_hop_verified,host&&host->is_blocked&&!host->is_blocked(),feature_qualification.vehicle_repair_verified,feature_qualification.vehicle_upright_verified,feature_qualification.vehicle_boost_verified,feature_qualification.vehicle_clean_verified};});
     trainer->configure_motion_guard([](const std::string& id)->std::string{
-        const bool motion=id.starts_with("teleport.")||id=="benchmark.return"||id.starts_with("replacement.")||id.starts_with("mandy.")||id.starts_with("player.model.")||id.starts_with("vehicle.")||id=="sandbox.hold"||id=="sandbox.blast"||id=="sandbox.noclip"||id=="sandbox.free_camera"||id=="player.super_jump"||id=="player.air_dash";
+        const bool motion=id.starts_with("teleport.")||id=="benchmark.return"||id.starts_with("replacement.")||id.starts_with("mandy.")||id.starts_with("player.model.")||id.starts_with("vehicle.")||id=="sandbox.hold"||id=="sandbox.blast"||id=="sandbox.slam"||id=="sandbox.noclip"||id=="sandbox.free_camera"||id=="player.super_jump"||id=="player.air_dash";
+        if(motion&&reticle_travel&&reticle_travel->active()&&id!="teleport.cancel"&&id!="teleport.unfreeze"&&id!="teleport.read"&&id!="teleport.save")return "Finish or cancel the current reticle query before another movement action";
         if((id=="player.super_jump"||id=="player.air_dash"||id=="sandbox.noclip"||id=="sandbox.free_camera")&&trainer->toggled(id))return {};
         if((id=="weapons.give"||id=="weapons.giveall"||id=="weapons.equip"||id.starts_with("weapons.select.")||id.starts_with("weapons.set"))&&(animal_loadout_queued||(animal_loadout&&animal_loadout->status().submitted&&!animal_loadout->status().verified&&native&&sandbox_same(slot_value<Entity>(native->call("PLAYER_PED_ID",{})),animal_loadout->status().actor))))return "Wait for the bounded model attack-loadout inventory request; it will not be repeated";
         if(player_transform_controller&&player_transform_controller->active()&&(id.starts_with("replacement.")||id.starts_with("mandy.")||id.starts_with("wardrobe.")))return "Wait for player recreation and owned cleanup before changing appearance";
         if(!motion||id=="vehicle.read"||id=="teleport.read"||id=="teleport.save"||id=="teleport.unfreeze"||id=="player.model.status"||id=="player.model.recover"||id=="player.model.continue")return {};
+        if(area_power_active())return "Finish the current area power before another movement action";
         if(trainer->vehicle_control_pending())return "Wait for the pending vehicle action; it will not be repeated";
         if(air_steering_controller&&air_steering_controller->enabled())return "Turn off Air steering before starting another movement action";
-        if((id=="vehicle.fix"||id=="vehicle.clean"||id.starts_with("vehicle.controls."))&&(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(force_blast_controller&&force_blast_controller->active())))return "Finish the current movement/player operation before changing the vehicle";
+        if((id=="vehicle.fix"||id=="vehicle.clean"||id.starts_with("vehicle.controls."))&&(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(area_power_active())))return "Finish the current movement/player operation before changing the vehicle";
         return {};
     });
     vehicle_hop_port=std::make_unique<NativeVehicleHopPort>(*native,[]{return VehicleHopQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.vehicle_hop_verified,host&&host->is_blocked&&!host->is_blocked()};});
@@ -2228,25 +2867,152 @@ void script(void*) {
     player_transform_port=std::make_unique<NativePlayerRecreationPort>(host,*native,
         [](std::uint64_t at,void* out,std::size_t bytes){SIZE_T read{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(at),out,bytes,&read)&&read==bytes;},
         []{return GetTickCount64();},
-        []{return PlayerTransformQualification{feature_qualification.native_profile_verified,false,feature_qualification.player_observation_verified,feature_qualification.sandbox_camera_verified,sandbox_process_token,feature_qualification.player_recreation_verified,feature_qualification.sandbox_world_targets_verified,feature_qualification.sandbox_world_targets_verified,feature_qualification.sandbox_motion_verified};},
-        []{return SpawnHostQualification{feature_qualification.native_profile_verified,feature_qualification.spawn_ped_verified,feature_qualification.spawn_cleanup_verified,sandbox_process_token,0,feature_qualification.spawn_ped_task_type,0};});
+        []{return PlayerTransformQualification{feature_qualification.native_profile_verified,false,feature_qualification.player_observation_verified,feature_qualification.sandbox_camera_verified,sandbox_process_token,feature_qualification.player_recreation_verified,feature_qualification.sandbox_world_targets_verified,feature_qualification.sandbox_world_targets_verified,feature_qualification.sandbox_motion_verified,feature_qualification.player_recreation_verified?feature_qualification.title_base:0,feature_qualification.player_handoff_vm_verified,feature_qualification.player_handoff_vm_offset,feature_qualification.player_handoff_vm_program,feature_qualification.navigation_profile_verified&&feature_qualification.bounded_deferred_moves_verified,feature_qualification.candidate_pair_verified,feature_qualification.sandbox_world_targets_verified};},
+        []{return SpawnHostQualification{feature_qualification.native_profile_verified,feature_qualification.spawn_ped_verified,feature_qualification.spawn_cleanup_verified,sandbox_process_token,0,feature_qualification.spawn_ped_task_type,0};},[](std::string message){log(message);},[](std::uint64_t program,std::uint32_t offset){
+            if(!feature_qualification.player_handoff_vm_verified||program!=feature_qualification.player_handoff_vm_program||offset!=feature_qualification.player_handoff_vm_offset)return false;
+            const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");using Prepare=std::uint32_t(*)(std::uint64_t);
+            const auto prepare=module?reinterpret_cast<Prepare>(GetProcAddress(module,"pm_player_handoff_thunk_prepare")):nullptr;
+            return prepare&&prepare(program)==offset;
+        },PlayerHandoffScheduleTransport{
+            [](){const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");const auto capability=module?reinterpret_cast<PlayerHandoffScheduleCapability>(GetProcAddress(module,"pm_player_handoff_schedule_capability")):nullptr;return capability&&capability()==1;},
+            [](const PlayerHandoffScheduleRequest& request)->std::optional<PlayerHandoffScheduleReceipt>{
+                const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");const auto submit=module?reinterpret_cast<PlayerHandoffScheduleSubmit>(GetProcAddress(module,"pm_player_handoff_schedule")):nullptr;
+                PlayerHandoffScheduleReceipt receipt;return submit&&submit(&request,&receipt)==1?std::optional{receipt}:std::nullopt;
+            },
+            [](std::uint64_t process,std::uint64_t correlation)->std::optional<PlayerHandoffScheduleReceipt>{
+                const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");const auto poll=module?reinterpret_cast<PlayerHandoffSchedulePoll>(GetProcAddress(module,"pm_player_handoff_schedule_status")):nullptr;
+                PlayerHandoffScheduleReceipt receipt;return poll&&poll(process,correlation,&receipt)==1?std::optional{receipt}:std::nullopt;
+            }});
     player_transform_controller=std::make_unique<PlayerTransformController>(player_transform_port->hooks());
+    reticle_vehicle_entry=std::make_unique<ReticleVehicleEntry>(*native,[]{
+        const bool ready=host&&host->is_blocked&&!host->is_blocked();
+        return ReticleVehicleEntryQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.reticle_vehicle_entry_verified,ready,ready};
+    });
+    reticle_travel=std::make_unique<ReticleTravel>(*native,[]()->std::optional<CameraProbeFrame>{
+        if(!sandbox_port||!feature_qualification.native_profile_verified||!feature_qualification.navigation_profile_verified||!feature_qualification.sandbox_camera_ray_verified||!feature_qualification.sandbox_rendered_view_verified)return {};
+        const auto actor=sandbox_port->current();const auto view=sandbox_port->gameplay_view();
+        if(!actor||!view)return {};
+        return CameraProbeFrame{actor->entity,actor->model,actor->process,view->position,sandbox_forward(view->rotation)};
+    },[](Vec3 destination){
+        const auto x=trainer->number("teleport.x"),y=trainer->number("teleport.y"),z=trainer->number("teleport.z");
+        struct RestoreNumbers {double x,y,z;~RestoreNumbers(){trainer->set_number("teleport.x",x);trainer->set_number("teleport.y",y);trainer->set_number("teleport.z",z);}} restore{x,y,z};
+        if(!trainer->set_number("teleport.x",destination.x)||!trainer->set_number("teleport.y",destination.y)||!trainer->set_number("teleport.z",destination.z))return false;
+        // The normal route captures immutable XYZ and handles preserved-look
+        // ownership before its existing collision / freeze-release transaction.
+        const auto result=trainer->activate("teleport.apply");log("Reticle destination: "+result.message);return result.ok;
+    },[](const CameraSurfaceHit& hit,std::uint64_t now)->ReticleLandingDecision{
+        using Kind=ReticleLandingDecision::Kind;
+        if(!hit.entity)return {};
+        const auto vehicle=native->checked_call("IS_ENTITY_A_VEHICLE",{hit.entity.lo,hit.entity.hi});
+        if(vehicle.state!=NativeCallState::Returned)return {Kind::Refused,"Landing target could not be classified; nothing moved"};
+        if(vehicle.values[0]&255){
+            reticle_vehicle_target=hit.entity;if(reticle_vehicle_generation!=UINT64_MAX)++reticle_vehicle_generation;
+            const bool accepted=reticle_vehicle_entry&&reticle_vehicle_entry->begin(hit.entity,now);
+            const auto message=reticle_vehicle_entry?reticle_vehicle_entry->result().message:std::string("Vehicle entry unavailable");
+            log("Reticle vehicle: "+message);
+            return {accepted?Kind::Submitted:Kind::Refused,message}; // never fall through to a moving roof drop
+        }
+        const auto ped=native->checked_call("IS_ENTITY_A_PED",{hit.entity.lo,hit.entity.hi});
+        if(ped.state!=NativeCallState::Returned||(ped.values[0]&255))return {Kind::Refused,"Aim at solid ground or a vehicle; people are not landing surfaces"};
+        if(!feature_qualification.super_jump_verified)return {Kind::Refused,"Landing-object motion cannot be checked yet"};
+        const auto speed=native->checked_call("GET_ENTITY_SPEED_VECTOR",{hit.entity.lo,hit.entity.hi,0});
+        if(speed.state!=NativeCallState::Returned)return {Kind::Refused,"Landing-object motion readback is unavailable"};
+        const auto v=slot_value<Vec3>(speed.values);
+        if(!sandbox_finite(v)||v.x*v.x+v.y*v.y+v.z*v.z>.0625f)return {Kind::Refused,"This moving object has no qualified safe landing; nothing moved"};
+        return {};
+    });
+    diagnostic_camera_aim=std::make_unique<CameraAimController>(*native,[]{return CameraAimQualification{sandbox_process_token,
+        feature_qualification.native_profile_verified&&feature_qualification.camera_aim_verified,
+        host&&host->is_blocked&&!host->is_blocked()};});
+    diagnostic_camera_wake=std::make_unique<CameraWakeController>(*native,[]{return CameraWakeQualification{sandbox_process_token,
+        feature_qualification.native_profile_verified&&feature_qualification.camera_aim_verified,
+        host&&host->is_blocked&&!host->is_blocked()};});
+    reticle_travel->configure_preparation([](Vec3 point)->ReticlePreparationDecision{
+        using Kind=ReticlePreparationDecision::Kind;
+        if(!native||!trainer||!feature_qualification.native_profile_verified||!feature_qualification.navigation_profile_verified||
+           !host||!host->is_blocked||host->is_blocked()||!native->checked_calls_available())return {Kind::Refused,"Distant collision preparation is unavailable"};
+        if(trainer->travel().active()||trainer->travel().focus_owned()||deferred_travel||trainer->benchmark().active())return {Kind::Refused,"Another travel service owns streaming focus"};
+        if(reticle_focus_process&&reticle_focus_process!=sandbox_process_token)return {Kind::Uncertain,"Previous-process focus cannot be reused"};
+        const auto prior=reticle_focus_process;reticle_focus_process=sandbox_process_token;
+        const auto focus=native->checked_call("SET_FOCUS_POS_AND_VEL",{xy_slot(point),fslot(point.z),0,0});
+        if(focus.state==NativeCallState::NotSubmitted||focus.state==NativeCallState::Unavailable){reticle_focus_process=prior;return {prior?Kind::Uncertain:Kind::Refused,"Streaming focus was not submitted"};}
+        if(focus.state!=NativeCallState::Returned)return {Kind::Uncertain,"Streaming focus outcome is uncertain; release before travel"};
+        const auto collision=native->checked_call("REQUEST_COLLISION_AT_COORD",{xy_slot(point),fslot(point.z)});
+        if(collision.state!=NativeCallState::Returned)return {Kind::Uncertain,"Collision request did not confirm; release owned focus"};
+        return {Kind::Acquired,"Distant collision requested; destination still requires a real surface hit"};
+    },[]{
+        if(!reticle_focus_process)return true;
+        if(reticle_focus_process!=sandbox_process_token||!native||!feature_qualification.native_profile_verified||!feature_qualification.navigation_profile_verified||
+           !host||!host->is_blocked||host->is_blocked()||!native->checked_calls_available()||trainer->travel().focus_owned())return false;
+        const auto cleared=native->checked_call("CLEAR_FOCUS",{});
+        if(cleared.state!=NativeCallState::Returned)return false;
+        reticle_focus_process=0;return true;
+    });
+    trainer->configure_reticle_travel([]()->ActionResult{
+        if(!reticle_travel)return {false,"Reticle travel is unavailable"};
+        if(const auto queued=release_held_before_power(SandboxHotkeys::ReticleTeleport,GetTickCount64()))return *queued;
+        if(reticle_vehicle_entry&&reticle_vehicle_entry->active())return {false,"A submitted vehicle entry is still being observed; no repeat entry was sent"};
+        if(appearance_busy_without_persistence()||wardrobe_gameplay_pending||trainer->travel().active()||deferred_travel||trainer->features().active()||trainer->vehicle_control_pending()||(sandbox_controller&&sandbox_controller->active())||(area_power_active())||(player_transform_controller&&player_transform_controller->active())||(animal_attack&&animal_attack->active()))return {false,"Drop the held target and finish current player cleanup before reticle travel"};
+        reticle_travel->configure_reach(static_cast<float>(trainer->number("teleport.reach")),static_cast<unsigned>(trainer->number("teleport.stream_wait")));
+        const auto now=GetTickCount64();const auto delay=current_power_dispatch_delay(now);const bool okay=reticle_travel->begin(now);if(okay){reticle_requires_powers=sandbox_hotkeys.armed();reticle_travel_resume_at=now+delay;trainer->show(false);}return {okay,reticle_travel->message()};
+    });
+    nearby_doors=std::make_unique<NearbyDoors>(*native,[]{return NearbyDoorProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.nearby_doors_verified};});
+    trainer->configure_nearby_doors([]{return nearby_doors&&nearby_doors->enabled();},[](bool enabled){if(!nearby_doors)return ActionResult{false,"Nearby-door service unavailable"};const bool ok=nearby_doors->enable(enabled);return ActionResult{ok,nearby_doors->message()};},[]{return feature_qualification.native_profile_verified&&feature_qualification.nearby_doors_verified?std::string{}:std::string{"Nearby-door call contracts are not qualified for this process"};});
+    animal_attack_target=std::make_unique<AnimalAttackTarget>(*native,[]{
+        AnimalWorldSample out;if(!host||host->major!=1||host->size<kBaseHostApiSize||!host->world_get_all)return out;
+        std::array<Entity,601> refs{};refs[600]={0x718293a4b5c6d7e8ull,0x1928374655aabbccull};
+        const int count=host->world_get_all(0,refs.data(),600);
+        if(count<0||refs[600].lo!=0x718293a4b5c6d7e8ull||refs[600].hi!=0x1928374655aabbccull)return out;
+        out.available=true;out.truncated=count>600;out.entities.assign(refs.begin(),refs.begin()+std::min(count,600));return out;
+    },[](Entity e){return player_transform_controller&&player_transform_controller->result().model_changed&&sandbox_same(e,player_transform_controller->result().before.actor);});
+    animal_attack=std::make_unique<AnimalAttack>(*native,[]{return AnimalAttackProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.animal_attack_verified&&feature_qualification.animal_loadout_verified&&feature_qualification.sandbox_camera_ray_verified&&feature_qualification.sandbox_rendered_view_verified&&host&&host->is_blocked&&!host->is_blocked(),[](std::uint64_t key){return feature_qualification.animal_loadouts.contains(key);}};},[]()->std::optional<SandboxSubject>{
+        if(!animal_attack_target||!sandbox_port)return {};
+        const auto view=sandbox_port->gameplay_view();if(!view)return {};
+        const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+        const auto model=native->call("GET_ENTITY_MODEL",{actor.lo,actor.hi})[0];
+        return animal_attack_target->select({actor,model,sandbox_process_token,view->position,sandbox_forward(view->rotation)},GetTickCount64());
+    });
+    trainer->configure_animal_charge([]{const auto result=queue_animal_charge(GetTickCount64(),250);if(result.ok)trainer->show(false);return result;});
+    trainer->configure_animal_attack([]{if(animal_reaction_observing)return ActionResult{false,"Nearby reaction observation is finishing"};const auto result=queue_animal_combat_intent(GetTickCount64(),250);if(result.ok)trainer->show(false);return result;},[]{animal_attack_requested=false;animal_combat_intent=false;if(animal_attack)animal_attack->cancel("Animal charge cancelled by player");if(animal_combat)animal_combat->cancel("Animal attack cancellation requested");return ActionResult{true,animal_combat?animal_combat->status().message:"No animal attack active"};},[]{
+        if(!animal_attack_target||!animal_attack||!animal_attack->eligible())return ActionResult{false,"Switch to a qualified animal before checking reactions"};
+        if(animal_attack->active()||animal_attack_requested||animal_reaction_observing)return ActionResult{false,"Finish the current attack or reaction observation"};
+        animal_attack_target->cancel();animal_reaction_observing=true;animal_reaction_deadline=GetTickCount64()+2500;animal_reaction_notice="Observing nearby NPC behavior without changing it";trainer->show(false);return ActionResult{true,animal_reaction_notice};
+    });
     trainer->configure_model_attacks([]{return queue_animal_loadout(GetTickCount64(),++sequence);});
+    animal_intimidation=std::make_unique<AnimalIntimidation>(*native,[]{return AnimalAttackProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.animal_attack_verified&&host&&host->is_blocked&&!host->is_blocked(),[](std::uint64_t key){return feature_qualification.animal_loadouts.contains(key);}};});
+    trainer->configure_animal_intimidation([]{return animal_intimidation&&animal_intimidation->enabled();},[](bool value){if(!animal_intimidation)return ActionResult{false,"Animal intimidation is unavailable"};const bool okay=animal_intimidation->enable(value);return ActionResult{okay,animal_intimidation->message()};});
 
     force_blast_port=std::make_unique<NativeForceBlastPort>(*sandbox_port,host,native.get());
+    power_contact=std::make_unique<PowerContact>(*native,[]{return PowerContactProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.power_contact_verified};});
+    power_crime=std::make_unique<PowerCrime>(*native,[]{return PowerCrimeProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.power_crime_verified,trainer&&trainer->toggled("wanted.never")};});
+    trainer->configure_wanted_level([](unsigned desired)->ActionResult{
+        if(!power_crime)return {false,"Wanted-level control unavailable"};const bool accepted=power_crime->request_level(next_power_pulse(),desired,GetTickCount64());return {accepted,power_crime->message()};
+    },[]{return power_crime?power_crime->current_level():std::nullopt;},[]{return !feature_qualification.native_profile_verified||!feature_qualification.power_crime_verified?std::string("Wanted-level contract is unavailable"):power_crime&&power_crime->active()?std::string("One wanted request is awaiting readback"):std::string{};});
+    force_blast_port->contact(power_contact.get());
+    sandbox_port->configure_power_contact([](const SandboxSubject& subject){if(power_contact)power_contact->submit(subject.entity,subject.model,subject.process);});
     force_blast_controller=std::make_unique<ForceBlastController>(*force_blast_port);
     trainer->configure_powers([]()->ActionResult{
         if(!force_blast_controller)return {false,"Force blast is unavailable"};
-        if(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active())return {false,"Wait for the current player operation"};
+        if(const auto queued=release_held_before_power(SandboxHotkeys::ForcePush,GetTickCount64()))return *queued;
+        if(area_power_active()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active())return {false,"Wait for the current player operation"};
         force_blast_requires_equipped=sandbox_hotkeys.armed();
         const auto now=GetTickCount64();const auto result=force_blast_controller->begin(now);
-        if(result.ok){force_blast_resume_at=now+250;trainer->show(false);}return {result.ok,result.message};
-    },[]{return !force_blast_port?std::string("Force blast is unavailable"):force_blast_controller->active()?std::string("Wait for the current force blast"):force_blast_port->blocked();},
+        if(result.ok){force_blast_pulse=next_power_pulse();force_blast_resume_at=now+current_power_dispatch_delay(now);trainer->show(false);}return {result.ok,result.message};
+    },[]{return !force_blast_port?std::string("Force blast is unavailable"):force_blast_controller->active()?std::string("Wait for the current force blast"):sandbox_controller&&sandbox_controller->mode()==SandboxController::Mode::Telekinesis?std::string{}:force_blast_port->blocked();},
     []{return super_jump_controller&&super_jump_controller->enabled();},[](bool on)->ActionResult{
         if(!super_jump_controller||!super_jump_port)return {false,"Super jump is unavailable"};
         if(on){const auto why=super_jump_port->blocked();if(!why.empty())return {false,why};}
         super_jump_controller->set_enabled(on);return {true,super_jump_controller->message()};
     },[]{return super_jump_port?super_jump_port->blocked():std::string("Super jump is unavailable");});
+    force_slam_controller=std::make_unique<ForceSlamController>(*force_blast_port);
+    trainer->configure_force_slam([]()->ActionResult{
+        if(!force_slam_controller||!force_blast_port)return {false,"Force slam is unavailable"};
+        if(const auto queued=release_held_before_power(SandboxHotkeys::ForceSlam,GetTickCount64()))return *queued;
+        if(area_power_active()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active())||trainer->vehicle_control_pending())return {false,"Drop the held target and finish the current power or player operation"};
+        force_slam_requires_equipped=sandbox_hotkeys.armed();const auto now=GetTickCount64();
+        const auto result=force_slam_controller->begin(now);
+        if(result.ok){force_slam_pulse=next_power_pulse();force_slam_resume_at=now+current_power_dispatch_delay(now);trainer->show(false);}return {result.ok,result.message};
+    },[]{return !force_slam_controller||!force_blast_port?std::string("Force slam is unavailable"):area_power_active()?std::string("Finish the current area power first"):sandbox_controller&&sandbox_controller->mode()==SandboxController::Mode::Telekinesis?std::string{}:force_blast_port->blocked();});
     sandbox_spawn_adapter=std::make_unique<HostSpawnAdapter>(host,*native,[](std::uint64_t at,void* out,std::size_t bytes){SIZE_T read{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(at),out,bytes,&read)&&read==bytes;},[]{return spawn_qualification_cache;});
     auto ambient_spawn_hooks=sandbox_spawn_adapter->hooks();
     const auto destroy_spawned=ambient_spawn_hooks.destroy_owned;
@@ -2267,12 +3033,25 @@ void script(void*) {
         if(player_transform_controller->active())return {false,player_transform_controller->result().message};
         if(appearance_busy()||(sandbox_spawner&&sandbox_spawner->busy())||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(sandbox_controller&&sandbox_controller->active())||(vehicle_hop_controller&&vehicle_hop_controller->active()))return {false,"Finish the current player/held-target operation before changing models"};
         {const auto disabled=keep_look_policy(false,false);if(!disabled.ok)return disabled;}
+        if(animal_attack)animal_attack->cancel("Animal attack stopped before model change");animal_attack_requested=false;
         replacement_startup_pending=replacement_startup_redirect=false;sandbox_hotkeys.clear();if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);if(air_steering_controller)air_steering_controller->set_enabled(false);
         const auto now=GetTickCount64();const auto accepted=player_transform_controller->begin({key,++sequence},now);
-        if(accepted){if(!player_transform_original_model)player_transform_original_model=player_transform_controller->result().original_model;player_transform_resume_at=now+250;trainer->show(false);}
+        if(accepted){player_transform_resume_at=now+250;trainer->show(false);}
         return {accepted,player_transform_controller->result().message};
     };
-    trainer->configure_player_models(playable_models,transform,[transform]()->ActionResult{return player_transform_original_model?transform(player_transform_original_model):ActionResult{false,"No original player model has been captured yet"};},[]()->ActionResult{
+    trainer->configure_player_models(playable_models,transform,[]()->ActionResult{
+        if(!player_transform_controller||!player_transform_port)return {false,"Original-body return is unavailable"};
+        if(player_transform_controller->active())return {false,player_transform_controller->result().message};
+        const auto& original=player_transform_port->original_player();
+        if(!original||!player_transform_port->original_available())return {false,"Captured original body is unavailable or was retired; start a fresh story session. No duplicate body will be spawned"};
+        if(appearance_busy()||(sandbox_spawner&&sandbox_spawner->busy())||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(sandbox_controller&&sandbox_controller->active())||(vehicle_hop_controller&&vehicle_hop_controller->active())||trainer->vehicle_control_pending()||area_power_active())return {false,"Finish the current player or movement operation before returning to the original body"};
+        {const auto disabled=keep_look_policy(false,false);if(!disabled.ok)return disabled;}
+        if(animal_attack)animal_attack->cancel("Animal attack stopped before original-body return");animal_attack_requested=false;
+        replacement_startup_pending=replacement_startup_redirect=false;sandbox_hotkeys.clear();if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);if(air_steering_controller)air_steering_controller->set_enabled(false);
+        const auto now=GetTickCount64();const auto accepted=player_transform_controller->begin_return_existing(*original,++sequence,now);
+        if(accepted){player_transform_resume_at=now+250;trainer->show(false);}
+        return {accepted,player_transform_controller->result().message};
+    },[]()->ActionResult{
         if(!player_transform_controller)return {false,"Player-model switching is unavailable"};player_transform_controller->recover(GetTickCount64());return {true,player_transform_controller->result().message};
     },[]{return player_transform_controller?player_transform_controller->result().message:std::string("Unavailable");},[]{return player_transform_port?player_transform_port->blocker():std::string("Unavailable");},[]{return player_transform_controller&&player_transform_controller->active();});
     // Preferences contain model keys only; they are not session authority.
@@ -2352,6 +3131,17 @@ void script(void*) {
     native_menu_commands.ready();
     std::uint64_t poll_at{},hold_at{},wardrobe_poll_at{};
     while(!host->is_blocked()){
+        // Keep the existing query alive before any UI work or 250 ms reticle
+        // resume gate. This does not acquire a new target or authorize travel.
+        if(reticle_travel)reticle_travel->service();
+        // Service an earlier pulse before this callback can accept another UI
+        // request. Neutral cleanup still runs if a menu or owner intervened.
+        // This serialized ScriptMain resume IS the eligible script callback.
+        // script_owner_tick instead asks whether the borrowed game script may
+        // create/delete entities; PAD input and camera reads do not need that
+        // rarer context. Waiting for it can exhaust the wake readback deadline.
+        if(diagnostic_camera_wake&&diagnostic_camera_wake->active())diagnostic_camera_wake->advance(GetTickCount64(),
+            true,diagnostic_camera_motion_idle());
         if(host_settings_open()){menu_input.reset();menu_input.show(trainer->open(),GetTickCount64());}
         const auto search_update=menu_search.take();
         if(search_update.changed)trainer->search_items(search_update.text);
@@ -2370,7 +3160,8 @@ void script(void*) {
             if(keys&MenuSearch&&trainer->search_supported()){details_open=false;trainer->set_page(trainer->search_page());menu_input.reset();menu_input.show(true,GetTickCount64());menu_search.begin(trainer->search_query());keys&=Toggle;}
             if(keys&Up){details_open=false;trainer->move(-1);}if(keys&Down){details_open=false;trainer->move(1);}
             if(keys&Left)trainer->adjust(-1);if(keys&Right)trainer->adjust(1);
-            if(keys&Select){const auto id=trainer->rows()[trainer->cursor()].id;const bool was_busy=feature_work_active();auto action=trainer->activate(id);begin_feature_job(id,true,action.ok,was_busy);log(action.message);}
+            if((keys&Select)&&diagnostic_camera_wake&&diagnostic_camera_wake->active())trainer->set_message("Camera input cleanup is finishing; no competing action submitted");
+            else if(keys&Select){const auto id=trainer->rows()[trainer->cursor()].id;if(id.starts_with("sandbox.key.")){keyboard_rebind_row=id;keyboard_rebind_block=(GetAsyncKeyState(VK_RETURN)&0x8000)!=0;trainer->set_message("Press a new key. Esc cancels. F and other game keys stay with the game.");log(trainer->last());}else{const bool was_busy=feature_work_active();auto action=trainer->activate(id);begin_feature_job(id,true,action.ok,was_busy);log(action.message);}}
             if(keys&MenuDetails){details_open=!details_open;if(details_open){const auto result=trainer->details_selected();log(result.message);}}
             if(keys&Back){if(details_open)details_open=false;else trainer->back();}
         }
@@ -2386,7 +3177,9 @@ void script(void*) {
         const auto& sq=feature_qualification;
         sandbox_qualification_cache={sq.native_profile_verified?sandbox_process_token:0,sq.native_profile_verified,sq.navigation_profile_verified&&sq.benchmark_native_verified,sq.sandbox_collision_verified,sq.sandbox_camera_verified,sq.sandbox_targeting_verified,sq.sandbox_velocity_verified,sq.native_profile_verified&&host_owner_tick_available(host),sq.sandbox_world_targets_verified,sq.freeze_owner_context_verified,sq.freeze_owner_lookup_verified,sq.sandbox_motion_verified,sq.sandbox_camera_ray_verified,sq.sandbox_physics_targets_verified,sq.sandbox_rendered_view_verified,sq.physics_impulse_verified,sq.ped_physics_preparation_verified,sq.ped_detach_verified,sq.prop_activation_verified};
         spawn_qualification_cache={sq.native_profile_verified,sq.spawn_ped_verified&&sq.spawn_object_verified,sq.spawn_cleanup_verified,sandbox_process_token,0,sq.spawn_ped_task_type,sq.spawn_object_task_type};
-        const bool power_session_active=(air_steering_controller&&air_steering_controller->enabled())||sandbox_hotkeys.armed()||(sandbox_controller&&sandbox_controller->active())||(super_jump_controller&&super_jump_controller->enabled())||(air_dash_controller&&air_dash_controller->enabled())||(force_blast_controller&&force_blast_controller->active());
+        if(nearby_doors){DWORD focused_pid{};focused_pid=focused_process();nearby_doors->advance(now,!trainer->open()&&focused_pid==GetCurrentProcessId()&&(!player_transform_controller||!player_transform_controller->active()));}
+        const bool power_session_active=(air_steering_controller&&air_steering_controller->enabled())||sandbox_hotkeys.armed()||(sandbox_controller&&sandbox_controller->active())||(super_jump_controller&&super_jump_controller->enabled())||(air_dash_controller&&air_dash_controller->enabled())||(area_power_active());
+        power_identity_snapshot.reset();
         if(power_session_active){
             std::optional<PowerIdentity> current;
             try{
@@ -2395,9 +3188,11 @@ void script(void*) {
                     if(ped)current=PowerIdentity{ped,native->call("GET_ENTITY_MODEL",{ped.lo,ped.hi})[0],sandbox_process_token,static_cast<std::int64_t>(native->call("GET_ENTITY_HEALTH",{ped.lo,ped.hi})[0])>0};
                 }
             }catch(...){current.reset();}
+            power_identity_snapshot=current;
             if(power_session.interrupted(current)){
+                held_power_handoff.cancel("Power cancelled after player/model/life-state changed; no follow-up submitted");reticle_chain_intent.cancel();
                 sandbox_hotkeys.clear();sandbox_keyboard.clear();if(sandbox_controller)sandbox_controller->stop(now,"Player, model or life-state changed");
-                if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);if(air_steering_controller)air_steering_controller->set_enabled(false);if(force_blast_controller)force_blast_controller->cancel();
+                if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);if(air_steering_controller)air_steering_controller->set_enabled(false);if(force_blast_controller)force_blast_controller->cancel();if(force_slam_controller)force_slam_controller->cancel();
                 const std::string reason="Powers stopped after player, model or life-state change; owned cleanup retained";
                 if(sandbox_notice!=reason){sandbox_notice=reason;sandbox_notice_until=now+5000;trainer->set_message(reason);log(reason);}
             }
@@ -2405,7 +3200,7 @@ void script(void*) {
         static std::string sandbox_message,spawn_message,sandbox_stop_reason;
         if(sandbox_controller){
             const bool active=sandbox_controller->active();const bool was_holding=sandbox_controller->mode()==SandboxController::Mode::Telekinesis;DWORD foreground_pid{};
-            if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
+            foreground_pid=focused_process();
             const bool background=foreground_pid!=GetCurrentProcessId();
             const bool semantic_hold=sandbox_controller->mode()==SandboxController::Mode::Telekinesis&&diagnostic_action_lease.allows(DiagnosticActionLease::Hold,now);
             if(background&&active&&!semantic_hold)sandbox_controller->stop(now,"Game lost focus and no diagnostic action lease remains");
@@ -2413,24 +3208,61 @@ void script(void*) {
             const bool settings_open=host_settings_open();
             const bool input_owned=launch_catalog_inputs.blocked()||(background&&!semantic_hold)||trainer->open()||settings_open||menu_input.blocks_game(now)||(native_trainer_enabled&&native_input_mode.load()!=0);
             if(input_owned||background)sandbox_keyboard.clear();
-            const bool controls_enabled=!launch_catalog_inputs.blocked()&&!background&&trainer->toggled("settings.experimental")&&trainer->toggled("sandbox.shortcuts");
+            const bool controls_enabled=(!diagnostic_camera_wake||!diagnostic_camera_wake->active())&&!launch_catalog_inputs.blocked()&&!background&&trainer->toggled("settings.experimental")&&trainer->toggled("sandbox.shortcuts");
             const bool shortcuts=!input_owned&&controls_enabled;
             sandbox_hotkeys.configure(controls_enabled,shortcuts);
             if(background)sandbox_hotkeys.clear();
+            const bool armed=sandbox_hotkeys.armed();
+            const bool human_jump=powers_human_jump.observe(*native,armed?power_identity_snapshot:std::nullopt,armed&&sq.native_profile_verified&&sq.reticle_vehicle_entry_verified,now);
+            if(const auto on=powers_jump_owner.update(armed,human_jump&&sq.super_jump_verified,super_jump_controller&&super_jump_controller->enabled());on&&super_jump_controller)super_jump_controller->set_enabled(*on);
+            if(const auto on=powers_dash_owner.update(armed,sq.native_profile_verified&&sq.super_jump_verified&&sq.sandbox_rendered_view_verified,air_dash_controller&&air_dash_controller->enabled());on&&air_dash_controller)air_dash_controller->set_enabled(*on);
+            sandbox_hotkeys.native_jump_enabled(armed);
             sandbox_pad_deadline=controls_enabled?now+2000:0;
             sandbox_hotkeys_enabled=shortcuts;
             // Pause/Map can drain the queued disarm while owning input. The
             // authoritative router state still requires physical restoration.
             if(was_holding&&!sandbox_hotkeys.armed()&&!semantic_hold)sandbox_controller->stop(now,"Telekinesis holstered");
-            const auto command=sandbox_hotkeys.take(shortcuts);
+            auto command=sandbox_hotkeys.take(shortcuts);bool physical_command=command!=SandboxHotkeys::None;
+            if(held_power_handoff.pending()){
+                const bool allowed=!input_owned&&!background&&trainer->toggled("settings.experimental")&&(!held_power_requires_equipped||armed);
+                const bool waiting=sandbox_controller->active()||sandbox_controller->cleanup_pending()||command!=SandboxHotkeys::None||trainer->travel().active()||trainer->travel().focus_owned()||(reticle_travel&&reticle_travel->active())||(reticle_vehicle_entry&&reticle_vehicle_entry->active())||deferred_travel||trainer->features().active()||trainer->vehicle_control_pending()||(player_transform_controller&&player_transform_controller->active())||appearance_busy()||wardrobe_gameplay_pending;
+                if(const auto ready=held_power_handoff.poll(now,power_identity_snapshot,allowed,waiting)){command=*ready;physical_command=held_power_physical_dispatch;held_power_physical_dispatch=false;}
+                else if(held_power_handoff.pending()&&command!=SandboxHotkeys::ArmToggle&&command!=SandboxHotkeys::Disarm)command=SandboxHotkeys::None;
+            }
+            // Only physical, foreground gameplay can bypass the menu-release delay.
+            // The scope ends before API/F4 processing; existing model guards still run.
+            if(command==SandboxHotkeys::ReticleTeleport&&trainer->travel().active()){
+                const auto actor=sandbox_port?sandbox_port->current():std::nullopt;
+                const bool queued=actor&&reticle_chain_intent.request(*actor,now,trainer->travel().normal_chainable());
+                sandbox_notice=queued?"Next teleport queued; release controls, then aim again after arrival":"Travel needs recovery; no follow-up teleport queued";
+                trainer->set_message(sandbox_notice);command=SandboxHotkeys::None;
+            }
+            if(reticle_chain_intent.pending()){
+                const auto actor=sandbox_port?sandbox_port->current():std::nullopt;
+                const bool allowed=shortcuts&&armed&&!background&&command==SandboxHotkeys::None&&!appearance_busy()&&!wardrobe_gameplay_pending&&!deferred_travel&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&!area_power_active()&&(!player_transform_controller||!player_transform_controller->active())&&(!sandbox_controller->active())&&(!reticle_vehicle_entry||!reticle_vehicle_entry->active())&&(!reticle_travel||!reticle_travel->active());
+                if(reticle_chain_intent.poll(now,actor,allowed,trainer->travel().active(),trainer->travel().normal_chainable(),trainer->travel().verified(),trainer->travel().freeze_owned()||trainer->travel().focus_owned(),!sandbox_hotkeys.held())){command=SandboxHotkeys::ReticleTeleport;physical_command=true;}
+                else if(!reticle_chain_intent.pending()){sandbox_notice="Queued teleport cancelled after travel, controls or player changed";trainer->set_message(sandbox_notice);log(sandbox_notice);}
+            }
+            const PhysicalPowerDispatchScope physical_dispatch(shortcuts&&!background&&armed&&physical_command);
             if(command==SandboxHotkeys::ArmToggle||command==SandboxHotkeys::Disarm){
                 if(!sandbox_hotkeys.armed()){
                     if(sandbox_controller->mode()==SandboxController::Mode::Telekinesis)sandbox_controller->stop(now);
                     sandbox_notice="Telekinesis off; normal game controls restored";
                 }else if(sandbox_controller->active()&&sandbox_controller->mode()!=SandboxController::Mode::Telekinesis){
                     sandbox_hotkeys.set_armed(false);sandbox_notice="Stop no-clip or free camera before using telekinesis";
-                }else sandbox_notice="Telekinesis equipped: O/A grab, U/X blast or throw, N/Y pull";
+                }else sandbox_notice="Powers equipped; normal jump passes through; native controls show available powers";
                 sandbox_notice_until=now+4000;trainer->set_message(sandbox_notice);
+            }else if(command==SandboxHotkeys::ReticleTeleport){
+                const auto result=trainer->activate("teleport.reticle");sandbox_notice=result.message;sandbox_notice_until=now+4000;trainer->set_message(result.message);log("Reticle shortcut: "+result.message);
+            }else if(command==SandboxHotkeys::ForceSlam){
+                const auto result=trainer->activate("sandbox.slam");sandbox_notice=result.message;sandbox_notice_until=now+5000;trainer->set_message(result.message);log("Force slam shortcut: "+result.message);
+                if(result.ok)start_power_gesture(true,now);
+            }else if(command==SandboxHotkeys::ForcePush){
+                const auto result=trainer->activate("sandbox.blast");sandbox_notice=result.message;sandbox_notice_until=now+4000;trainer->set_message(result.message);log("Force push shortcut: "+result.message);
+                if(result.ok)start_power_gesture(false,now);
+            }else if(command==SandboxHotkeys::NativeJump){
+                sandbox_notice=human_jump?"Original jump input passed through; qualified super jump observes the takeoff":"Original jump/body action passed through; animal movement remains game-controlled";
+                sandbox_notice_until=now+3000;
             }else if(command==SandboxHotkeys::Dash){
                 const bool allowed=!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
                 const auto dash=air_dash_controller?air_dash_controller->request(now,allowed):AirDashResult{false,"Air dash is unavailable",{}};
@@ -2438,16 +3270,16 @@ void script(void*) {
             }else if(command){
                 const auto action=command==SandboxHotkeys::Throw?(sandbox_controller->mode()==SandboxController::Mode::Telekinesis?"sandbox.throw":"sandbox.blast"):command==SandboxHotkeys::PullNear?"sandbox.pull":sandbox_controller->mode()==SandboxController::Mode::Telekinesis?"sandbox.release":"sandbox.hold";
                 const bool starting=command==SandboxHotkeys::HoldRelease&&!sandbox_controller->active();
-                if(starting&&(trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(force_blast_controller&&force_blast_controller->active()))){sandbox_notice="Wait for current player cleanup before holding a target";trainer->set_message(sandbox_notice);}
-                else{const auto result=trainer->activate(action);sandbox_notice=result.message;trainer->set_message(result.message);log(std::string("Gameplay shortcut: ")+result.message);}
+                if(starting&&(trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(area_power_active()))){sandbox_notice="Wait for current player cleanup before holding a target";trainer->set_message(sandbox_notice);}
+                else{const auto delay=current_power_dispatch_delay(now);const SandboxController::HoldDispatchDelay intent_delay(*sandbox_controller,delay);const auto result=trainer->activate(action);if(starting&&result.ok)sandbox_resume_at=now+delay;if(result.ok&&(std::string_view(action)=="sandbox.throw"||std::string_view(action)=="sandbox.blast"))start_power_gesture(false,now);sandbox_notice=result.message;trainer->set_message(result.message);log(std::string("Gameplay shortcut: ")+result.message);}
                 sandbox_notice_until=now+4000;
             }
             sandbox_controller->speed(static_cast<float>(trainer->number("sandbox.speed")));sandbox_controller->fov(static_cast<float>(trainer->number("sandbox.fov")));
             const bool holding=sandbox_controller->mode()==SandboxController::Mode::Telekinesis;
-            if(shortcuts&&sandbox_hotkeys.armed()&&!sandbox_controller->active()&&(!force_blast_controller||!force_blast_controller->active())&&sandbox_port){
+            if(shortcuts&&sandbox_hotkeys.armed()&&!sandbox_controller->active()&&!area_power_active()&&sandbox_port){
                 sandbox_target_preview=sandbox_port->preview_target(now);
                 sandbox_target_preview_until=now+350;
-            }else{sandbox_target_preview=0;sandbox_target_preview_until=0;if(sandbox_port&&!sandbox_controller->active())sandbox_port->cancel_preview();}
+            }else{sandbox_target_preview=0;sandbox_target_preview_until=0;if(sandbox_port&&!sandbox_controller->active()&&(!animal_attack||!animal_attack->active()))sandbox_port->cancel_preview();}
             auto motion_input=sandbox_keyboard.input(holding);motion_input.distance=holding?sandbox_hotkeys.distance_axis():0;
             if(now>=sandbox_resume_at)sandbox_controller->advance(now,motion_input,input_owned,background&&!semantic_hold);
             sandbox_input_capture=sandbox_controller->verified()&&sandbox_controller->mode()==SandboxController::Mode::FreeCamera;
@@ -2463,32 +3295,109 @@ void script(void*) {
             sandbox_spawner->advance(now);const auto& spawned=sandbox_spawner->result();if(spawned.ok&&spawned.resources_released&&spawned.entity)sandbox_owned_entities.emplace(spawned.entity.lo,spawned.entity.hi);
             if((busy||sandbox_spawner->busy())&&!spawned.message.empty()&&spawned.message!=spawn_message){spawn_message=spawned.message;trainer->set_message(spawn_message);}}
         if(trainer->vehicle_control_pending()){
-            DWORD foreground_pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
-            trainer->advance_vehicle_controls(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Vehicle,now))&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&(!force_blast_controller||!force_blast_controller->active())&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
+            DWORD foreground_pid{};foreground_pid=focused_process();
+            trainer->advance_vehicle_controls(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Vehicle,now))&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&!area_power_active()&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
         }
         if(air_steering_controller&&air_steering_controller->enabled()){
-            DWORD foreground_pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
-            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&(!force_blast_controller||!force_blast_controller->active())&&trainer->toggled("settings.experimental");
+            DWORD foreground_pid{};foreground_pid=focused_process();
+            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&!area_power_active()&&trainer->toggled("settings.experimental");
             const auto input=sandbox_keyboard.input();air_steering_controller->advance(now,{input.forward,input.right,input.up},allowed);
         }
-        if(super_jump_controller&&super_jump_controller->enabled()){
+        // Space (pad A) drives both powers: held at takeoff it climbs, each
+        // fresh press in the air dashes.
+        const bool jump_held=sandbox_pad_deadline.load()>now&&sandbox_hotkeys.button_held(SandboxHotkeys::PadA);
+        const bool jump_pressed=jump_held&&!jump_was_held;jump_was_held=jump_held;
+        if(super_jump_controller&&super_jump_controller->enabled()&&!(neo_flight&&neo_flight->flying())){
             if(!trainer->toggled("settings.experimental"))super_jump_controller->set_enabled(false);
-            DWORD foreground_pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
+            DWORD foreground_pid{};foreground_pid=focused_process();
             const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
-            super_jump_controller->advance(now,allowed);
+            super_jump_controller->set_speed(static_cast<float>(trainer->number("player.super_jump_speed")));
+            super_jump_controller->set_max_rise(static_cast<float>(trainer->number("player.super_jump_hold")));
+            if(super_jump_port){
+                super_jump_port->set_forward(static_cast<float>(trainer->number("player.super_jump_forward")));
+                super_jump_port->set_off_owner_moves(trainer->toggled("player.super_jump_high"));
+                super_jump_port->set_launch(static_cast<NativeSuperJumpPort::Launch>(std::clamp(static_cast<int>(trainer->number("player.super_jump_launch")),0,4)));
+            }
+            super_jump_controller->set_float(trainer->toggled("player.super_jump_float"));
+            const auto takeoffs=super_jump_controller->takeoffs();super_jump_controller->advance(now,allowed,jump_held);
+            if(super_jump_controller->takeoffs()!=takeoffs)log("Super jump: "+super_jump_controller->last_takeoff());
         }
+        bool flight_press=false;
+        if(neo_flight&&neo_flight_port){
+            neo_flight->set_enabled(trainer->toggled("player.neo_flight")&&trainer->toggled("settings.experimental")&&super_jump_controller&&super_jump_controller->enabled()&&neo_flight_port->blocked().empty());
+            if(neo_flight->enabled()){
+                DWORD foreground_pid{};foreground_pid=focused_process();
+                const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+                neo_flight->set_speed(static_cast<float>(trainer->number("player.flight_speed")));
+                neo_flight_port->set_mode(static_cast<int>(trainer->number("player.flight_mode")));
+                if(jump_pressed&&allowed){
+                    const bool climbing=super_jump_controller&&super_jump_controller->rising();
+                    flight_press=neo_flight->press(now,hint_flight||climbing||neo_flight->flying());
+                    if(flight_press&&neo_flight->flying()&&climbing)super_jump_controller->stop_rise();
+                }
+                NeoFlightInput input;
+                if(neo_flight->flying()&&allowed&&native->available("GET_CONTROL_NORMAL")){
+                    const auto axis=[](std::uint32_t action){const auto value=float_value(native->call("GET_CONTROL_NORMAL",{0,action})[0]);return std::isfinite(value)?std::clamp(value,-1.f,1.f):0.f;};
+                    // Action-name hashes: INPUT_MOVE_UD, INPUT_MOVE_LR, INPUT_DUCK, INPUT_SPRINT.
+                    input.forward=-axis(0xFDA83190u);input.right=axis(0x4D8FB4C1u);
+                    input.sink=axis(0xDB096B85u)>.5f;input.boost=axis(0x8FFC75D6u)>.5f;input.rise=jump_held&&!flight_press;
+                }
+                neo_flight->advance(now,allowed,input);
+            }
+            if(neo_flight->notes()!=neo_flight_notes){neo_flight_notes=neo_flight->notes();log("Neo flight: "+neo_flight->note());}
+        }
+        const bool flying=neo_flight&&neo_flight->flying();
         if(air_dash_controller&&air_dash_controller->enabled()){
             if(!trainer->toggled("settings.experimental"))air_dash_controller->set_enabled(false);
-            DWORD foreground_pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
+            DWORD foreground_pid{};foreground_pid=focused_process();
             const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+            air_dash_controller->set_max_dashes(static_cast<unsigned>(trainer->number("player.air_dash_count")));
             air_dash_controller->advance(now,allowed);
+            if(jump_pressed&&hint_flight&&!(neo_flight&&neo_flight->enabled())&&(!super_jump_controller||!super_jump_controller->rising())){
+                const auto dash=air_dash_controller->request(now,allowed);
+                sandbox_notice=dash.message;sandbox_notice_until=now+2000;log("Air dash (Space): "+dash.message);
+            }
+        }
+        if(landing_protection&&super_jump_port){
+            // Every powered launch and every teleport is protected until the
+            // player has landed and settled, whether or not powers stay equipped.
+            const auto boosts=super_jump_controller?super_jump_controller->boosts():0,dashes=air_dash_controller?air_dash_controller->dashes():0;
+            const auto flights=neo_flight?neo_flight->starts():0;
+            const bool launched=boosts!=landing_boosts||dashes!=landing_dashes||flights!=landing_flights||flying;landing_boosts=boosts;landing_dashes=dashes;landing_flights=flights;
+            const bool traveling=trainer->travel().active();
+            if(launched||((traveling||landing_protection->active())&&now>=landing_due)){
+                landing_due=now+50;const bool god=trainer->toggled("player.god");
+                std::optional<SuperJumpState> body;try{body=super_jump_port->current();}catch(...){body.reset();}
+                const bool was=landing_protection->active();
+                if((launched||traveling)&&body)landing_protection->begin(*body,now,god);else landing_protection->advance(body,now,god);
+                if(was!=landing_protection->active())log("Landing protection: "+landing_protection->message());
+                // One line per flight: how long until settled and how high it went.
+                if(landing_protection->active()&&body&&!traveling&&native->available("GET_ENTITY_HEIGHT_ABOVE_GROUND")){
+                    if(!flight_started){flight_started=now;flight_peak=0;}
+                    const auto height=float_value(native->call("GET_ENTITY_HEIGHT_ABOVE_GROUND",{body->actor.lo,body->actor.hi,1})[0]);
+                    if(std::isfinite(height)&&height<5000.f)flight_peak=std::max(flight_peak,height);
+                }
+                if(!landing_protection->active()&&flight_started){
+                    log("Flight: settled after "+std::to_string((now-flight_started)/1000.0).substr(0,4)+" s; peak "+std::to_string(flight_peak).substr(0,5)+" m above ground; "+std::to_string(super_jump_port->moves())+" lifts on "+std::to_string(super_jump_port->owner_ticks())+" owner ticks");flight_started=0;
+                }
+                // A fast fall ends in the game's hard-landing stumble. Close to
+                // the ground, slow the descent so it plays a normal landing.
+                if(!landing_protection->active())landing_assisted=false;
+                else if(body&&!traveling&&!flying&&body->velocity.z<-9.f&&native->available("GET_ENTITY_HEIGHT_ABOVE_GROUND")&&native->available("SET_ENTITY_VELOCITY")){
+                    const auto height=float_value(native->call("GET_ENTITY_HEIGHT_ABOVE_GROUND",{body->actor.lo,body->actor.hi,1})[0]);
+                    if(std::isfinite(height)&&height>0&&height<3.f-body->velocity.z*.15f){
+                        native->call("SET_ENTITY_VELOCITY",{body->actor.lo,body->actor.hi,xy_slot(body->velocity),fslot(-4.f)});
+                        if(!landing_assisted){landing_assisted=true;log("Landing assist: slowed a "+std::to_string(body->velocity.z)+" m/s fall at "+std::to_string(height)+" m above ground");}
+                    }
+                }
+            }
         }
         if(vehicle_hop_controller&&vehicle_hop_controller->active()&&now>=vehicle_hop_resume_at){
-            DWORD foreground_pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
+            DWORD foreground_pid{};foreground_pid=focused_process();
             vehicle_hop_controller->advance(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Vehicle,now))&&!trainer->open()&&!host_settings_open()&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
         }
         if(player_transform_controller&&player_transform_controller->active()&&now>=player_transform_resume_at){
-            DWORD foreground_pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
+            DWORD foreground_pid{};foreground_pid=focused_process();
             player_transform_controller->advance(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Model,now))&&!trainer->open()&&!host_settings_open()&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
         }
         if(player_transform_controller&&!player_transform_controller->active()){
@@ -2520,15 +3429,111 @@ void script(void*) {
                 animal_loadout_notice=animal_loadout->status().message;log("Model attack loadout: "+animal_loadout_notice);
             }
         }
+        if(diagnostic_camera_aim&&diagnostic_camera_aim->active()){
+            DWORD camera_focus{};camera_focus=focused_process();
+            diagnostic_camera_aim->advance(now,(camera_focus==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Reticle,now))&&!trainer->open()&&!host_settings_open()&&!trainer->travel().active());
+        }
+        if(reticle_travel&&now>=reticle_travel_resume_at){
+            DWORD focus{};focus=focused_process();
+            const bool allowed=(focus==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Reticle,now))&&(!reticle_requires_powers||sandbox_hotkeys.armed())&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!launch_catalog_inputs.blocked()&&trainer->toggled("settings.experimental")&&!wardrobe_gameplay_pending&&!appearance_busy_without_persistence()&&(!player_transform_controller||!player_transform_controller->active())&&(!sandbox_controller||!sandbox_controller->active())&&!area_power_active();
+            const bool was_active=reticle_travel->active();reticle_travel->advance(now,allowed,true);
+            if(was_active&&!reticle_travel->active()&&!reticle_travel->submitted())log("Reticle travel stopped: "+reticle_travel->message());
+        }
+        if(animal_attack){
+            if(animal_attack_target)animal_attack_target->service();
+            DWORD attack_focus{};attack_focus=focused_process();
+            const bool attack_foreground=attack_focus==GetCurrentProcessId();
+            const bool animal_gameplay_allowed=!launch_catalog_inputs.blocked()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!sandbox_hotkeys.armed()&&(!sandbox_controller||!sandbox_controller->active())&&!area_power_active()&&(!player_transform_controller||!player_transform_controller->active())&&!trainer->travel().active()&&!appearance_busy()&&!wardrobe_gameplay_pending;
+            const bool attack_allowed=(attack_foreground||diagnostic_action_lease.allows(DiagnosticActionLease::AnimalCombat,now))&&animal_gameplay_allowed;
+            if(now>=animal_availability_due){animal_availability_due=now+250;try{
+                const auto availability=native_animal_availability(animal_attack->eligible(),animal_gameplay_allowed,attack_foreground);
+                animal_hud_available=availability.hud;animal_attack_available=availability.physical_input;
+            }catch(...){animal_hud_available=false;animal_attack_available=false;}}
+            if(!animal_gameplay_allowed)animal_hud_available=false;
+            if(!attack_foreground||!attack_allowed)animal_attack_available=false;
+            if(animal_combat&&(animal_combat->active()||animal_combat_intent||(attack_allowed&&animal_attack_available.load()&&trainer->toggled("settings.experimental")))){
+                try{
+                    const auto current=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+                    if(current&&animal_combat->status().submitted&&!sandbox_same(current,animal_combat->status().actor)){
+                        // Archive an old actor's uncertain outcome, without
+                        // turning it into a lock on the replacement actor.
+                        const bool current_intent=animal_combat_intent&&sandbox_same(current,animal_combat_intent_actor);
+                        reset_animal_combat();animal_combat_intent=current_intent;
+                    }
+                    const bool normal_attack=animal_combat->sample_attack(now,attack_allowed&&!animal_attack->active()&&animal_attack_available.load()&&trainer->toggled("settings.experimental"));
+                    if(normal_attack){++animal_native_attack_presses;const auto result=queue_animal_combat_intent(now);trainer->set_message(result.message);}
+                    // The API may grant its lease later than this tick's
+                    // sampled now. Preserve the captured intent through the
+                    // existing resume delay; never cancel it in that same tick.
+                    if(!attack_allowed&&animal_combat_intent&&now>=animal_combat_intent_after){animal_combat_intent=false;trainer->set_message("Attack not submitted: gameplay input is unavailable");}
+                    if(animal_combat_intent&&attack_allowed&&now>=animal_combat_intent_after){
+                        const auto model=current?native->call("GET_ENTITY_MODEL",{current.lo,current.hi})[0]:0;
+                        if(!sandbox_same(current,animal_combat_intent_actor)||model!=animal_combat_intent_model||now>=animal_combat_intent_until){
+                            animal_combat_intent=false;trainer->set_message("No attack submitted: player changed or no visible nearby target was found");
+                        }else if(animal_combat_spawned_target){
+                            const auto target=*animal_combat_spawned_target;const auto correlation=animal_combat_spawned_correlation;
+                            animal_combat_intent=false;animal_combat_spawned_target.reset();animal_combat_spawned_correlation=0;
+                            if(const auto why=diagnostic_spawned_combat_blocker(target,correlation);!why.empty())trainer->set_message("Owned-spawn attack not submitted: "+why);
+                            else {animal_combat->begin(target,now);trainer->set_message(animal_combat->status().message);log(animal_combat->status().message);}
+                        }else if(const auto view=sandbox_port->gameplay_view()){
+                            if(const auto target=animal_attack_target->select({current,model,sandbox_process_token,view->position,sandbox_forward(view->rotation)},now)){
+                                animal_combat_intent=false;animal_combat->begin(*target,now);trainer->set_message(animal_combat->status().message);log(animal_combat->status().message);
+                            }
+                        }
+                    }
+                }catch(const std::exception& error){animal_combat_intent=false;const auto why=std::string("Attack not submitted: ")+error.what();trainer->set_message(why);log(why);}catch(...){animal_combat_intent=false;trainer->set_message("Attack target lookup failed; no repeat submitted");}
+                animal_combat->advance(now,attack_allowed);
+            }
+            const bool key=animal_key_input.edge((GetAsyncKeyState(static_cast<int>(keyboard_bindings.get(KeyboardAction::Charge)))&0x8000)!=0,attack_foreground&&attack_allowed&&animal_attack_available.load());
+            if(key)sandbox_last_pad=false;
+            const bool pad=animal_pad_attack.exchange(false);
+            // Ordinary X (Classic PC B) is the title's native melee input.
+            // Observing FRONTEND_X here used to queue an AI charge on that same
+            // press, which could replace melee before its action selection completed.
+            // Charge keeps its distinct F12 or owned RB+B chord only.
+            if((key||pad)&&attack_foreground&&attack_allowed){if(pad)sandbox_last_pad=true;const auto result=queue_animal_charge(now);trainer->set_message(result.message);}
+            if(animal_attack_requested&&now>=animal_attack_resume_at&&attack_allowed&&(!animal_combat||!animal_combat->active())&&!animal_combat_intent){
+                animal_attack_requested=false;
+                const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+                if(animal_charge_process==sandbox_process_token&&sandbox_same(actor,animal_charge_actor)&&native->call("GET_ENTITY_MODEL",{actor.lo,actor.hi})[0]==animal_charge_model){animal_attack->begin(now,false,true);trainer->set_message(animal_attack->status().message);}
+                else trainer->set_message("Charge not submitted: player identity changed");
+            }
+            if(!attack_allowed&&animal_attack_requested&&now>=animal_attack_resume_at+1000)animal_attack_requested=false;
+            if(animal_input_probe&&now>=animal_input_probe_after){
+                const auto probe_control=animal_input_probe;animal_input_probe=0;
+                try{
+                    const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+                    if(attack_allowed&&sandbox_same(actor,animal_input_probe_actor)&&native->call("GET_ENTITY_MODEL",{actor.lo,actor.hi})[0]==animal_input_probe_model&&animal_combat->active()&&native->call("IS_PED_IN_MELEE_COMBAT",{actor.lo,actor.hi})[0]){
+                        const bool okay=animal_attack->begin(now,false,false,probe_control);animal_input_probe_result=okay?"One bounded native input pulse submitted inside the current animal melee context":animal_attack->status().message;
+                    }else animal_input_probe_result="Input probe not submitted: captured animal melee/input context changed";
+                }catch(...){animal_input_probe_result="Input probe outcome unavailable; it will not be repeated";}
+                log(animal_input_probe_result);
+            }
+            animal_attack->advance(now,attack_allowed);
+            if(animal_intimidation)animal_intimidation->advance(now,!trainer->open()&&!host_settings_open()&&!launch_catalog_inputs.blocked()&&!trainer->travel().active()&&!appearance_busy()&&!wardrobe_gameplay_pending&&(!player_transform_controller||!player_transform_controller->active()));
+            if(animal_reaction_observing&&animal_attack_target){
+                bool finished=false;
+                if(now>=animal_reaction_deadline||trainer->open()||host_settings_open()||!animal_attack->eligible()){animal_reaction_notice="Reaction observation interrupted; any reported counts are partial";finished=true;}
+                else if(const auto view=sandbox_port->gameplay_view()){
+                    const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));const auto model=native->call("GET_ENTITY_MODEL",{actor.lo,actor.hi})[0];
+                    if(animal_attack_target->observe({actor,model,sandbox_process_token,view->position,sandbox_forward(view->rotation)})){
+                        const auto& seen=animal_attack_target->reactions();animal_reaction_notice=seen.available?"Observed "+std::to_string(seen.nearby)+" nearby NPCs: "+std::to_string(seen.fleeing)+" fleeing, "+std::to_string(seen.responding)+" responding to threats":"Nearby NPC sampling is unavailable";finished=true;
+                    }
+                }
+                if(finished){animal_reaction_observing=false;trainer->set_message(animal_reaction_notice);log(animal_reaction_notice);}
+            }
+            if(!animal_attack->active()&&!animal_combat_intent&&!animal_reaction_observing&&animal_attack_target)animal_attack_target->cancel();
+        }
         if(animal_loadout&&animal_loadout->active())animal_loadout->advance(now);
         if(animal_loadout&&animal_loadout->status().verified)animal_loadout_attempted.erase({animal_loadout->status().actor.lo,animal_loadout->status().actor.hi});
         if(force_blast_controller&&force_blast_controller->active()&&now>=force_blast_resume_at){
-            DWORD foreground_pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&foreground_pid);
+            DWORD foreground_pid{};foreground_pid=focused_process();
             const bool semantic_blast=diagnostic_action_lease.allows(DiagnosticActionLease::Blast,now);
             const bool blocked=trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||(foreground_pid!=GetCurrentProcessId()&&!semantic_blast)||trainer->open()||!trainer->toggled("settings.experimental")||(force_blast_requires_equipped&&!sandbox_hotkeys.armed()&&!semantic_blast)||host_settings_open()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active());
             if(blocked)force_blast_controller->cancel();else force_blast_controller->advance(now);
             if(!force_blast_controller->active()){
                 const auto& result=force_blast_controller->result();
+                if(power_crime)power_crime->submit(force_blast_pulse,static_cast<unsigned>(result.submitted),now);
                 if(sandbox_observer&&sandbox_port)try{for(const auto& outcome:result.outcomes)if(outcome.state=="submitted"){
                     const auto subject=sandbox_port->inspect(outcome.entity);
                     if(subject&&subject->model==outcome.model)sandbox_observer->capture_observed(now,*subject);
@@ -2538,6 +3543,25 @@ void script(void*) {
                 sandbox_notice_until=now+5000;trainer->set_message(sandbox_notice);log(result.message+"; "+sandbox_notice);
             }
         }
+        if(force_slam_controller&&force_slam_controller->active()&&now>=force_slam_resume_at){
+            DWORD foreground_pid{};foreground_pid=focused_process();
+            const bool semantic=diagnostic_action_lease.allows(DiagnosticActionLease::Blast,now);
+            const bool blocked=trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||(foreground_pid!=GetCurrentProcessId()&&!semantic)||trainer->open()||!trainer->toggled("settings.experimental")||(force_slam_requires_equipped&&!sandbox_hotkeys.armed()&&!semantic)||host_settings_open()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active());
+            if(blocked)force_slam_controller->cancel();else force_slam_controller->advance(now);
+            if(!force_slam_controller->active()){
+                const auto& result=force_slam_controller->result();if(power_crime)power_crime->submit(force_slam_pulse,static_cast<unsigned>(std::max(result.lift_requested,result.slam_requested)),now);sandbox_notice="Force slam: "+std::to_string(result.lift_observed)+" lifts observed, "+std::to_string(result.slam_requested)+" slams requested";
+                if(result.unknown)sandbox_notice+="; an uncertain request was not repeated";
+                sandbox_notice_until=now+5000;trainer->set_message(sandbox_notice);log(result.message+"; "+sandbox_notice);
+            }
+        }
+        if(power_crime&&power_crime->active())power_crime->advance(now);
+        if(power_crime&&trainer->open()&&trainer->page()=="wanted")power_crime->refresh_current(now);
+        if(reticle_vehicle_entry&&reticle_vehicle_entry->active()){
+            reticle_vehicle_entry->advance(now,feature_qualification.native_profile_verified&&!host_settings_open());
+            if(!reticle_vehicle_entry->active()){trainer->set_message(reticle_vehicle_entry->result().message);log("Vehicle entry: "+reticle_vehicle_entry->result().message);}
+        }
+        advance_power_gesture(now);
+        update_native_control_hints(now);
         const auto capture=sandbox_input_capture.load()||(native_trainer_enabled?(native_input_mode.load()==2||native_menu_input.blocks_game(now)):menu_input.blocks_game(now));
         const bool native_selective_capture=native_trainer_enabled&&native_input_mode.load()==1&&native_menu_input.selective_capture();
         input_capture.publish(capture,now,true,native_selective_capture);
@@ -2578,8 +3602,9 @@ void script(void*) {
     }
     sandbox_pad_deadline=0;sandbox_hotkeys_enabled=false;sandbox_hotkeys.clear();
     if(super_jump_controller)super_jump_controller->set_enabled(false);
+    if(landing_protection)landing_protection->release(trainer&&trainer->toggled("player.god"));
     if(air_dash_controller)air_dash_controller->set_enabled(false);if(air_steering_controller)air_steering_controller->set_enabled(false);if(vehicle_hop_controller)vehicle_hop_controller->cancel();if(player_transform_controller)player_transform_controller->cancel(GetTickCount64());
-    if(force_blast_controller)force_blast_controller->cancel();if(trainer)trainer->cancel_vehicle_controls();
+    if(force_blast_controller)force_blast_controller->cancel();if(force_slam_controller)force_slam_controller->cancel();if(trainer)trainer->cancel_vehicle_controls();
     native_menu_commands.stop();native_menu_view.invalidate();native_menu_tree.invalidate();native_menu_input.stop();trainer_stats.invalidate();menu_input.reset();input_capture.stop();
     if(persistence)persistence->disable();
     trainer->stop_cheats(GetTickCount64());
@@ -2621,12 +3646,14 @@ extern "C" __declspec(dllexport) int pm_trainer_gamepad_input_v1(std::uint32_t c
             if(!launch_catalog_inputs.blocked())std::copy_n(raw,4,masks);
             sandbox_hotkeys.clear();return 0;
         }
+        std::array<std::uint32_t,4> animal_masks{};
+        {std::lock_guard lock(animal_pad_mutex);const bool animal_allowed=animal_attack_available.load()&&!(flags&1u);for(std::size_t i=0;i<4;++i){const auto chord=animal_pad_inputs[i].update(raw[i],animal_allowed);if(chord.pressed)animal_pad_attack=true;animal_masks[i]=chord.mask;}}
         const auto now=GetTickCount64(),deadline=sandbox_pad_deadline.load();
-        if(!deadline||deadline<=now||deadline-now>2000){sandbox_hotkeys.clear();return -1;}
+        if(!deadline||deadline<=now||deadline-now>2000){sandbox_hotkeys.clear();std::copy(animal_masks.begin(),animal_masks.end(),masks);return animal_attack_available.load()?0:-1;}
         SandboxHotkeys::PadButtons buttons{};for(std::size_t i=0;i<4;++i)buttons[i]=raw[i];
         const bool allowed=sandbox_hotkeys_enabled.load()&&!(flags&1u);
         const auto consumed=sandbox_hotkeys.pads(buttons,allowed);
-        bool any{};if(allowed)for(std::size_t i=0;i<4;++i){masks[i]=consumed[i];any=any||masks[i]!=0;}
+        bool any{};for(std::size_t i=0;i<4;++i){masks[i]=(allowed?consumed[i]:0)|animal_masks[i];any=any||masks[i]!=0;}
         if(any)sandbox_last_pad=true;
         return 0;
     }catch(...){for(std::size_t i=0;i<4;++i)masks[i]=0;return -1;}
@@ -2673,6 +3700,7 @@ extern "C" __declspec(dllexport) int shvi_plugin_load(const mandy::HostApi* api)
     wchar_t path[32768]{};auto n=GetEnvironmentVariableW(L"SHVI_HOME",path,32768);
     if(!n||n>=32768)return -1;
     home=std::filesystem::path(path);if(!home.is_absolute()||!std::filesystem::is_directory(home))return -1;
+    keyboard_bindings.load(home/L"keyboard-bindings.txt");apply_keyboard_bindings();
     // Only the standalone F4 presentation is supported. Retired native-page
     // environment values must not suppress the working trainer renderer.
     native_trainer_enabled=false;

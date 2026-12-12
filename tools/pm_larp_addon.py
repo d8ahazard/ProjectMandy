@@ -144,6 +144,8 @@ def stage_prepared_metadata(profile,prepared):
                 if not destination.exists():write_json(destination,models)
                 if destination.stat().st_size>1<<20:raise ValueError('Prepared user model file exceeds its bound')
                 metadata['user_models']={'path':str(destination),'sha256':sha256(destination),'bytes':destination.stat().st_size}
+    from animal_loadout_qualification import stage_installed_source
+    stage_installed_source(prepared,home)
     manifest['prepared_metadata']={'generation':generation,'mode':mode,'title_sha256':title,'coverage_complete':not partial,'trainer_ready':not partial,'files':metadata}
     if qualification:manifest['prepared_metadata'].update(qualification_session=True,disposable_data=True)
     write_json(manifest_path,manifest)

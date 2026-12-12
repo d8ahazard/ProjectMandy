@@ -1,10 +1,10 @@
 ![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.3.0-r5
+# ProjectMandy 1.3.1-r3
 
 **Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
 
-[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.0-r5) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.1-r3) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
@@ -12,11 +12,13 @@
 2. Open ProjectMandy.exe and choose your own supported game installation.
 3. Pick the recommended settings and click **Launch**. **Preload** also prepares and keeps the same game window open.
 
-No CMD launcher or separate Python installation is needed. Public builds use the normal game menus; automatic A-button/player-selection input is disabled, and developer test pages are hidden. The LARP backend and trainer are included. This ProjectMandy revision targets the **LARP v1.3.0** backend. The product revision and SDK version are recorded separately from that backend baseline.
+No CMD launcher or separate Python installation is needed. Public builds use the normal game menus; automatic A-button/player-selection input is disabled, and developer test pages are hidden. The LARP backend and trainer are included. This ProjectMandy revision targets the **LARP v1.3.1 plus canonical-main fixes through `938a268f`** backend. The product revision and SDK version are recorded separately from that backend baseline.
 
 The in-game loading sequence is **Pipelines → Catalog preparation → Gameplay**. Catalog preparation has its own progress display. Normal gameplay and trainer shortcuts remain held until the trainer has installed its catalogs and the launcher has verified their counts. The same game window continues into play.
 
-This revision integrates upstream fixes through `491a9eb2141b`, including NVIDIA sun-shadow sampling and mesh-shader root-data repairs. Changed shader translations need fresh cache entries; first preparation can take tens of minutes. Keep the cache; subsequent starts reuse compatible results. Performance depends on hardware, settings and scene. There is no promised native FPS.
+This revision integrates canonical LarpCity source through `938a268f90de2f83dafaa3cb91e18d6462a20c63`, including NVIDIA shader corrections, descriptor/upload fixes and input repairs. Changed shader translations require correct new cache entries. Compatible content-addressed pipeline blobs are retained; caches are not cleared on each launch. Performance depends on hardware, settings and scene, with no promised native FPS.
+
+This build also carries four standalone host changes ported from [VODKA](https://github.com/skuza-oss/vodka) (GPL-3.0-or-later): the audio decoder thread registers for Windows "Pro Audio" scheduling (`LARP_AUDIO_MMCSS=0` turns it off), game threads flush denormal floats to zero as the console does (`LARP_DENORMALS=keep` turns it off), NVIDIA's mapped shader-cache files are trimmed from the working set (`LARP_DRIVER_CACHE_TRIM=0` turns it off), and the release backend is built with full link-time optimization. Their effect on frame time, audio and memory has not yet been measured here.
 
 ## Requirements
 
@@ -27,15 +29,17 @@ This revision integrates upstream fixes through `491a9eb2141b`, including NVIDIA
 
 ## Things to try
 
-- **Telekinesis:** equip powers, grab NPCs/vehicles/objects, adjust distance, pull, throw, drop and send a bounded force blast. Grab reach is capped at 500 m and still depends on streamed collision. Walls block targeting; water surfaces are excluded from grab rays.
-- **Models and animals:** restored the named actor-switch binding used by animal replacement. Mandy/Vicki appearance options for Lucia, searchable playable models, animal families and favorites. Model behavior varies; some forms lack compatible attacks or animations. Known incompatible models remain unavailable with reasons.
+- **Telekinesis:** equip powers, grab NPCs/vehicles/objects, adjust distance, pull, throw, drop, push and lift/slam surrounding targets. F2 controls the complete qualified powers mode, including supported jump and dash. Reach uses the supported world-coordinate envelope and still depends on streamed collision. Walls block targeting; water surfaces are excluded from grab rays.
+- **Models and animals:** restored the named actor-switch binding used by animal replacement. Mandy/Vicki appearance options for Lucia, searchable playable models, animal families and favorites. Model behavior varies; some forms lack compatible attacks or animations. Damaging predator attacks remain experimental; a charge does not establish a working bite/swipe. Known incompatible models remain unavailable with reasons.
 - **Vehicles:** spawn available models, enter them, repair, upright, stop, boost and hop. Vehicle ownership and persistence are separate from spawning.
 - **Wardrobe and loadout:** categorized clothing, verified variants, clear/restore, weapon selection, ammunition and armor tools. Metadata presence does not prove physical fit or equip compatibility.
 - **Character and world:** health, invincibility, stamina/ammo controls, wanted level, time, supported weather controls, super jump, air dash and camera/movement tools.
-- **Travel:** map-waypoint and coordinate travel, remembered places and cleanup of owned freeze/focus state.
+- **Neo flight:** with powers on, double press Space/A in the air (tap to jump, tap twice) and you fly. The stick flies along the camera, and ordinary camera tilt keeps you level; look well up or down to climb or dive. Sprint boosts, hold Space/A to rise, crouch to sink, and with no input you hover in place. Double press again, or sink to the ground, to land. Speed is under F4 → Movement & powers. Flight moves you only inside the game script's own update, where position changes are safe.
+- **Super jump:** hold Space/A after takeoff to keep climbing (about 20 m in a three-second hold), let go to coast. You stay invincible and upright until you land, and a fast fall is slowed just above the ground. With Neo flight on, Space/A in the air is used for flight instead of air dash. **High jump** (on by default) gains height by moving you up while you climb; the game's script host occasionally abandons one of those moves, the climb then stops, and rarely the game can crash a few seconds later. Turn High jump off for a safe jump of about 2.5 m.
+- **Travel:** map-waypoint and coordinate travel, remembered places and cleanup of owned freeze/focus state. Reticle teleport reaches farther (up to 16 km, streaming the destination in stages) and keeps you invincible until you have landed, without changing other cheats.
 - **SaveGarage:** discover and import supported decoded exports with staging and backups. Your saves stay local; general story-progress editing and Xbox cloud access are not promised.
 
-F4 opens/closes the standalone menu. F2 equips/holsters telekinesis; O grabs/drops, U throws/blasts, N pulls and Page Up/Down adjusts distance. Controller mappings and contextual hints appear in the trainer. One shared action model backs menu, hotkeys and typed automation.
+F4 opens/closes the standalone menu. F2 equips/holsters the powers kit: grab/drop, pull, throw/push, Force Slam, reticle travel and qualified movement controls. O grabs/drops, U throws/pushes, N pulls, Page Up/Down adjusts distance, and F11 travels to the reticle. Native controls use the active keyboard/controller mapping; see [the complete binding table](docs/SANDBOX_CONTROLS.md). F2 restores pre-existing jump/dash settings on exit. One shared action model backs menu, hotkeys and typed automation.
 
 Read the feature matrix for tested versus experimental behavior. A successful native call, catalog entry or compiler check is not proof that every scenario works. Animal handoff is not a guarantee of preserved story identity, wanted behavior or mission compatibility. This is for single-player use.
 
@@ -54,7 +58,8 @@ Read the feature matrix for tested versus experimental behavior. A successful na
 | F7 | Toggle first-person view on the supported executable profile |
 | F8 | Cycle vehicle-camera auto-centering: automatic, off, on; requires the active vehicle-camera hook |
 | F10 | Open or close backend graphics/performance/controls settings; this is separate from the F4 trainer |
-| F11 / F12 | No fixed ProjectMandy shortcuts in this build |
+| F11 | Teleport to solid ground at the reticle while powers are equipped (controller: LB + Y) |
+| F12 | Animal Charge, with powers holstered (controller: RB + B). Ordinary melee/attack remains separate. |
 | Arrow keys | Navigate or adjust a selection |
 | Enter | Select or apply |
 | Backspace / Escape | Back or close |
@@ -62,6 +67,8 @@ Read the feature matrix for tested versus experimental behavior. A successful na
 | Page Up / Page Down | Adjust held-target distance |
 
 F5/F6/F8 are keyboard/mouse backend controls, not cheats. Custom key bindings and other software can override keys. Diagnostic developer builds may repurpose F7/F8 for capture/recording; the portable is the ordinary release build.
+
+Powers use the game's own on-screen hints. They follow context: Grab appears only when something grabbable is aimed at, and Teleport only over a valid surface. The hint table is data: edit `control-hints.json` in the trainer settings folder and it reloads in about a second, or tune it in game under F4 → Telekinesis → Control hints, which also shows why each hint is shown or hidden. Space/A jumps, climbs and flies as described above; controller Y grabs/drops and RB+Y pulls a held target. The O/U/N keyboard shortcuts remain available. Force blast and slam can also move the player's arms toward the target (F4 → Telekinesis → Power gestures; experimental and not yet confirmed in game).
 
 Use the current contextual hints for controller bindings and model-specific actions. Some animals do not support normal human controls. A blocked or pending operation is reported rather than silently repeated.
 

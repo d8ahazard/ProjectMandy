@@ -17,9 +17,9 @@ import uuid
 
 SCHEMA_VERSION=1
 ROOT=Path(__file__).resolve().parent
-CONTRACT_FILES=('animal_loadout_qualification.py','benchmark_qualification.py','navigation_qualification.py',
+CONTRACT_FILES=('native_prompt_qualification.py','animal_combat_qualification.py','animal_attack_qualification.py','power_contact_qualification.py','power_crime_qualification.py','reticle_vehicle_entry_qualification.py','camera_aim_qualification.py','candidate_pair_qualification.py','nearby_doors_qualification.py','animal_loadout_qualification.py','benchmark_qualification.py','navigation_qualification.py',
     'ped_detach_qualification.py','ped_physics_preparation_qualification.py','physics_impulse_qualification.py',
-    'player_transform_qualification.py','pm_addon_qualification.py','prop_activation_qualification.py',
+    'player_transform_qualification.py','player_handoff_vm_qualification.py','pm_addon_qualification.py','prop_activation_qualification.py',
     'sandbox_qualification.py','spawn_qualification.py','trainer_cheat_qualification.py',
     'vehicle_controls_qualification.py','vehicle_hop_qualification.py','weapon_qualification.py',
     'weapon_swap_qualification.py','qualify_features.py','qualify_trainer.py','appearance_live_probe.py')

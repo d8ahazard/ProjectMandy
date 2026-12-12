@@ -51,6 +51,14 @@ RECREATION_SPANS = (
 )
 
 
+RECREATION_SPANS += (
+ ('actor-control-component',0x4da6540,None,75,'c7868a22172920175a709eae5ea434298e6ee4ef2c116afff2d18923e4788a8c'),
+ ('actor-control-ensure',0x5a87a70,None,87,'b33864eda071838f8ddadb9042d93030d63be67f2098e675539b89845f63d733'),
+)
+
+RECREATION_SPANS += (('replacement-old-kind-retire', 60462288, None, 143, '229e149676c42b6ef03003c018bd1434103dbb005453444b49b73ac403078ea8'), ('replacement-old-kind-retire-callback', 60462432, None, 65, '0705707eaea98ddfde7296bf8f330fff8407585ef5ed11fa408de9510ec4049a'), ('replacement-old-kind-retire-dispatch', 19189376, None, 96, 'b5b7e63532ef97e6b731ca062d4e53b8ac595ea70816ec65754d1f4992b565d8'), ('replacement-old-body-retire-adapter', 19191552, None, 33, 'e5b8f601d55e91604ebdd67fb628abf268357b2e9d331d9add8c647c9878b39c'), ('replacement-old-body-retire-queue', 38428368, None, 178, 'eba787ce2aa68aaec7256dc3da264b749f30e54d83aae4871336f1dbc79639cb'), ('replacement-old-body-retire-prepare', 37109440, None, 171, 'bd4659c064379213f8885b0d5599d8034067055bee2072e2887ffb5f3fafbaae'))
+
+
 def _integer(value):
     return int(value, 0) if isinstance(value, str) else int(value)
 
@@ -144,10 +152,15 @@ def verify_recreation(reader, title, table, *, evidence=None):
             raise ValueError('Player recreation body is truncated: ' + name)
         canonical = body
         if hashlib.sha256(body).hexdigest() != digest:
-            if name != 'player-actor-transfer' or rva != 0x1EBA830:
+            if name == 'player-actor-transfer' and rva == 0x1EBA830:
+                canonical, proof = _loader_tls_transfer(reader, title, body)
+                observed.append(proof)
+            elif name == 'replacement-old-kind-retire' and rva == 0x39A94D0:
+                for offset,register in ((0x0b,2),(0x2c,0)):
+                    canonical,proof=loader_tls_site(reader,title,canonical,rva=rva,offset=offset,register=register)
+                    observed.append(dict(span=name,**proof))
+            else:
                 raise ValueError('Player recreation body differs: ' + name)
-            canonical, proof = _loader_tls_transfer(reader, title, body)
-            observed.append(proof)
         if hashlib.sha256(canonical).hexdigest() != digest:
             raise ValueError('Player recreation body differs outside the proven TLS translation: ' + name)
         if reader.read(title + rva, size) != body:

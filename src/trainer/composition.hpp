@@ -152,6 +152,11 @@ struct CompositionBackend {
     // Optional cheap subject binding while streaming. Actual source rows are
     // still recaptured immediately before preparation/enqueue and after apply.
     std::function<std::optional<CompositionSubject>()> identity;
+    // Physical readback only after our submitted recipe caller lease has been
+    // released. Actor-owned definitions may remain observable when their
+    // global catalogue leaves are no longer resident. This grants no prepare,
+    // construction, registration, replacement or recovery authority.
+    std::function<std::optional<CompositionSubject>()> observe_after_release;
 };
 // A complete recipe replaces the selection once, in one owner. Per-item merge
 // success is never used as evidence of simultaneous identity/garment survival.
@@ -203,7 +208,9 @@ public:
                 if(result==GarmentSubmission::Refused){stop("Whole-recipe replacement refused before enqueue");return;}
                 submitted_=true;deadline_=now+5000;stable_=0;stage_="checking-selection";message_="Replacement submitted once; checking all retained identity and clothing together";return;
             }
-            const auto actual=backend_.capture();note_observation(actual);
+            const auto actual=submitted_&&!held_&&backend_.observe_after_release?
+                backend_.observe_after_release():backend_.capture();
+            note_observation(actual);
             if(cancel_requested_||!actual||!composition_matches(*actual,plan_)){
                 stable_=0;if(cancel_requested_||now>=deadline_)failed_submission(actual,now);return;
             }

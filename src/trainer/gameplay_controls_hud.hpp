@@ -10,7 +10,7 @@ namespace mandy {
 enum class PowersReticleState {Neutral,Pending,Valid,Held};
 struct PowersReticleColor {float r,g,b,a;};
 inline PowersReticleColor powers_reticle_color(PowersReticleState state){switch(state){case PowersReticleState::Pending:return {1.f,.75f,.2f,1.f};case PowersReticleState::Valid:return {.15f,1.f,.9f,1.f};case PowersReticleState::Held:return {.8f,.4f,1.f,1.f};default:return {.85f,.85f,.85f,.85f};}}
-struct GameplayControlsHud {bool equipped{},held{},pending{},gamepad{},animal{},animal_attack_verified{};};
+struct GameplayControlsHud {bool equipped{},held{},pending{},gamepad{},animal{},animal_attack_verified{},animal_attack_ready{};};
 // Original keycap fallback. These are the actual addon bindings, not stock
 // action glyphs: stock keyboard prompts currently picture different keys.
 struct GameplayControlHint {std::string_view key,label;};
@@ -24,9 +24,11 @@ struct GameplayControlHints {
 };
 inline GameplayControlHints gameplay_control_hints(const GameplayControlsHud& state){
  GameplayControlHints out;out.gamepad=state.gamepad;
+ if(!state.equipped&&state.animal_attack_ready){out.append({state.gamepad?"RB + B":"F12","Animal charge"});out.append({"F4","Trainer / cancel"});out.append({state.gamepad?"LS + RS":"F2","Equip powers"});return out;}
  if(!state.equipped){out.append({state.gamepad?"LS + RS":"F2","Equip powers"});out.append({"F4","Trainer"});return out;}
  out.append({state.gamepad?"A":"O",state.held?"Drop":"Grab"});
  out.append({state.gamepad?"X":"U",state.held?"Throw":"Force blast"});
+ if(!state.held)out.append({state.gamepad?"LB + Y":"F11","Teleport to reticle"});
  if(state.held){
   out.append({state.gamepad?"Y":"N","Pull closer"});
   out.append({state.gamepad?"LB / RB":"PgUp / PgDn","Distance"});

@@ -2,13 +2,20 @@
 #pragma once
 #include "force_blast.hpp"
 #include "sandbox_native.hpp"
+#include "power_contact.hpp"
 namespace mandy {
 class NativeForceBlastPort final:public ForceBlastPort {
 public:
     NativeForceBlastPort(NativeSandboxPort& sandbox,const HostApi* api,NativePort* native=nullptr):sandbox_(sandbox),api_(api),native_(native){}
+    void contact(PowerContact* contact){contact_=contact;}
     std::string blocked()const override {if(!api_||api_->major!=1||api_->size<kBaseHostApiSize||!api_->world_get_all)return "Bounded world enumeration is unavailable";return sandbox_.blast_blocked();}
     std::optional<SandboxSubject> current()override{return sandbox_.current();}
     std::optional<SandboxView> view()override{return sandbox_.gameplay_view();}
+    std::optional<SandboxSubject> priority_target()override{
+        if(!blocked().empty())return {};
+        const auto target=sandbox_.target();
+        return target&&sandbox_.blast_permitted(*target)?target:std::nullopt;
+    }
     ForceBlastSample sample(unsigned kind,unsigned capacity)override {
         ForceBlastSample result;if(!blocked().empty()||kind>2||!capacity||capacity>force_blast_sample_capacities[kind]){result.reason="World sample contract refused";return result;}
         std::array<Entity,513> refs{};refs[capacity]={0x11773355aabbccddull,0x44221188ccbbffaaull};
@@ -27,7 +34,8 @@ public:
     bool permitted(const SandboxSubject& s)override{return sandbox_.blast_permitted(s);}
     std::string reason()const override{return sandbox_.target_reason();}
     PhysicsPreparationResult prepare(const SandboxSubject& s,std::uint64_t now,std::uint64_t correlation)override{return sandbox_.prepare_blast(s,now,correlation);}
-    SandboxSubmission submit(const SandboxSubject& s,Vec3 v)override{return sandbox_.submit_blast_velocity(s,v);}
-private:NativeSandboxPort& sandbox_;const HostApi* api_;NativePort* native_;
+    SandboxSubmission submit(const SandboxSubject& s,Vec3 v)override{const auto result=sandbox_.submit_blast_velocity(s,v);if(result==SandboxSubmission::Submitted&&contact_)contact_->submit(s.entity,s.model,s.process);return result;}
+    SandboxSubmission submit_slam(const SandboxSubject& s,Vec3 v)override{const auto result=sandbox_.submit_slam_velocity(s,v);if(result==SandboxSubmission::Submitted&&contact_)contact_->submit(s.entity,s.model,s.process);return result;}
+private:PowerContact* contact_{};NativeSandboxPort& sandbox_;const HostApi* api_;NativePort* native_;
 };
 }

@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Original current-player transactions, including preparation of an owned new
 // actor for the game's replacement routine. No raw queue/global writes, input
-// suppression, freezing, arbitrary NPC possession or implicit persona changes.
+// suppression, persistent freezing, arbitrary NPC possession or implicit
+// persona changes. Owned-candidate alignment can suppress only its exact
+// current-player collision pair for the engine's proven temporary lifetime.
 #pragma once
 #include "host_abi.hpp"
+#include "player_handoff_probe.hpp"
+#include "player_handoff_vm.hpp"
+#include "player_handoff_schedule.hpp"
 #include "../features/spawn_host_adapter.hpp"
 #include <cmath>
+#include <algorithm>
+#include <iomanip>
+#include <sstream>
 #include <functional>
 #include <optional>
 #include <memory>
@@ -47,6 +55,10 @@ struct PlayerTransformHooks {
     std::function<std::string()> diagnostic;
     std::function<bool(const PlayerTransformSnapshot&,const PlayerTransformSnapshot&,std::uint64_t)> confirm_owned_player;
     bool owned_confirmation_required{};
+    std::function<bool(const PlayerTransformSnapshot&)> validate_existing;
+    std::function<PlayerTransformSubmission(const PlayerTransformSnapshot&,const PlayerTransformSnapshot&)> submit_existing;
+    std::function<bool(const PlayerTransformSnapshot&,const PlayerTransformSnapshot&)> confirm_existing;
+    std::function<bool()> submission_refused;
 };
 class PlayerTransformController {
 public:
@@ -54,6 +66,23 @@ public:
     bool active()const{return result_.pending;}
     bool continuation_requested()const{return continuation_requested_;}
     const PlayerTransformResult& result()const{return result_;}
+    bool returning_existing()const{return returning_existing_;}
+    bool begin_return_existing(const PlayerTransformSnapshot& target,std::uint64_t correlation,std::uint64_t now){
+        if(active()||!correlation||correlation==last_correlation_)return false;
+        auto refuse=[&](const char* why){result_={};result_.phase=PlayerTransformPhase::Failed;result_.message=why;return false;};
+        if(!target.actor||!target.model||!target.process_token||!canonical_persona(target.persona)||!hooks_.validate_existing||!hooks_.submit_existing||!hooks_.confirm_existing)
+            return refuse("No captured canonical original body is available; no replacement body was spawned");
+        try{
+            const auto before=hooks_.observe?hooks_.observe():std::nullopt;
+            if(!before||before->process_token!=target.process_token||before->player_index!=target.player_index||!hooks_.validate_existing(target))
+                return refuse("Captured original body is absent, changed or not qualified in this process");
+            result_={};result_.before=*before;result_.after=*before;result_.current_actor=before->actor;result_.original_model=before->model;
+            result_.requested_model=target.model;result_.correlation=correlation;result_.pending=true;result_.phase=PlayerTransformPhase::AwaitingModel;
+            result_.message="Returning to the exact captured original body; no model creation or pose write";
+            last_correlation_=correlation;return_target_=target;return_noop_=exact_actor(*before,target);returning_existing_=true;held_=false;reads_=0;deadline_=now+30000;continuation_requested_=false;
+            return true;
+        }catch(...){return refuse("Original-body identity read failed; no return submitted");}
+    }
     bool begin(PlayerTransformRequest request,std::uint64_t now){
         if(active()||!request.model||!request.correlation||request.correlation==last_correlation_)return false;
         const auto why=hooks_.blocker?hooks_.blocker():"Player transformation adapter is unavailable";
@@ -62,6 +91,7 @@ public:
         if(!before||!before->actor||!before->model||!before->process_token||before->player_index>255){
             result_={};result_.phase=PlayerTransformPhase::Failed;result_.message="Wait for a stable current player";return false;
         }
+        returning_existing_=false;
         result_={};result_.before=*before;result_.correlation=request.correlation;result_.requested_model=request.model;
         result_.original_model=before->model;result_.current_actor=before->actor;last_correlation_=request.correlation;
         result_.pending=true;deadline_=now+30000;reads_=0;held_=false;continuation_requested_=false;
@@ -96,6 +126,7 @@ public:
     void advance(std::uint64_t now,bool allowed=true){
         if(!active())return;
         if(allowed)continuation_requested_=false;
+        if(returning_existing_){advance_existing(now,allowed);return;}
         if(result_.phase==PlayerTransformPhase::Releasing){release(terminal_ok_,terminal_message_);return;}
         if(hooks_.reconcile)try{hooks_.reconcile(now);}catch(...){result_.message="Pending: preparation observation failed; original task retained without a new submission";return;}
         const auto blocked=hooks_.blocker?hooks_.blocker():"Adapter unavailable";
@@ -115,6 +146,11 @@ public:
         // guard below refuses completion. A zero confirmed_model means not
         // confirmed, not that the game reported a zero current model.
         result_.current_actor=observed->actor;result_.after=*observed;
+        if(result_.submitted&&hooks_.submission_refused&&hooks_.submission_refused()){
+            if(exact_actor(*observed,result_.before)){result_.submitted=false;result_.phase=PlayerTransformPhase::Releasing;release(false,"Scheduled player handoff was refused before invocation; releasing only the unadopted candidate");}
+            else result_.message="Scheduled refusal conflicts with current player observation; no cleanup or resubmission";
+            return;
+        }
         result_.persona_changed=observed->persona!=result_.before.persona;
         const bool same_owner=observed->player_index==result_.before.player_index&&!result_.persona_changed;
         const bool owned_completion=result_.submitted&&hooks_.confirm_owned_player&&
@@ -163,6 +199,37 @@ public:
     }
 private:
     PlayerTransformHooks hooks_;PlayerTransformResult result_;
+    bool returning_existing_{},return_noop_{};PlayerTransformSnapshot return_target_{};
+    static bool canonical_persona(std::uint32_t persona){return persona==0xd058819fu||persona==0x072b3ff4u;}
+    static bool exact_actor(const PlayerTransformSnapshot& a,const PlayerTransformSnapshot& b){return a.actor.lo==b.actor.lo&&a.actor.hi==b.actor.hi&&a.process_token==b.process_token&&a.model==b.model&&a.player_index==b.player_index&&a.persona==b.persona;}
+    void advance_existing(std::uint64_t now,bool allowed){
+        try{
+            if(hooks_.reconcile)hooks_.reconcile(now);
+            const auto current=hooks_.observe?hooks_.observe():std::nullopt;
+            if(!current||current->process_token!=return_target_.process_token){reads_=0;result_.agreeing_reads=0;
+                if(!result_.submitted&&(now>=deadline_||(current&&current->process_token!=return_target_.process_token))){finish(false,"Original-body return lost same-process observation before submission");return;}
+                result_.message="Original-body return awaits fresh same-process observation; no resubmission";return;}
+            result_.after=*current;result_.current_actor=current->actor;
+            if(result_.submitted&&hooks_.submission_refused&&hooks_.submission_refused()&&exact_actor(*current,result_.before)){result_.submitted=false;finish(false,"Scheduled original-body return was refused before invocation; no mutation repeated");return;}
+            if(return_noop_&&!exact_actor(*current,return_target_)){finish(false,"Player changed during read-only original-body confirmation; nothing submitted");return;}
+            if(!result_.submitted&&!return_noop_){
+                if(!exact_actor(*current,result_.before)||!hooks_.validate_existing(return_target_)){finish(false,"Current player or captured original body changed before return; nothing submitted");return;}
+                if(now>=deadline_){finish(false,"Original-body return expired before submission");return;}
+                if(!allowed)return;
+                if(exact_actor(*current,return_target_)){result_.submitted=true;}else{
+                    result_.submitted=true;
+                    if(hooks_.submit_existing(*current,return_target_)==PlayerTransformSubmission::Refused){result_.submitted=false;finish(false,"Original-body return refused; no second body created");return;}
+                    result_.message="One original-body handoff submitted; waiting for three exact canonical readbacks";return;
+                }
+            }
+            if(exact_actor(*current,return_target_)&&hooks_.confirm_existing(return_target_,*current)){
+                result_.agreeing_reads=++reads_;
+                if(reads_>=3){result_.confirmed_model=current->model;result_.model_changed=true;result_.owned_player_confirmed=true;result_.story_identity_preserved=true;
+                    result_.persona_changed=current->persona!=result_.before.persona;finish(!result_.cancel_requested,"Original player body and canonical persona confirmed in three fresh reads");}
+            }else{reads_=0;result_.agreeing_reads=0;result_.message="Original-body handoff pending exact actor, model, index, persona and player confirmation; never resent";}
+        }catch(...){reads_=0;result_.agreeing_reads=0;if(!result_.submitted&&now>=deadline_){finish(false,"Original-body observation expired before submission");return;}
+            result_.message=result_.submitted?"Original-body handoff outcome uncertain; observation only, no resend":"Original-body observation failed; no mutation submitted";}
+    }
     std::uint64_t deadline_{},last_correlation_{};unsigned reads_{};bool held_{},terminal_ok_{},continuation_requested_{};
     Entity agreeing_actor_{};std::uint32_t agreeing_persona_{};bool agreeing_camera_observed_{},agreeing_gameplay_camera_{};std::string terminal_message_;
     void finish(bool ok,std::string message){continuation_requested_=false;result_.ok=ok;result_.pending=false;result_.resources_released=!held_;
@@ -182,6 +249,17 @@ struct PlayerTransformQualification {
     bool candidate_kind_verified{};
     bool player_predicate_verified{};
     bool motion_verified{};
+    std::uint64_t title_base{};
+    bool vm_handoff_verified{};
+    std::uint32_t vm_handoff_offset{};
+    std::uint64_t vm_handoff_program{};
+    // Legacy nine-cell navigation/deferred-move qualification. Preserved for
+    // aggregate compatibility; owned root-pose correction does not use it.
+    bool candidate_move_verified{};
+    // Exact temporary pair flag and original refresh/expiry consumer, not the
+    // persistent no-collision mode or a global actor collision toggle.
+    bool candidate_pair_verified{};
+    bool story_identity_verified{};
 };
 class NativePlayerTransformPort {
 public:
@@ -256,6 +334,7 @@ struct PlayerRecreationHooks {
     std::function<std::uint64_t()> process_token;
     std::function<std::string()> handoff_diagnostic;
     std::function<PlayerCandidatePoseResult(const PlayerTransformSnapshot&,Entity,std::uint64_t,std::uint64_t)> prepare_candidate_pose;
+    std::function<bool()> candidate_pose_cleanup_ready;
 };
 struct PlayerRecreationStatus {
     bool prepared{},creation_busy{},creation_submitted{},creation_pending{},creation_cancel_requested{},creation_resources_released{},handoff_attempted{},cleanup_submitted{};
@@ -275,6 +354,7 @@ public:
     };}
     Entity prepared_actor()const{return candidate_;}
     bool handoff_attempted()const{return handoff_attempted_;}
+    void scheduled_refused_before_invocation(){handoff_attempted_=false;}
     PlayerRecreationStatus status()const{
         const auto& r=creation_.result();
         return {prepared_,creation_.busy(),creation_.submitted(),r.pending,creation_.cancel_requested(),r.resources_released,
@@ -387,6 +467,10 @@ private:
         }
         if(!candidate_)candidate_=completed_creation.entity;
         if(candidate_){
+            // A nonreturned candidate preparation call cannot turn cancellation
+            // into deletion/reuse while the host may still reference its actor.
+            // This callback must not borrow another native's expiry contract.
+            if(hooks_.candidate_pose_cleanup_ready&&!hooks_.candidate_pose_cleanup_ready())return false;
             const auto current=hooks_.observe();if(!current||same(current->actor,candidate_))return false;
             if(!hooks_.creation.exists(candidate_)){
                 if(++absent_reads_<3)return false;
@@ -413,33 +497,115 @@ inline PlayerCandidateKindObservation observe_player_candidate_kind(NativePort& 
 }
 class NativePlayerCandidatePose {
 public:
-    NativePlayerCandidatePose(NativePort& native,std::function<PlayerTransformQualification()> q):native_(native),qualification_(std::move(q)){}
-    void reset(){anchor_.reset();candidate_={};model_=deadline_=0;reads_=0;attempted_=uncertain_=false;}
+    NativePlayerCandidatePose(NativePort& native,std::function<PlayerTransformQualification()> q,std::function<std::uint64_t()> clock={})
+        :native_(native),qualification_(std::move(q)),clock_(std::move(clock)){}
+    void reset(){anchor_.reset();candidate_={};model_=started_=deadline_=0;reads_=stable_reads_=pair_renewals_=0;attempted_=move_attempted_=uncertain_=pair_stopped_=false;point_observed_=false;stage_="not-started";move_state_=pair_state_=NativeCallState::Unavailable;}
+    bool cleanup_ready()const{return !uncertain_;}
     PlayerCandidatePoseResult prepare(const PlayerTransformSnapshot& current,Entity candidate,std::uint64_t model,std::uint64_t now){
-        auto fail=[&](const char* why){return PlayerCandidatePoseResult{PlayerCandidatePoseState::Refused,{},why};};
+        auto outcome=[&](PlayerCandidatePoseState state,const char* why){
+            if(attempted_&&(state==PlayerCandidatePoseState::Ready||state==PlayerCandidatePoseState::Refused||state==PlayerCandidatePoseState::Unknown))pair_stopped_=true;
+            return PlayerCandidatePoseResult{state,state==PlayerCandidatePoseState::Ready?*anchor_:PlayerTransformSnapshot{},diagnostic(why,current,now)};
+        };
+        auto fail=[&](const char* why){reads_=0;return outcome(uncertain_?PlayerCandidatePoseState::Unknown:PlayerCandidatePoseState::Refused,why);};
+        if(pair_stopped_)return outcome(uncertain_?PlayerCandidatePoseState::Unknown:PlayerCandidatePoseState::Refused,"Candidate alignment has ended; temporary pair is not renewed");
         const auto q=qualification_?qualification_():PlayerTransformQualification{};
         if(!q.process_verified||!q.observation_verified||!q.motion_verified||q.process_token!=current.process_token||!current.actor||!candidate||!model||same(candidate,current.actor))return fail("Exact owned-candidate motion and current-player contracts are unavailable");
-        for(auto name:{"SET_ENTITY_COORDS_NO_OFFSET","DOES_ENTITY_EXIST","GET_ENTITY_MODEL","GET_ENTITY_COORDS","PLAYER_PED_ID","GET_PLAYER_INDEX"})if(!native_.available(name))return fail("Owned-candidate coordinate binding is unavailable");
-        if(uncertain_)return {PlayerCandidatePoseState::Unknown,{},"Candidate alignment outcome uncertain; no coordinate resend"};
-        if(!native_.call("DOES_ENTITY_EXIST",{candidate.lo,candidate.hi})[0]||native_.call("GET_ENTITY_MODEL",{candidate.lo,candidate.hi})[0]!=model)return fail("Owned candidate identity changed before alignment");
-        const auto actual_player=slot_value<Entity>(native_.call("PLAYER_PED_ID",{}));
-        if(!same(actual_player,current.actor)||native_.call("GET_PLAYER_INDEX",{})[0]!=current.player_index)return fail("Controlled player changed before candidate alignment");
+        for(auto name:{"DOES_ENTITY_EXIST","GET_ENTITY_MODEL","GET_ENTITY_COORDS","PLAYER_PED_ID","GET_PLAYER_INDEX"})if(!native_.available(name))return fail("Owned-candidate position observation is unavailable");
+        const auto exists=native_.checked_call("DOES_ENTITY_EXIST",{candidate.lo,candidate.hi});
+        const auto observed_model=native_.checked_call("GET_ENTITY_MODEL",{candidate.lo,candidate.hi});
+        if(exists.state!=NativeCallState::Returned||observed_model.state!=NativeCallState::Returned)return fail("Owned candidate identity observation failed; no handoff submitted");
+        if(!exists.values[0]||observed_model.values[0]!=model)return fail("Owned candidate identity changed before alignment");
+        const auto player=native_.checked_call("PLAYER_PED_ID",{}),index=native_.checked_call("GET_PLAYER_INDEX",{});
+        if(player.state!=NativeCallState::Returned||index.state!=NativeCallState::Returned)return fail("Current player identity observation failed; no handoff submitted");
+        const auto actual_player=slot_value<Entity>(player.values);
+        if(!same(actual_player,current.actor)||index.values[0]!=current.player_index)return fail("Controlled player changed before candidate alignment");
+        if(q.candidate_pair_verified){
+            const auto player_model=native_.checked_call("GET_ENTITY_MODEL",{actual_player.lo,actual_player.hi});
+            if(player_model.state!=NativeCallState::Returned||player_model.values[0]!=current.model)
+                return fail("Controlled player model changed before candidate pair preparation");
+        }
         if(!attempted_){
             if(!finite(current.position)||now>UINT64_MAX-1500)return fail("Fresh player alignment pose is invalid");
-            anchor_=current;candidate_=candidate;model_=model;deadline_=now+1500;attempted_=true;
-            try{native_.call("SET_ENTITY_COORDS_NO_OFFSET",{candidate.lo,candidate.hi,xy_slot(current.position),fslot(current.position.z),1,0,0,fslot(-1.f)});}
-            catch(...){uncertain_=true;return {PlayerCandidatePoseState::Unknown,{},"Candidate alignment invocation uncertain; never resend"};}
-            return {PlayerCandidatePoseState::Pending,{},"Owned candidate moved once to fresh player position; confirming readback"};
+            anchor_=current;candidate_=candidate;model_=model;started_=now;deadline_=now+1500;attempted_=true;stage_="settling";
         }
         if(!anchor_||!same(candidate,candidate_)||model!=model_||!same(current.actor,anchor_->actor)||current.model!=anchor_->model||current.process_token!=anchor_->process_token||current.player_index!=anchor_->player_index||current.persona!=anchor_->persona)return fail("Player or owned candidate changed during alignment");
-        if(now>=deadline_)return fail("Owned candidate alignment did not settle within1500ms; no handoff submitted");
-        if(!finite(current.position)||distance(current.position,anchor_->position)>1.f)return fail("Player moved more than one metre during candidate alignment; no handoff submitted");
-        const auto point=slot_value<Vec3>(native_.call("GET_ENTITY_COORDS",{candidate.lo,candidate.hi,1}));
-        if(finite(point)&&distance(point,anchor_->position)<=.25f){if(++reads_>=3)return {PlayerCandidatePoseState::Ready,*anchor_,"Owned candidate position confirmed in three fresh reads"};}else reads_=0;
-        return {PlayerCandidatePoseState::Pending,{},"Waiting for exact owned-candidate position; original move is not resent"};
+        if(!finite(current.position)||distance(current.position,anchor_->position)>1.f)return fail("Player moved from the prepared pose; stand still and retry the model switch; no handoff submitted");
+        if(now>=deadline_)return fail("Owned candidate alignment deadline expired; no handoff submitted");
+        if(pair_renewals_&&!q.candidate_pair_verified)return fail("Temporary candidate pair qualification changed; no renewal or handoff");
+        if(uncertain_)return outcome(PlayerCandidatePoseState::Unknown,"Candidate preparation invocation is uncertain; no renewal, resend or deletion");
+        if(q.candidate_pair_verified){
+            if(!native_.checked_calls_available()||!native_.available("SET_ENTITY_NO_COLLISION_ENTITY"))
+                return fail("Qualified temporary candidate collision pair is unavailable");
+            // Exact original ABI: two complete GUID16s plus BOOLtrue. The
+            // wrapper maps true to flag2; the verified consumer clears its
+            // refreshed byte and removes it on an unrefreshed update. Never
+            // use false (persistent mode), either actor's collision flag, or
+            // a freeze tag. Each tick is a new bounded temporary renewal.
+            NativeCallResult pair;
+            try{pair=native_.checked_call("SET_ENTITY_NO_COLLISION_ENTITY",{candidate.lo,candidate.hi,actual_player.lo,actual_player.hi,1});}
+            catch(...){pair.state=NativeCallState::Failed;}
+            pair_state_=pair.state;++pair_renewals_;
+            if(pair.state==NativeCallState::NotSubmitted)return fail("Candidate collision pair was not submitted; no correction or handoff");
+            if(pair.state!=NativeCallState::Returned){uncertain_=true;return outcome(PlayerCandidatePoseState::Unknown,"Candidate collision pair outcome is uncertain; no renewal, correction, handoff or deletion");}
+        }
+        const auto position=native_.checked_call("GET_ENTITY_COORDS",{candidate.lo,candidate.hi,1});
+        if(position.state!=NativeCallState::Returned)return fail("Owned candidate position observation failed; no handoff submitted");
+        const auto point=slot_value<Vec3>(position.values);point_=point;point_observed_=true;
+        if(!finite(point))return fail("Owned candidate position is outside supported coordinates");
+        if(uncertain_)return outcome(PlayerCandidatePoseState::Unknown,"Candidate coordinate invocation is uncertain; read-only recovery, no resend or deletion");
+        // Ordinary SET_ENTITY_COORDS adds the ped model's radius to requested
+        // Z through flag0x8 in59BF440. The separately qualified eight-cell
+        // NO_OFFSET path never supplies that bit: this is an exact ROOT pose,
+        // not a ground-level placement. Keep the existing qualified sandbox
+        // option pattern; never subtract guessed species/model height.
+        // Creation already requested the anchor; allow it to settle first and
+        // require three stable observations before ONE owned-candidate repair.
+        const bool matches=distance(point,anchor_->position)<=.25f&&distance(point,current.position)<=.25f;
+        if(matches){
+            stable_reads_=0;stage_="confirming";
+            if(++reads_>=3)return outcome(PlayerCandidatePoseState::Ready,"Owned candidate pose confirmed in three fresh observations");
+            return outcome(PlayerCandidatePoseState::Pending,"Confirming owned candidate pose");
+        }
+        reads_=0;
+        if(move_attempted_)return outcome(PlayerCandidatePoseState::Pending,"One candidate correction submitted; waiting for strict pose readback, no resend");
+        if(stable_reads_&&distance(point,stable_point_)<=.01f&&distance(current.position,stable_player_)<=.01f)++stable_reads_;
+        else stable_reads_=1;
+        stable_point_=point;stable_player_=current.position;
+        if(stable_reads_<3||!q.motion_verified||!q.candidate_pair_verified||!clock_||!native_.checked_calls_available()||!native_.available("SET_ENTITY_COORDS_NO_OFFSET"))
+            return outcome(PlayerCandidatePoseState::Pending,"Owned candidate is settling; correction requires stable observations, exact root-pose motion and temporary pair qualification");
+        std::uint64_t before{};try{before=std::max(now,clock_());}catch(...){return fail("Fresh candidate correction clock is unavailable");}
+        if(before>UINT64_MAX-1500)return fail("Candidate correction clock overflow");
+        // Identity/model/player were freshly re-read above on this same owning
+        // tick. Mark before invoking; an exception or failed status is unknown.
+        anchor_=current;move_attempted_=true;stage_="coordinate-call";
+        NativeCallResult moved;
+        try{moved=native_.checked_call("SET_ENTITY_COORDS_NO_OFFSET",{candidate.lo,candidate.hi,xy_slot(current.position),fslot(current.position.z),1,0,0,fslot(-1.f)});}
+        catch(...){moved.state=NativeCallState::Failed;}
+        move_state_=moved.state;
+        if(moved.state==NativeCallState::NotSubmitted){stage_="coordinate-not-submitted";return fail("Candidate correction was not submitted; no retry");}
+        // The core's reviewed deferred-navigation lifetime belongs ONLY to the
+        // nine-cell setter. Deferred here is unknown; never borrow its expiry,
+        // replay, delete, or hand off based on elapsed wall-clock time.
+        if(moved.state!=NativeCallState::Returned){uncertain_=true;stage_="coordinate-unknown";return outcome(PlayerCandidatePoseState::Unknown,"Candidate root-pose correction outcome is uncertain; no resend, handoff or deletion");}
+        std::uint64_t after{};try{after=std::max(before,clock_());}catch(...){uncertain_=true;return outcome(PlayerCandidatePoseState::Unknown,"Candidate correction clock failed after submission; no resend or deletion");}
+        if(after>UINT64_MAX-1500){uncertain_=true;return outcome(PlayerCandidatePoseState::Unknown,"Candidate correction clock overflow after submission; no resend or deletion");}
+        deadline_=after+1500;stage_="coordinate-returned";
+        return outcome(PlayerCandidatePoseState::Pending,"One owned-candidate correction requested; waiting for fresh pose readback");
     }
 private:
-    NativePort& native_;std::function<PlayerTransformQualification()> qualification_;std::optional<PlayerTransformSnapshot> anchor_;Entity candidate_{};std::uint64_t model_{},deadline_{};unsigned reads_{};bool attempted_{},uncertain_{};
+    NativePort& native_;std::function<PlayerTransformQualification()> qualification_;std::function<std::uint64_t()> clock_;
+    std::optional<PlayerTransformSnapshot> anchor_;Entity candidate_{};Vec3 point_{},stable_point_{},stable_player_{};
+    std::uint64_t model_{},started_{},deadline_{};unsigned reads_{},stable_reads_{},pair_renewals_{};
+    bool attempted_{},move_attempted_{},uncertain_{},point_observed_{},pair_stopped_{};const char* stage_{"not-started"};NativeCallState move_state_{NativeCallState::Unavailable},pair_state_{NativeCallState::Unavailable};
+    std::string diagnostic(const char* why,const PlayerTransformSnapshot& current,std::uint64_t now)const{
+        std::ostringstream out;out<<why<<"; stage="<<stage_<<" elapsed_ms="<<(attempted_&&now>=started_?now-started_:0)<<" remaining_ms="<<(deadline_>now?deadline_-now:0)<<" move_attempted="<<move_attempted_<<" checked_status="<<static_cast<int>(move_state_);
+        out<<" pair_renewals="<<pair_renewals_<<" pair_status="<<static_cast<int>(pair_state_)<<" pair_stopped="<<pair_stopped_;
+        out<<std::fixed<<std::setprecision(3);const auto xyz=[&](const char* name,Vec3 p){out<<' '<<name<<"=("<<p.x<<','<<p.y<<','<<p.z<<')';};
+        xyz("current",current.position);if(anchor_)xyz("anchor",anchor_->position);
+        if(point_observed_){xyz("candidate",point_);xyz("candidate_minus_current",{point_.x-current.position.x,point_.y-current.position.y,point_.z-current.position.z});out<<" delta_m="<<std::sqrt(distance(point_,current.position));}
+        else out<<" candidate=unobserved";
+        return out.str();
+    }
     static bool same(Entity a,Entity b){return a.lo==b.lo&&a.hi==b.hi;}
     static bool finite(Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&std::abs(p.x)<=100000&&std::abs(p.y)<=100000&&std::abs(p.z)<=100000;}
     static float distance(Vec3 a,Vec3 b){const auto x=a.x-b.x,y=a.y-b.y,z=a.z-b.z;return x*x+y*y+z*z;}
@@ -447,22 +613,30 @@ private:
 class NativePlayerRecreationPort {
 public:
     struct InvocationStatus {
-        bool attempted{},returned{};std::uint64_t result{};std::string stage,message;
+        bool attempted{},returned{},schedule_submitted{};std::uint64_t result{},schedule_correlation{};std::uint32_t schedule_state{};std::string stage,message;
         bool candidate_kind_observed{},candidate_is_ped{};
         bool player_predicate_observed{},player_predicate_value{};
     };
     NativePlayerRecreationPort(const HostApi* api,NativePort& native,MemoryReader read,
         std::function<std::uint64_t()> clock,std::function<PlayerTransformQualification()> qualification,
-        std::function<SpawnHostQualification()> creation_qualification)
-        :native_(native),qualification_(std::move(qualification)),creation_qualification_(std::move(creation_qualification)),observation_(api,native,qualification_),
-         creator_(api,native,std::move(read),creation_qualification_),candidate_pose_(native,qualification_),
+        std::function<SpawnHostQualification()> creation_qualification,std::function<void(std::string)> trace={},PlayerHandoffVmValidator vm_validator={},PlayerHandoffScheduleTransport schedule={})
+        :api_(api),native_(native),read_(std::move(read)),qualification_(std::move(qualification)),creation_qualification_(std::move(creation_qualification)),observation_(api,native,qualification_),
+         creator_(api,native,read_,creation_qualification_),candidate_pose_(native,qualification_,clock),
          adapter_({[this](){return blocker();},[this](){return observation_.snapshot();},creation_hooks(),
-            [this](const auto& before,Entity candidate){return replace(before,candidate);},std::move(clock),
+            [this](const auto& before,Entity candidate){return replace(before,candidate);},clock,
             [this](){const auto q=qualification_?qualification_():PlayerTransformQualification{};return q.process_token;},
-            [this](){return invocation_.message;},[this](const auto& current,Entity candidate,auto model,auto now){return candidate_pose_.prepare(current,candidate,model,now);}}){}
+            [this](){return invocation_.message;},[this](const auto& current,Entity candidate,auto model,auto now){return candidate_pose_.prepare(current,candidate,model,now);},[this](){return candidate_pose_.cleanup_ready();}}),trace_(std::move(trace)),vm_validator_(std::move(vm_validator)),schedule_(std::move(schedule)),clock_(std::move(clock)){}
     PlayerTransformHooks hooks(){
         auto hooks=adapter_.hooks();const auto request=hooks.request_model;
-        hooks.request_model=[this,request](auto model){invocation_={};candidate_pose_.reset();return request(model);};
+        const auto reconcile=hooks.reconcile;hooks.reconcile=[this,reconcile](auto now){poll_scheduled();if(reconcile)reconcile(now);};
+        hooks.submission_refused=[this](){return invocation_.schedule_submitted&&schedule_.receipt().state==PlayerHandoffScheduleState::Refused;};
+        hooks.request_model=[this,request](auto model){invocation_={};candidate_pose_.reset();
+            const auto current=observation_.snapshot();
+            if(current&&canonical_persona(current->persona)){
+                if(!original_){original_=*current;if(!original_valid(*original_)){original_.reset();return false;}}
+                if(!original_valid(*original_))return false;
+            }
+            return request(model);};
         hooks.owned_confirmation_required=true;
         hooks.confirm_owned_player=[this](const PlayerTransformSnapshot& before,const PlayerTransformSnapshot& current,auto model){
             const auto q=qualification_?qualification_():PlayerTransformQualification{};
@@ -480,13 +654,38 @@ public:
             }
             return true;
         };
+        hooks.validate_existing=[this](const auto& target){return original_&&same_snapshot_identity(target,*original_)&&original_valid(target);};
+        hooks.submit_existing=[this](const auto& before,const auto& target){
+            if(!original_||!same_snapshot_identity(target,*original_)||!original_valid(target))return PlayerTransformSubmission::Refused;
+            return replace(before,target.actor,true,true);
+        };
+        hooks.confirm_existing=[this](const auto& target,const auto& current){
+            if(!same_snapshot_identity(target,current)||!original_valid(target))return false;
+            const auto q=qualification_();if(!q.player_predicate_verified)return false;
+            const auto r=native_.checked_call("IS_PED_A_PLAYER",{current.actor.lo,current.actor.hi});
+            return r.state==NativeCallState::Returned&&(r.values[0]&255)!=0;
+        };
         return hooks;
     }
+    const std::optional<PlayerTransformSnapshot>& original_player()const{return original_;}
+    bool original_available(){try{
+        original_preserved_=false;
+        if(!original_){original_reason_="No canonical original body was captured";return false;}
+        if(!original_valid(*original_))return false;
+        const auto current=native_.checked_call("PLAYER_PED_ID",{});
+        if(current.state==NativeCallState::Returned){const auto actor=slot_value<Entity>(current.values);original_preserved_=actor&&(actor.lo!=original_->actor.lo||actor.hi!=original_->actor.hi);}
+        return true;
+    }catch(...){original_reason_="Original-body readback did not complete; no return authority";return false;}}
+    // Snapshot flag refreshed by original_available; no duplicate catalog or
+    // actor scan while serializing the same status response.
+    bool original_preserved()const{return original_preserved_;}
+    const std::string& original_reason()const{return original_reason_;}
     PlayerRecreationStatus status()const{return adapter_.status();}
     const InvocationStatus& invocation_status()const{return invocation_;}
     std::string blocker()const{
         const auto q=qualification_?qualification_():PlayerTransformQualification{};
         if(!q.recreation_verified)return "Original player-actor replacement and cleanup contracts are not qualified";
+        if(!schedule_.ready())return "Qualified native player-update scheduling is unavailable; no immediate handoff fallback";
         const auto creation=creation_qualification_?creation_qualification_():SpawnHostQualification{};
         if(!q.process_token||creation.process_token!=q.process_token)return "Creation and player replacement belong to different process qualifications";
         if(const auto why=observation_.observation_blocker();!why.empty())return why;
@@ -495,18 +694,61 @@ public:
         return {};
     }
 private:
-    NativePort& native_;std::function<PlayerTransformQualification()> qualification_;std::function<SpawnHostQualification()> creation_qualification_;
+    const HostApi* api_{};NativePort& native_;MemoryReader read_;std::function<PlayerTransformQualification()> qualification_;std::function<SpawnHostQualification()> creation_qualification_;
     NativePlayerTransformPort observation_;HostSpawnAdapter creator_;NativePlayerCandidatePose candidate_pose_;PlayerRecreationAdapter adapter_;
     InvocationStatus invocation_;
+    std::optional<PlayerTransformSnapshot> original_;Entity original_reference_{};bool original_preserved_{};std::string original_reason_{"No canonical original body was captured"};
+    static bool canonical_persona(std::uint32_t persona){return persona==0xd058819fu||persona==0x072b3ff4u;}
+    static bool same_snapshot_identity(const PlayerTransformSnapshot& a,const PlayerTransformSnapshot& b){return a.actor.lo==b.actor.lo&&a.actor.hi==b.actor.hi&&a.process_token==b.process_token&&a.model==b.model&&a.player_index==b.player_index&&a.persona==b.persona;}
+    bool original_valid(const PlayerTransformSnapshot& target){
+        const auto q=qualification_?qualification_():PlayerTransformQualification{};
+        auto reject=[&](const char* why){original_reason_=why;return false;};
+        if(!q.story_identity_verified||!q.process_verified||!q.observation_verified||q.process_token!=target.process_token||!canonical_persona(target.persona)||!native_.checked_calls_available())return reject("Canonical story/process read qualification is unavailable");
+        auto read=[&](std::string_view name,std::initializer_list<std::uint64_t> args){
+            if(!native_.available(name))throw std::runtime_error("Original-body read unavailable");const auto r=native_.checked_call(name,args);
+            if(r.state!=NativeCallState::Returned)throw std::runtime_error("Original-body read did not return");return r.values;
+        };
+        const auto ref=slot_value<Entity>(read("VI_GET_PERSISTENT_CHARACTER",{target.persona}));
+        if(!ref||(original_reference_&&(ref.lo!=original_reference_.lo||ref.hi!=original_reference_.hi)))return reject("Captured persistent-character reference changed or disappeared");
+        if(!(read("_IS_PERSISTENT_CHARACTER_VALID",{ref.lo,ref.hi})[0]&255)||static_cast<std::uint32_t>(read("VI_GET_PERSCHAR_CHARACTER_HASH",{ref.lo,ref.hi})[0])!=target.persona)return reject("Persistent-character persona no longer matches the captured original");
+        const auto ped=slot_value<Entity>(read("_GET_PERSCHAR_PED_INDEX",{ref.lo,ref.hi}));
+        if(ped.lo!=target.actor.lo||ped.hi!=target.actor.hi||!(read("DOES_ENTITY_EXIST",{ped.lo,ped.hi})[0]&255)||!(read("IS_ENTITY_A_PED",{ped.lo,ped.hi})[0]&255)||read("GET_ENTITY_MODEL",{ped.lo,ped.hi})[0]!=target.model)return reject("Original body retired, changed model or no longer matches canonical registration");
+        const auto health=read("GET_ENTITY_HEALTH",{ped.lo,ped.hi})[0];if(!health||health>100000||!api_||!api_->entity_ptr||!api_->entity_ptr(&ped))return reject("Original body is dead or no longer registered");
+        const auto again=slot_value<Entity>(read("_GET_PERSCHAR_PED_INDEX",{ref.lo,ref.hi}));
+        const auto final_ref=slot_value<Entity>(read("VI_GET_PERSISTENT_CHARACTER",{target.persona}));
+        const auto after=qualification_();if(after.process_token!=q.process_token||!after.story_identity_verified||!after.process_verified||again.lo!=ped.lo||again.hi!=ped.hi||final_ref.lo!=ref.lo||final_ref.hi!=ref.hi)return reject("Canonical body or qualification changed during original-body observation");
+        if(!original_reference_)original_reference_=ref;
+        original_reason_="Exact original body is alive and matches its canonical persistent reference";return true;
+    }
+    std::function<void(std::string)> trace_;PlayerHandoffVmValidator vm_validator_;
+    PlayerHandoffScheduleClient schedule_;std::function<std::uint64_t()> clock_;
+    void poll_scheduled(){
+        if(!invocation_.schedule_submitted||invocation_.returned)return;
+        schedule_.poll();const auto& result=schedule_.receipt();invocation_.schedule_state=static_cast<std::uint32_t>(result.state);
+        if(result.state==PlayerHandoffScheduleState::Returned){invocation_.attempted=invocation_.returned=true;invocation_.result=result.value;
+            invocation_.stage="scheduled-node-returned";invocation_.message="Original player-update node returned; waiting for exact current-player confirmation";
+        }else if(result.state==PlayerHandoffScheduleState::Refused){adapter_.scheduled_refused_before_invocation();invocation_.stage="scheduled-node-refused";invocation_.message="Original player-update node refused before invocation; no handoff occurred";}
+        else{if(result.state==PlayerHandoffScheduleState::Executing)invocation_.attempted=true;invocation_.stage=result.state==PlayerHandoffScheduleState::Unknown?"scheduled-outcome-unknown":"scheduled-node-pending";invocation_.message="Waiting for the correlated native player-update node; no repeat or immediate fallback";}
+    }
+    void handoff_journal(const char* phase,const PlayerTransformSnapshot& expected,Entity candidate,PlayerHandoffProbeContext context)noexcept{
+        if(!trace_)return;
+        try{
+            const auto fresh=[this](){const auto q=qualification_?qualification_():PlayerTransformQualification{};
+                return q.process_verified&&q.recreation_verified?PlayerHandoffProbeContext{q.process_token,q.title_base}:PlayerHandoffProbeContext{};};
+            trace_(player_handoff_probe_trace(phase,probe_player_handoff(api_,read_,context,expected.actor,candidate,fresh)));
+        }catch(...){/* Diagnostics never replace a handoff result or exception. */}
+    }
     SpawnHooks creation_hooks(){
         auto hooks=creator_.hooks();auto request=hooks.request_model;
         hooks.request_model=[this,request](auto model){return blocker().empty()&&native_.call("IS_MODEL_A_PED",{model})[0]&&request(model);};
         return hooks;
     }
-    PlayerTransformSubmission replace(const PlayerTransformSnapshot& expected,Entity candidate){
+    PlayerTransformSubmission replace(const PlayerTransformSnapshot& expected,Entity candidate,bool retire_previous=true,bool existing=false){
         invocation_={};
         auto refused=[this](const char* stage,std::string why){invocation_.stage=stage;invocation_.message=std::move(why);return PlayerTransformSubmission::Refused;};
         if(const auto why=blocker();!why.empty())return refused("qualification-refused",why);
+        if(existing&&(!original_||!original_valid(*original_)||candidate.lo!=original_->actor.lo||candidate.hi!=original_->actor.hi))return refused("original-body-refused","Captured original body no longer matches its canonical registration");
+        if(original_&&same_snapshot_identity(expected,*original_))retire_previous=false;
         auto current=observation_.snapshot();
         if(!current||current->process_token!=expected.process_token||current->player_index!=expected.player_index||
             current->persona!=expected.persona||current->model!=expected.model||current->actor.lo!=expected.actor.lo||current->actor.hi!=expected.actor.hi)
@@ -519,11 +761,28 @@ private:
             if(!invocation_.candidate_is_ped)return refused("candidate-not-ped","Prepared GUID does not resolve as a ped in the qualified entity-kind predicate; no handoff submitted");
         }
         // Installed wrapper: index byte, GUID16, three booleans. Zero selects
-        // the ordinary transfer branches; no story-character identifier or
-        // direct actor/global-pointer write is supplied by the addon.
-        invocation_.attempted=true;invocation_.stage="invocation-started";
-        invocation_.message="Original handoff invocation started; outcome not yet observed";
-        const auto result=native_.call("_CHANGE_PLAYER_TO_PED",{expected.player_index,candidate.lo,candidate.hi,0,0,0})[0];
+        // the existing transfer branches. Preserve only the exact captured
+        // canonical body; generated bodies use normal deferred retirement.
+        // No custom deletion, new-body creation or pose write on return.
+        invocation_.stage="preparing-schedule";
+        invocation_.message="Preparing one native player-update schedule; no handoff invoked from this callback";
+        if(trace_)trace_("Player handoff entering: candidate="+std::to_string(candidate.lo)+":"+std::to_string(candidate.hi)+" old="+std::to_string(expected.actor.lo)+":"+std::to_string(expected.actor.hi));
+        const PlayerHandoffProbeContext journal_context{expected.process_token,q.title_base};
+        handoff_journal("before-schedule",expected,candidate,journal_context);
+        const auto target_model=native_.checked_call("GET_ENTITY_MODEL",{candidate.lo,candidate.hi});
+        if(target_model.state!=NativeCallState::Returned||!target_model.values[0]){invocation_.attempted=false;return refused("target-model-refused","Target model observation failed before scheduling");}
+        PlayerHandoffScheduleRequest request;request.process_token=expected.process_token;request.correlation=next_player_handoff_correlation(clock_?clock_():0);
+        request.expected_actor=expected.actor;request.expected_model=expected.model;request.expected_index=expected.player_index;request.expected_persona=expected.persona;
+        request.target=candidate;request.target_model=target_model.values[0];request.flags[2]=retire_previous?1u:0u;request.target_persona=existing&&original_?original_->persona:0;
+        invocation_.schedule_correlation=request.correlation;
+        if(!schedule_.submit(request)){invocation_.attempted=false;return refused("schedule-unavailable","No player-update request was accepted; no immediate fallback");}
+        invocation_.schedule_submitted=true;poll_scheduled();
+        const auto& call=schedule_.receipt();
+        if(call.state==PlayerHandoffScheduleState::Refused){invocation_.attempted=false;return refused("schedule-refused","Player-update schedule refused before invocation");}
+        if(call.state!=PlayerHandoffScheduleState::Returned)return PlayerTransformSubmission::Attempted;
+        handoff_journal("after-scheduled",expected,candidate,journal_context);
+        const auto result=static_cast<std::uint64_t>(call.value);
+        if(trace_)trace_("Player handoff returned: "+std::to_string(result));
         invocation_.returned=true;invocation_.result=result;
         if(result){invocation_.stage="invocation-returned-nonzero";invocation_.message="Handoff invocation returned nonzero; waiting for current-player readback";return PlayerTransformSubmission::Attempted;}
         current=observation_.snapshot();

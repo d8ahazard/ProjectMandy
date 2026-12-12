@@ -43,15 +43,15 @@
       "source": "LICENSE"
     },
     {
-      "bytes": 5711,
+      "bytes": 6581,
       "path": "NOTICE.txt",
-      "sha256": "fae07cb9e7a4b2f7a3c2b4de3915d0b697e78a3b32532a76fe08de9767d3b439",
+      "sha256": "653f8922c86483029c4b706722ca9c22ae8225d9c946beb00b588738ce7d6781",
       "source": "NOTICE.txt"
     },
     {
-      "bytes": 12868,
+      "bytes": 16051,
       "path": "README.md",
-      "sha256": "c921201cc230d15e2699c60a162f1ec46fa2b068bb498c3ecb9c391218113df4",
+      "sha256": "ac6a481f08fcb55c30a167ea7fea71682c2f266b2a8ae55269711f8fafdcb23a",
       "source": "README.md"
     },
     {
@@ -79,9 +79,9 @@
       "source": "adapters/larp/README.md"
     },
     {
-      "bytes": 8296,
+      "bytes": 11966,
       "path": "adapters/larp/addon_pad.rs",
-      "sha256": "674e34d00ffc25c68d0335b0abb304a1299f810425be0c5afff49b9512c204c3",
+      "sha256": "7a155c998f8fcdef161243335ee0b6ebe8ce37fff788e44639349b582378d2a3",
       "source": "runtime/engines/larp/crates/larp-hle/src/modules/gameinput/addon_pad.rs"
     },
     {
@@ -157,9 +157,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 62246,
+      "bytes": 67268,
       "path": "distribution/public-source-files.json",
-      "sha256": "59ff63138b63d02fe4dabcce5f3367ea971b15696e65362ed1a36eefb27a66e2",
+      "sha256": "8d328388006a4754dbb5ca17c4cdd8ee0df8fc33bb9db023d1ad1afe417ff0f7",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -205,9 +205,9 @@
       "source": "docs/GETTING_STARTED.md"
     },
     {
-      "bytes": 4506,
+      "bytes": 5485,
       "path": "docs/KNOWN_ISSUES.md",
-      "sha256": "9241f689ab8bbc4beab45a73d6321b58d1864f7f6d1efd83f7ffb5d29b1cf708",
+      "sha256": "e268c3feddb402d049543f0ddf906c08eb5d6b802b02c989253146fcf2f44b18",
       "source": "docs/KNOWN_ISSUES.md"
     },
     {
@@ -259,9 +259,9 @@
       "source": "docs/PUBLIC_PORTABLE_PACKAGE.md"
     },
     {
-      "bytes": 4723,
+      "bytes": 8490,
       "path": "docs/SANDBOX_CONTROLS.md",
-      "sha256": "505cc77985d7ac5e873b5ab6caac8f510b100fcb99ab39da9c1b97ba588383d2",
+      "sha256": "65d1734ad56987770d42c7b7a00135d8d3ba51ca3ef1f2c2edc0c824b7533227",
       "source": "docs/SANDBOX_CONTROLS.md"
     },
     {
@@ -275,6 +275,12 @@
       "path": "docs/SAVE_CONTAINER_SIZE_CONTRACT.md",
       "sha256": "25db5b628c5fd8eb48c57db2707dfc42adb7380ec9a5a1514d045844c1229535",
       "source": "docs/SAVE_CONTAINER_SIZE_CONTRACT.md"
+    },
+    {
+      "bytes": 3853,
+      "path": "docs/SCHEDULED_PLAYER_HANDOFF.md",
+      "sha256": "f21818cfce60ad0aa4d3dfc906d756248a20805bf6cbae2e19fc37a6c9f4a4dc",
+      "source": "docs/SCHEDULED_PLAYER_HANDOFF.md"
     },
     {
       "bytes": 11103,
@@ -319,9 +325,9 @@
       "source": "docs/sdk/CREATOR_QUICKSTART.md"
     },
     {
-      "bytes": 2179,
+      "bytes": 2815,
       "path": "docs/sdk/LIVE_ADAPTER.md",
-      "sha256": "101f4bf3b639648cc82a83a31241a95fc2fcafb2be91c8e2d6dceec9ec46fde1",
+      "sha256": "cbcb40bf23ca68838881889a1b2a89649cb6df29adb7544529b4c869d7f2ec9c",
       "source": "docs/sdk/LIVE_ADAPTER.md"
     },
     {
@@ -1069,16 +1075,34 @@
       "source": "src/appearance/wardrobe_bridge.hpp"
     },
     {
-      "bytes": 12575,
+      "bytes": 13989,
       "path": "src/features/item_thunk_host.cpp",
-      "sha256": "bb9e7b9add67ba7f2e2f6d7c13212c12fc9056a01d798dd89a0da85b1741d600",
+      "sha256": "04f7bf039622bc628e13500a6e567310c481d867ecf8f9b0fe0acf670ae66880",
       "source": "src/features/item_thunk_host.cpp"
     },
     {
-      "bytes": 1119,
+      "bytes": 1418,
       "path": "src/features/item_thunk_host.hpp",
-      "sha256": "b62ec5c9d5bf11da0014d4c60dfdd6260180eccde6a701dc32a6364023b3d7b9",
+      "sha256": "7119952f0b632c180adf4f9156289c47b1f8dfb134c392c7e78867a323c27e72",
       "source": "src/features/item_thunk_host.hpp"
+    },
+    {
+      "bytes": 14917,
+      "path": "src/features/player_handoff_schedule_host.cpp",
+      "sha256": "5039e64936a40ef9c4ad944ef88909f1a83bced2dabae8c2392eff1f35446ff3",
+      "source": "src/features/player_handoff_schedule_host.cpp"
+    },
+    {
+      "bytes": 995,
+      "path": "src/features/player_handoff_schedule_host.hpp",
+      "sha256": "721e333f90d5f193d99fe38cde32f9958e809bbad60d46b8ac0fbe0e2cd96120",
+      "source": "src/features/player_handoff_schedule_host.hpp"
+    },
+    {
+      "bytes": 4977,
+      "path": "src/features/player_handoff_schedule_queue.hpp",
+      "sha256": "6f35d70214e2e226615077e3b3a7403c0285d2d61c90f8a154cf9ecdcf6bdebe",
+      "source": "src/features/player_handoff_schedule_queue.hpp"
     },
     {
       "bytes": 9148,
@@ -1129,9 +1153,9 @@
       "source": "src/features/vehicle_task_lookup.hpp"
     },
     {
-      "bytes": 6865,
+      "bytes": 7208,
       "path": "src/host/host.cpp",
-      "sha256": "34dd0ecb7bac8fe7c0922868f3c105ca926f3ac7e06eba87b99e2246c11bc47a",
+      "sha256": "da31aabd29bb77903e504b210d9f64ff7b61a51e99829859418a854b9a891ca2",
       "source": "src/host/host.cpp"
     },
     {
@@ -1147,9 +1171,9 @@
       "source": "src/trainer/actor_target.hpp"
     },
     {
-      "bytes": 7058,
+      "bytes": 9298,
       "path": "src/trainer/air_dash.hpp",
-      "sha256": "7869c8bb184ce4aabcef93fa8d86dea15f04d152329bb337fcef480ddd991147",
+      "sha256": "ad88c5aeb769236480252c0c677bc14e3d70aee6b99c186a670de5cad1996d29",
       "source": "src/trainer/air_dash.hpp"
     },
     {
@@ -1159,9 +1183,21 @@
       "source": "src/trainer/air_steering.hpp"
     },
     {
-      "bytes": 8054,
+      "bytes": 18567,
+      "path": "src/trainer/animal_attack.hpp",
+      "sha256": "1683a616c16f3cc5eaedb35bcd8e264c1663c54f27c3328c13f4ad4bc3418bff",
+      "source": "src/trainer/animal_attack.hpp"
+    },
+    {
+      "bytes": 17793,
+      "path": "src/trainer/animal_combat.hpp",
+      "sha256": "6948d41f63f2f340394a104163370901628b6650be930a08846dcd8a9fb09b56",
+      "source": "src/trainer/animal_combat.hpp"
+    },
+    {
+      "bytes": 8926,
       "path": "src/trainer/animal_loadout.hpp",
-      "sha256": "c400535661ecd132704d7fb416af3dd8c40347a6afb5b3b6776b15fd7555ab0d",
+      "sha256": "26bc4e60c2a3c3acf18ba0045b6b3cf4380e21ec0e04eb1b2f65c4177514d32b",
       "source": "src/trainer/animal_loadout.hpp"
     },
     {
@@ -1213,15 +1249,21 @@
       "source": "src/trainer/body_detail.hpp"
     },
     {
-      "bytes": 13670,
+      "bytes": 19791,
+      "path": "src/trainer/camera_aim.hpp",
+      "sha256": "ae621753f91e13c203fbb926859d68e87d11c9be2e5b250ecb354a55e8de9fd8",
+      "source": "src/trainer/camera_aim.hpp"
+    },
+    {
+      "bytes": 22307,
       "path": "src/trainer/camera_target_probe.hpp",
-      "sha256": "075266fde7c9af3dc906ee588af75f64fd3e2fee49ed5760f7326380c3f83793",
+      "sha256": "c96f6d155fbdb0213da45fc5db5eac2b68b76801d86d5fa45e3b5de89a68a5ea",
       "source": "src/trainer/camera_target_probe.hpp"
     },
     {
-      "bytes": 48372,
+      "bytes": 48814,
       "path": "src/trainer/catalogue_features.hpp",
-      "sha256": "af8546626459e025ae34c7ffebb3a3c3b4db7ccfb1b665fff2574e113b5781b1",
+      "sha256": "3b42d48b6694b0854a77d69d629ea8e46dc53bf976ecfc38fababcfde419e3f0",
       "source": "src/trainer/catalogue_features.hpp"
     },
     {
@@ -1237,15 +1279,15 @@
       "source": "src/trainer/clothing_leaf_port.hpp"
     },
     {
-      "bytes": 27917,
+      "bytes": 28411,
       "path": "src/trainer/composition.hpp",
-      "sha256": "50fb1564fd9c871d4e5dc7294a3576baa4bf8e7e1bb0db9a7f2a34330e8cb9d4",
+      "sha256": "ff33304e08aee17691f5b44e3807ec19b558a7c32da06517ae57214f48849b21",
       "source": "src/trainer/composition.hpp"
     },
     {
-      "bytes": 8020,
+      "bytes": 8185,
       "path": "src/trainer/composition_assets.hpp",
-      "sha256": "960ef7f0d604157a2cec48837a4a8ce0f128bad0ec3f0fa43b53f29e621613cf",
+      "sha256": "14b42d25a655c3d783ed1f0b2e3b0d032b8d1a3c27d4601ec5b7edb643c58f3a",
       "source": "src/trainer/composition_assets.hpp"
     },
     {
@@ -1261,9 +1303,15 @@
       "source": "src/trainer/composition_session.hpp"
     },
     {
-      "bytes": 1440,
+      "bytes": 17481,
+      "path": "src/trainer/control_hints.hpp",
+      "sha256": "a8681d519b6e659da7bc3b4fa9dd79ce6fc049a419edb4c49bf7d81383b8ca42",
+      "source": "src/trainer/control_hints.hpp"
+    },
+    {
+      "bytes": 1848,
       "path": "src/trainer/diagnostic_action_lease.hpp",
-      "sha256": "b74e23d4b89a94775ac914b4ba9b3b58dc1bdaddde5b59afd5405de5a8951326",
+      "sha256": "235415d65b8eb9757f2d69f4205a9810162579f6e583dda5abbb180a471f0f9f",
       "source": "src/trainer/diagnostic_action_lease.hpp"
     },
     {
@@ -1285,22 +1333,28 @@
       "source": "src/trainer/feature_job_gate.hpp"
     },
     {
-      "bytes": 21618,
+      "bytes": 29387,
       "path": "src/trainer/feature_qualification.hpp",
-      "sha256": "f346104245bb1826e4ab0a66c558928d69fa9aec311bd236b2c12628a4e4a745",
+      "sha256": "57e00ffc5625dec604861a364f11bb04de83b12a86c8b63dcf6778a37f083de3",
       "source": "src/trainer/feature_qualification.hpp"
     },
     {
-      "bytes": 14413,
+      "bytes": 16100,
       "path": "src/trainer/force_blast.hpp",
-      "sha256": "d2e791b6be49eac510f873d6b63b946bf7abbfde31bb255c0426af388f0bf4b6",
+      "sha256": "bd30979d037290b07fd60d693abd821036c599fa7c81d3cf977798e4d32c8294",
       "source": "src/trainer/force_blast.hpp"
     },
     {
-      "bytes": 2819,
+      "bytes": 3521,
       "path": "src/trainer/force_blast_native.hpp",
-      "sha256": "e117e33f278d164d320dd28c22fd3063d4a0d57030caac2d43a6df5e1a7e825d",
+      "sha256": "eb9e2c583e48c53b51cd1e75c35543126f8b6e742de9f31d08efb449a48f91fc",
       "source": "src/trainer/force_blast_native.hpp"
+    },
+    {
+      "bytes": 15935,
+      "path": "src/trainer/force_slam.hpp",
+      "sha256": "e95034dcca63f9d00123918c63b028418e07b83a3f36d0dc4a00e64ae3e61660",
+      "source": "src/trainer/force_slam.hpp"
     },
     {
       "bytes": 3852,
@@ -1309,9 +1363,9 @@
       "source": "src/trainer/frontend_cancel.hpp"
     },
     {
-      "bytes": 3504,
+      "bytes": 3824,
       "path": "src/trainer/gameplay_controls_hud.hpp",
-      "sha256": "9c758174dce8ec5cb34ad16592e65ada610d87e65476a84db94272338b80cc31",
+      "sha256": "d4127c55dcfd6fa4120ecab2445dacf1d66c2bc659adfbed5ea0495252b41408",
       "source": "src/trainer/gameplay_controls_hud.hpp"
     },
     {
@@ -1327,9 +1381,9 @@
       "source": "src/trainer/garment_controller.hpp"
     },
     {
-      "bytes": 6728,
+      "bytes": 8944,
       "path": "src/trainer/host_abi.hpp",
-      "sha256": "c2cb8234a5bd159dfdfa4c41257c62b8261cebf717b3956774432c95ac0f4437",
+      "sha256": "f5104f2e37aeb2a986855bd17de9398be3a205d0cec6e7600309ae7ed4aaae5e",
       "source": "src/trainer/host_abi.hpp"
     },
     {
@@ -1349,6 +1403,12 @@
       "path": "src/trainer/json.hpp",
       "sha256": "6881deb6df60b8602f7be6b314ad66c0832524eefc97de5aae7b70b674027040",
       "source": "src/trainer/json.hpp"
+    },
+    {
+      "bytes": 9158,
+      "path": "src/trainer/keyboard_bindings.hpp",
+      "sha256": "549b691cd7457a1294f0d6eaa4d283daf7ff76885e9c98899991f816019716a1",
+      "source": "src/trainer/keyboard_bindings.hpp"
     },
     {
       "bytes": 3949,
@@ -1399,9 +1459,15 @@
       "source": "src/trainer/menu_presentation.hpp"
     },
     {
-      "bytes": 5462,
+      "bytes": 605,
+      "path": "src/trainer/native_control_hints.hpp",
+      "sha256": "09f6f9fdc6aaa7093aed60015fd2021b5b813018f5a8309ca07b5c3520e14bb8",
+      "source": "src/trainer/native_control_hints.hpp"
+    },
+    {
+      "bytes": 13175,
       "path": "src/trainer/native_gameplay_prompts.hpp",
-      "sha256": "bc6e468497df88b1498557f91a30036099a241a413db6a63ec23b219d4f26e69",
+      "sha256": "7667dee60d46bf1e5aba39ede346d5ba59fc9b8d7bdc3c2069ba16fbda976120",
       "source": "src/trainer/native_gameplay_prompts.hpp"
     },
     {
@@ -1417,6 +1483,18 @@
       "source": "src/trainer/native_menu_view.hpp"
     },
     {
+      "bytes": 1886,
+      "path": "src/trainer/native_prompt_context.hpp",
+      "sha256": "ec501469ab8c4d97fe8df715c758b6ed89ead5c27529559f06cf6e23ee37c4f2",
+      "source": "src/trainer/native_prompt_context.hpp"
+    },
+    {
+      "bytes": 4928,
+      "path": "src/trainer/native_prompt_readback.hpp",
+      "sha256": "b33f2e32ece1b3d53c5c12fe3ab1af77df30666ac6a2f9691da770b55147eab6",
+      "source": "src/trainer/native_prompt_readback.hpp"
+    },
+    {
       "bytes": 4226,
       "path": "src/trainer/native_subject_profile.hpp",
       "sha256": "8673da9b1971cca67ce7415f68b2c3662323c42f1cee690001f4ac90a5fba04d",
@@ -1429,10 +1507,22 @@
       "source": "src/trainer/native_trainer_input.hpp"
     },
     {
-      "bytes": 28308,
+      "bytes": 33979,
       "path": "src/trainer/navigation.hpp",
-      "sha256": "6f64659d02dfff302913c63ed9b57297ba7fdee5c06edc34788e3e9cbbb2f005",
+      "sha256": "7106728426653d15f10dc0f0d6d698fabffdfe9615992e7660a3c9e5acda66ca",
       "source": "src/trainer/navigation.hpp"
+    },
+    {
+      "bytes": 6255,
+      "path": "src/trainer/nearby_doors.hpp",
+      "sha256": "dfa1f061cacde66575cd71bc9458975f4e209ece65cb8e2afc0303cb8e763cf6",
+      "source": "src/trainer/nearby_doors.hpp"
+    },
+    {
+      "bytes": 13422,
+      "path": "src/trainer/neo_flight.hpp",
+      "sha256": "22bfeb4d927bba02a2b604e10602bb38688542de05faf400deeabcc80772c44e",
+      "source": "src/trainer/neo_flight.hpp"
     },
     {
       "bytes": 13878,
@@ -1471,9 +1561,9 @@
       "source": "src/trainer/ped_detach_preparation.hpp"
     },
     {
-      "bytes": 4232,
+      "bytes": 5274,
       "path": "src/trainer/ped_physics_preparation.hpp",
-      "sha256": "6e001a75541780a28d72b42771b7d250ae3e6e4e9a52ccc93bf25f1efc9747a8",
+      "sha256": "f0ce6eb73403ab1bc17b725bc2767356c22028db682e0e0e0997682d46e7be81",
       "source": "src/trainer/ped_physics_preparation.hpp"
     },
     {
@@ -1489,9 +1579,27 @@
       "source": "src/trainer/physics_impulse.hpp"
     },
     {
-      "bytes": 41609,
+      "bytes": 14708,
+      "path": "src/trainer/player_handoff_probe.hpp",
+      "sha256": "7bfdf4f767d314d3fea94718b9a06488a6c93d81a3a9157f3270a9cc31ea320c",
+      "source": "src/trainer/player_handoff_probe.hpp"
+    },
+    {
+      "bytes": 5002,
+      "path": "src/trainer/player_handoff_schedule.hpp",
+      "sha256": "372b236eef3010841826fac1241cacf1baf16bf42086244ba57c93d71964f968",
+      "source": "src/trainer/player_handoff_schedule.hpp"
+    },
+    {
+      "bytes": 4052,
+      "path": "src/trainer/player_handoff_vm.hpp",
+      "sha256": "702dcb4e98b64be5d4b5e279b19e41e541372f35baf53642dc891f35f98ca62c",
+      "source": "src/trainer/player_handoff_vm.hpp"
+    },
+    {
+      "bytes": 67904,
       "path": "src/trainer/player_transform.hpp",
-      "sha256": "a43d3c3ab7d4b7bac760160114bb6ad77a1dfd7faa1ca3cd90b540dfd4f8ba4a",
+      "sha256": "0762552ca4f3a6df5edd0deed3c254ee5b987d63a40f815d2327ae7fe5569076",
       "source": "src/trainer/player_transform.hpp"
     },
     {
@@ -1501,16 +1609,40 @@
       "source": "src/trainer/player_wardrobe.hpp"
     },
     {
-      "bytes": 315637,
+      "bytes": 433265,
       "path": "src/trainer/plugin.cpp",
-      "sha256": "7d8cedfa69202eeaa9fdf5e2345f7f831c0b9b483074bfb3d03955c95f5f46a1",
+      "sha256": "4eda098a04ddf3cef037ebce5846909f14c49c57b3b96b5fec6b85d415bd0b97",
       "source": "src/trainer/plugin.cpp"
+    },
+    {
+      "bytes": 4508,
+      "path": "src/trainer/power_bindings.hpp",
+      "sha256": "77af3e8051dcce880e018f0d342fbdd52070b14433dd31f3545f1f7244cea915",
+      "source": "src/trainer/power_bindings.hpp"
+    },
+    {
+      "bytes": 2883,
+      "path": "src/trainer/power_contact.hpp",
+      "sha256": "e234ca2bc78dc1d7419e023e318d62d384e243c307b63c7ab886309bef535299",
+      "source": "src/trainer/power_contact.hpp"
+    },
+    {
+      "bytes": 8697,
+      "path": "src/trainer/power_crime.hpp",
+      "sha256": "fb271b3cdb085f4873e03c1f4af16dea6382bf9e3a69fb92ef032d84af8342ba",
+      "source": "src/trainer/power_crime.hpp"
     },
     {
       "bytes": 906,
       "path": "src/trainer/power_session.hpp",
       "sha256": "0034d49ed7e06d4a4b40901d1a015714bb3904c7529beea542c383b8320d4471",
       "source": "src/trainer/power_session.hpp"
+    },
+    {
+      "bytes": 3463,
+      "path": "src/trainer/powers_kit.hpp",
+      "sha256": "e166cc52a1bd2d0772ffaf24099203aa6aea34716a26895ddf6a713d6cf232ca",
+      "source": "src/trainer/powers_kit.hpp"
     },
     {
       "bytes": 9233,
@@ -1523,6 +1655,12 @@
       "path": "src/trainer/prop_activation.hpp",
       "sha256": "0f794b38afe2af1429561d5ea093f293c6bd2d4634a7abae4c33ee294488b03b",
       "source": "src/trainer/prop_activation.hpp"
+    },
+    {
+      "bytes": 6597,
+      "path": "src/trainer/protected_story_actors.hpp",
+      "sha256": "baaf0da7a7c7094bde255ecd735da79ff0dad44be37fc35ee3941b8501325943",
+      "source": "src/trainer/protected_story_actors.hpp"
     },
     {
       "bytes": 752,
@@ -1543,10 +1681,28 @@
       "source": "src/trainer/replacement_profile.hpp"
     },
     {
+      "bytes": 8112,
+      "path": "src/trainer/replacement_source_reacquisition.hpp",
+      "sha256": "d19a83f786a5f28b83283341b19d291b32339274f249f04aaf67d0b64604ab6f",
+      "source": "src/trainer/replacement_source_reacquisition.hpp"
+    },
+    {
       "bytes": 1876,
       "path": "src/trainer/reply_outbox.hpp",
       "sha256": "0e5b19f965b910614d7d24711bbd09f4c50d328cb3f44cf1e0c80bf0014f90e2",
       "source": "src/trainer/reply_outbox.hpp"
+    },
+    {
+      "bytes": 14459,
+      "path": "src/trainer/reticle_travel.hpp",
+      "sha256": "933edebd10ad9e2e59ef396726ede407accebe4b72ed0317040fc0ac2a10dfd1",
+      "source": "src/trainer/reticle_travel.hpp"
+    },
+    {
+      "bytes": 9249,
+      "path": "src/trainer/reticle_vehicle_entry.hpp",
+      "sha256": "094370f4741fae4a678adabc70e13decdf1d04f9d2010ce5f243c838a53daa77",
+      "source": "src/trainer/reticle_vehicle_entry.hpp"
     },
     {
       "bytes": 1717,
@@ -1555,15 +1711,15 @@
       "source": "src/trainer/runtime_status.hpp"
     },
     {
-      "bytes": 43285,
+      "bytes": 51351,
       "path": "src/trainer/sandbox_motion.hpp",
-      "sha256": "e70b66b7ef9b5f25f733ddd2cf4bff28807a14a6d9ee8d5f41e9b5b3b294bfdc",
+      "sha256": "51780e7df71620c30e7cde12828d6ea0b78b78ed2ee601d1e3d204b8f4737ab0",
       "source": "src/trainer/sandbox_motion.hpp"
     },
     {
-      "bytes": 40750,
+      "bytes": 42586,
       "path": "src/trainer/sandbox_native.hpp",
-      "sha256": "ad5c973c752b11b0e0f1bbe04e399dead770ada13dd9df18f847e9a7ae6a59ca",
+      "sha256": "fbaa79745cc0c6c37cb555eaf83699ef36b58d28358b522d2ab606f175ff7eda",
       "source": "src/trainer/sandbox_native.hpp"
     },
     {
@@ -1585,9 +1741,9 @@
       "source": "src/trainer/scene_actor_census.hpp"
     },
     {
-      "bytes": 1958,
+      "bytes": 4099,
       "path": "src/trainer/script_owner_lookup.hpp",
-      "sha256": "e21d8625e36034cb307c4cfa97a37eacc92f0cbc95641b967663d2172946962f",
+      "sha256": "5e71b38ceef5053514a72a70f45fce84009e086c8ebae7a2f4838d837f41a97d",
       "source": "src/trainer/script_owner_lookup.hpp"
     },
     {
@@ -1595,6 +1751,12 @@
       "path": "src/trainer/script_task.hpp",
       "sha256": "9f5067b7ec089479187733179f9359f4e81e2aad73d6f6fe7f409b3758ebdaae",
       "source": "src/trainer/script_task.hpp"
+    },
+    {
+      "bytes": 519,
+      "path": "src/trainer/script_task_status.hpp",
+      "sha256": "a8d5b4a33e1a8ab658e9d4582badb1a63db4d3d31d5e4490448116dd418a984f",
+      "source": "src/trainer/script_task_status.hpp"
     },
     {
       "bytes": 19598,
@@ -1609,9 +1771,9 @@
       "source": "src/trainer/startup_catalog_gate.hpp"
     },
     {
-      "bytes": 7774,
+      "bytes": 25623,
       "path": "src/trainer/super_jump.hpp",
-      "sha256": "831580e173bec635a4ea19c3f7dd5ead452e9096cc0f64ebeb1be0a6e74d967f",
+      "sha256": "cba06399dd5ffecab2e098c408584a45cbd7f74a6ba356fd423f079a78997c25",
       "source": "src/trainer/super_jump.hpp"
     },
     {
@@ -1621,9 +1783,9 @@
       "source": "src/trainer/targeted_clothing.hpp"
     },
     {
-      "bytes": 272,
+      "bytes": 535,
       "path": "src/trainer/telekinesis_limits.hpp",
-      "sha256": "d49d6cf68c4ac4c59ec3fc09466c43a58d5981b461f319e4ebc3f1b26a690d40",
+      "sha256": "e96f303677823734a495864b04b2158e6b4ce632e1a5863228327639a2c3d43d",
       "source": "src/trainer/telekinesis_limits.hpp"
     },
     {
@@ -1633,9 +1795,9 @@
       "source": "src/trainer/trainer_cheats.hpp"
     },
     {
-      "bytes": 191474,
+      "bytes": 211315,
       "path": "src/trainer/trainer_model.hpp",
-      "sha256": "45ea18a964cc52060dc5e084ab848ba4c9c8422d8d69827881a5fbfcc1324309",
+      "sha256": "ca19fd34153675bd45c2b021671f51d1748b2c5c52b7cd93cf620fd731867b2b",
       "source": "src/trainer/trainer_model.hpp"
     },
     {
@@ -1729,9 +1891,9 @@
       "source": "tests/appearance_composition_native.cpp"
     },
     {
-      "bytes": 74940,
+      "bytes": 80461,
       "path": "tests/appearance_composition_tests.cpp",
-      "sha256": "ac2a30bc845590853e967577287b2b86f1db0a952844f637ba6c0d6bd0b1dca2",
+      "sha256": "f5544341e502f90098e6adb67abae9a613b9304989d66afc33dc614a092a8f10",
       "source": "tests/appearance_composition_tests.cpp"
     },
     {
@@ -1795,9 +1957,9 @@
       "source": "tests/appearance_wardrobe_native.cpp"
     },
     {
-      "bytes": 4799,
+      "bytes": 28782,
       "path": "tests/gameplay_controls_hud_tests.cpp",
-      "sha256": "94778be5eb963917b30bf8538f4658d508a1b11975bde39fa6e9ea507a8885ee",
+      "sha256": "81e87f70d7a5f66f8112f89d96f1845a079db277f230aca68924ea53db799b40",
       "source": "tests/gameplay_controls_hud_tests.cpp"
     },
     {
@@ -1807,9 +1969,9 @@
       "source": "tests/ped_detach_preparation_tests.cpp"
     },
     {
-      "bytes": 2119,
+      "bytes": 3580,
       "path": "tests/ped_physics_preparation_tests.cpp",
-      "sha256": "6b5d87f040bc0e53c9030078605416c143614709c17352b05e3c35526447d6ba",
+      "sha256": "f95909ecd1565bc097f239d4361d1e154f06891f75e1da5cee523608ea0ab384",
       "source": "tests/ped_physics_preparation_tests.cpp"
     },
     {
@@ -1819,10 +1981,22 @@
       "source": "tests/physics_impulse_tests.cpp"
     },
     {
-      "bytes": 32577,
+      "bytes": 5136,
+      "path": "tests/player_handoff_schedule_queue_tests.cpp",
+      "sha256": "a5a7285bfd1fa78a7615748e7122e912fd4fa1c1c58e7d4ced6b6a27ad313699",
+      "source": "tests/player_handoff_schedule_queue_tests.cpp"
+    },
+    {
+      "bytes": 57312,
       "path": "tests/player_transform_tests.cpp",
-      "sha256": "061cc9a0d0c074dc00bf5092525abfad5575f563c20f0b1c335b4eaecfc864ba",
+      "sha256": "68d55a04bfb99ec67049572579a34459acc41788f7ec6b7520de7f343bd48439",
       "source": "tests/player_transform_tests.cpp"
+    },
+    {
+      "bytes": 10697,
+      "path": "tests/powers_kit_tests.cpp",
+      "sha256": "cafc54277bce980f3f15a8509a6f8ad2a078f7d98933bcacb5d0096543af495d",
+      "source": "tests/powers_kit_tests.cpp"
     },
     {
       "bytes": 4400,
@@ -1837,9 +2011,9 @@
       "source": "tests/scene_actor_census_tests.cpp"
     },
     {
-      "bytes": 3039,
+      "bytes": 6566,
       "path": "tests/script_owner_lookup_tests.cpp",
-      "sha256": "3f24ed87713e4a1927679c93ee7e5567fecd011247a56323b461c379a1af1540",
+      "sha256": "5c1b14971e387466a9c75082a1c90d99ec4b679436b956711dda95855ef86c50",
       "source": "tests/script_owner_lookup_tests.cpp"
     },
     {
@@ -1855,9 +2029,15 @@
       "source": "tests/spawn_controller_tests.cpp"
     },
     {
-      "bytes": 4741,
+      "bytes": 4903,
+      "path": "tests/test_animal_input_probe_cadence.py",
+      "sha256": "02387cb8f3a9eb60ac9903204bb17a41c0b90e48f1811f28dc5bd238d2187ded",
+      "source": "tests/test_animal_input_probe_cadence.py"
+    },
+    {
+      "bytes": 9114,
       "path": "tests/test_animal_loadout_qualification.py",
-      "sha256": "c3a4b748579987fbd7dec2e28dbc63cf49da342fa6b384e290ae87bf936569f9",
+      "sha256": "86844f2ef3ff4e36e1b1d18fde9fc4455d9b33820c32f0115ee457f20a8fa121",
       "source": "tests/test_animal_loadout_qualification.py"
     },
     {
@@ -1949,6 +2129,12 @@
       "path": "tests/test_demo_session.py",
       "sha256": "333fc1891b30230e01974265913f6160772d6d4fac5833343abe77c3ec2883ae",
       "source": "tests/test_demo_session.py"
+    },
+    {
+      "bytes": 5343,
+      "path": "tests/test_diagnostic_input_script.py",
+      "sha256": "8bdd1dc3b4872f344e8633e4eb009c5641e2f2f8717c3212d68cc49fda613a9f",
+      "source": "tests/test_diagnostic_input_script.py"
     },
     {
       "bytes": 2116,
@@ -2101,21 +2287,21 @@
       "source": "tests/test_physics_impulse_qualification.py"
     },
     {
-      "bytes": 10035,
+      "bytes": 11128,
       "path": "tests/test_player_transform_qualification.py",
-      "sha256": "b24c8b7bf7778482c0fbcf3823aebb5ffb3c6c7fb506fa4601c83a77a8e8bbf0",
+      "sha256": "b13e3ba155df37892fad13999d2ffbe731892035bf0466a67da43fe4971a4f67",
       "source": "tests/test_player_transform_qualification.py"
     },
     {
-      "bytes": 3898,
+      "bytes": 4190,
       "path": "tests/test_pm_addon_qualification.py",
-      "sha256": "1482fd17a6de74d75c15205ed5ece18221f8255f835078cb2e5f4a58113b2259",
+      "sha256": "a773a36c33796e76bd296b1800de1383f051ce5a9c2e5bcc747c49072e6370c0",
       "source": "tests/test_pm_addon_qualification.py"
     },
     {
-      "bytes": 45824,
+      "bytes": 47463,
       "path": "tests/test_pm_larp_backend.py",
-      "sha256": "e678246c9173125bec664338ecb59131da3da8da95fb0f72a453aee6650491c1",
+      "sha256": "3e163f611da7ce1700dd54623db7613426a8e9e835bb7bf9ec956248419b9ca1",
       "source": "tests/test_pm_larp_backend.py"
     },
     {
@@ -2161,9 +2347,9 @@
       "source": "tests/test_prepared_addon_metadata.py"
     },
     {
-      "bytes": 4130,
+      "bytes": 4246,
       "path": "tests/test_prepared_feature_binding.py",
-      "sha256": "ff8ca65e368e4ac8774e90c6d64896f21e116875e555160105e4f7dcc59d9603",
+      "sha256": "a436c0bb2e8bf578f29835dfad1fa2a97ba041f20b4da7b53a07719d483313d8",
       "source": "tests/test_prepared_feature_binding.py"
     },
     {
@@ -2371,9 +2557,9 @@
       "source": "tests/trainer_actor_target_tests.cpp"
     },
     {
-      "bytes": 6483,
+      "bytes": 10436,
       "path": "tests/trainer_air_dash_tests.cpp",
-      "sha256": "ea2b437721d285c43e2191316effd9c4f5203145f0486429282d5dbacc48b1ff",
+      "sha256": "777d12bb4f8e137c4393a5e12d6c9ec8534cbc67d3f1d7016e0f0604174427f1",
       "source": "tests/trainer_air_dash_tests.cpp"
     },
     {
@@ -2383,9 +2569,9 @@
       "source": "tests/trainer_air_steering_tests.cpp"
     },
     {
-      "bytes": 5845,
+      "bytes": 6211,
       "path": "tests/trainer_animal_loadout_tests.cpp",
-      "sha256": "e34f8dee88c5795d1f1b1d26742b73c1b3087365530008bb6958794e2c23f5e0",
+      "sha256": "0eda795210dd440c3f9ee7c69cc740952f38cdd8c5f04ff6993c5bf5fa10b703",
       "source": "tests/trainer_animal_loadout_tests.cpp"
     },
     {
@@ -2407,9 +2593,9 @@
       "source": "tests/trainer_cheats_tests.cpp"
     },
     {
-      "bytes": 1753,
+      "bytes": 2787,
       "path": "tests/trainer_diagnostic_action_lease_tests.cpp",
-      "sha256": "48ff375a36e2880654810c94f06bb5eabb71ebca16595210be22b660ef6feb1a",
+      "sha256": "d21afd9afac7f034c9137d087fc729f568be87ec2ec6ad7e03138dc6d931a115",
       "source": "tests/trainer_diagnostic_action_lease_tests.cpp"
     },
     {
@@ -2431,21 +2617,21 @@
       "source": "tests/trainer_feature_job_gate_tests.cpp"
     },
     {
-      "bytes": 58736,
+      "bytes": 65802,
       "path": "tests/trainer_feature_tests.cpp",
-      "sha256": "5ac55621947836eb5888a485ce8027ab1089a032de8afb3b30730b9753e3f485",
+      "sha256": "504f0d8056141e762bc6fb2c8b066d7d76b0f7360f5e1e34caba90042cb17b51",
       "source": "tests/trainer_feature_tests.cpp"
     },
     {
-      "bytes": 12839,
+      "bytes": 13224,
       "path": "tests/trainer_feature_tools_tests.py",
-      "sha256": "0d3c2499828135cb10fa7ab91097b1012b98bb46ba65997e4e45d61fc69f186b",
+      "sha256": "c311bfd17db25940bff69f5f7a836732b33fd267121f17947b9c4225325a3114",
       "source": "tests/trainer_feature_tools_tests.py"
     },
     {
-      "bytes": 24695,
+      "bytes": 28103,
       "path": "tests/trainer_force_blast_tests.cpp",
-      "sha256": "9212bb4297b57c23c33b4bc6eb75d62d870519798d09bd9e5ccd0b629ad3e99d",
+      "sha256": "d17d69b6f52e867a53934a6e5c854ec356414fe3b12da2d033c3692572d839b4",
       "source": "tests/trainer_force_blast_tests.cpp"
     },
     {
@@ -2479,9 +2665,9 @@
       "source": "tests/trainer_inventory_definition_tests.py"
     },
     {
-      "bytes": 11071,
+      "bytes": 13826,
       "path": "tests/trainer_item_host_tests.cpp",
-      "sha256": "25207e2d181a6759adb999b8493a5fd15c255cff567042352efa24b4b81e5de0",
+      "sha256": "79cb49e7a135503fd6bc0096c9e3195cc0eb7a233c6dede7cd2a97849a19bae1",
       "source": "tests/trainer_item_host_tests.cpp"
     },
     {
@@ -2503,9 +2689,9 @@
       "source": "tests/trainer_menu_presentation_tests.cpp"
     },
     {
-      "bytes": 111925,
+      "bytes": 118607,
       "path": "tests/trainer_model_tests.cpp",
-      "sha256": "8fa3cf87a77d25eb447fd56ab182b60a29ccce820d6702e6622c9641b47f9b5e",
+      "sha256": "7ea553f252cae6b3e06a908135494333cee85560a9b4eada15214f0d9ccc554f",
       "source": "tests/trainer_model_tests.cpp"
     },
     {
@@ -2539,16 +2725,22 @@
       "source": "tests/trainer_native_request_tests.cpp"
     },
     {
-      "bytes": 24521,
+      "bytes": 45855,
       "path": "tests/trainer_native_target_tests.cpp",
-      "sha256": "c1439a843e7296d96378d7f381bf03d95b7a4ef1922fa06adf01681a031729c9",
+      "sha256": "e563253fc8be9f543a186eb71c562ab88be55445f64dee0b8542541b0954932b",
       "source": "tests/trainer_native_target_tests.cpp"
     },
     {
-      "bytes": 40540,
+      "bytes": 53346,
       "path": "tests/trainer_navigation_tests.cpp",
-      "sha256": "bff3881545e1e3810bfe50dad37ce5c7a944e3cb14a6ae198a0db0992d56ff4d",
+      "sha256": "a776295c0940bda7a249e696908c970640a3c8a5f5991c082641b7ad93aa5901",
       "source": "tests/trainer_navigation_tests.cpp"
+    },
+    {
+      "bytes": 8102,
+      "path": "tests/trainer_neo_flight_tests.cpp",
+      "sha256": "9201172d0eca27624a9a1cc1964aa5f168796bf0a6c22f7875266f5fb390e44f",
+      "source": "tests/trainer_neo_flight_tests.cpp"
     },
     {
       "bytes": 19901,
@@ -2611,9 +2803,9 @@
       "source": "tests/trainer_sandbox_test_target_tests.cpp"
     },
     {
-      "bytes": 61863,
+      "bytes": 74622,
       "path": "tests/trainer_sandbox_tests.cpp",
-      "sha256": "8fc146fcc2c2bb759885f906afb779764f54dc84155ebec1cff99f2761dab860",
+      "sha256": "a15c4ed68be1bc761bc8b498ee2f74954cb988429dcd2142c7b3a8084d9fac7d",
       "source": "tests/trainer_sandbox_tests.cpp"
     },
     {
@@ -2635,9 +2827,9 @@
       "source": "tests/trainer_stats_tests.cpp"
     },
     {
-      "bytes": 8070,
+      "bytes": 26990,
       "path": "tests/trainer_super_jump_tests.cpp",
-      "sha256": "e345bc40162eb4ca9adfa663dc4719b1f9a6805975ee088d9edc4749bccfb54e",
+      "sha256": "a56cdf8be7fce77360fc6fd292ea9df49a52fd3e2edc88e73f4df2c00fa3c2bc",
       "source": "tests/trainer_super_jump_tests.cpp"
     },
     {
@@ -2701,9 +2893,21 @@
       "source": "tests/wardrobe_lifecycle_tests.cpp"
     },
     {
-      "bytes": 10756,
+      "bytes": 3537,
+      "path": "tools/animal_attack_qualification.py",
+      "sha256": "d58e652931e170b33e2ade035ee470047d917a174b0ae84eb7f03d2ef660959a",
+      "source": "tools/animal_attack_qualification.py"
+    },
+    {
+      "bytes": 7717,
+      "path": "tools/animal_combat_qualification.py",
+      "sha256": "1d76eb677b590eb14a51f3af444fee1f2777427a3edfc85a01fe8a20eef25d30",
+      "source": "tools/animal_combat_qualification.py"
+    },
+    {
+      "bytes": 20739,
       "path": "tools/animal_loadout_qualification.py",
-      "sha256": "70bf1a53080f1438810320e6887b60572f1171e55e2c955dfd1255217b319584",
+      "sha256": "624daa162ba8f00c256d0a26f5d2270f78250dab9a6fe3f2cdb762ece47f8350",
       "source": "tools/animal_loadout_qualification.py"
     },
     {
@@ -2737,9 +2941,9 @@
       "source": "tools/build_catalog_reader.py"
     },
     {
-      "bytes": 5207,
+      "bytes": 5260,
       "path": "tools/build_host.py",
-      "sha256": "80bc5e0ee51a6685ccf636d08ba6e9ef0c2c8c59e32eebfff01cffaa022be9c4",
+      "sha256": "8f08a1ab69a9351947001baa881f460def83e116668de6e6b6703e3cb4601ad4",
       "source": "tools/build_host.py"
     },
     {
@@ -2755,15 +2959,15 @@
       "source": "tools/build_ped_model_browser.py"
     },
     {
-      "bytes": 28481,
+      "bytes": 29503,
       "path": "tools/build_portable.py",
-      "sha256": "4eaf9aef8b904834a64d37e9da96ac9725a823242bb1d3de99001614e7b5e914",
+      "sha256": "eef0c7af5a14c1922e95595d8b5ae4ca3cc9b137992f9d8c677165d3227a3cac",
       "source": "tools/build_portable.py"
     },
     {
-      "bytes": 34407,
+      "bytes": 36982,
       "path": "tools/build_trainer.py",
-      "sha256": "b55bca3498906ef98d4077f40a93f0ef3f9aa18c873e83a5ee3ff87e69b65f50",
+      "sha256": "ce1754133a2c6109f90056f1232cc3e1fd92823d30d2df64a0bd105de3a37468",
       "source": "tools/build_trainer.py"
     },
     {
@@ -2771,6 +2975,18 @@
       "path": "tools/cached_qualification_catalog.py",
       "sha256": "5a889e2587a2ca486fdd7ad3dc117d967e62eddfca233a5ab9dccb978efe2df9",
       "source": "tools/cached_qualification_catalog.py"
+    },
+    {
+      "bytes": 4405,
+      "path": "tools/camera_aim_qualification.py",
+      "sha256": "11de2d14b2a3dd1dfb171fb1fd994dfb96dac8945965ce0c37814689e047c953",
+      "source": "tools/camera_aim_qualification.py"
+    },
+    {
+      "bytes": 1291,
+      "path": "tools/candidate_pair_qualification.py",
+      "sha256": "3b9a5c6b7b90cd3dab2a1b22d3c9c9482e87575ee5e3f514d862ad09cd9fdb08",
+      "source": "tools/candidate_pair_qualification.py"
     },
     {
       "bytes": 11083,
@@ -2971,16 +3187,28 @@
       "source": "tools/metadata_preparation.py"
     },
     {
-      "bytes": 18801,
+      "bytes": 19138,
       "path": "tools/native_binding_preparation.py",
-      "sha256": "c054d0ff96b6a48bbdbb6816d68bae32b2ef0cfa977021692210ae25c8836447",
+      "sha256": "de3b027b546c647a660cf4752fac1ff851c2ea46cf0b0489ee273997c6fc6828",
       "source": "tools/native_binding_preparation.py"
+    },
+    {
+      "bytes": 5735,
+      "path": "tools/native_prompt_qualification.py",
+      "sha256": "1f6051abd9f49130b2fb49ff09b2baa4ca46d2c6f4404b428cd7163085f687d3",
+      "source": "tools/native_prompt_qualification.py"
     },
     {
       "bytes": 5047,
       "path": "tools/navigation_qualification.py",
       "sha256": "50652022b89c4898afcfe6ff7fb4f25bdb050b411073cea807c16406dfc3633d",
       "source": "tools/navigation_qualification.py"
+    },
+    {
+      "bytes": 2450,
+      "path": "tools/nearby_doors_qualification.py",
+      "sha256": "7d73f03488a9133e55c6be047c27e4421f69c116fba28cd34dd3c593ddc4c7d0",
+      "source": "tools/nearby_doors_qualification.py"
     },
     {
       "bytes": 14309,
@@ -3013,27 +3241,33 @@
       "source": "tools/physics_impulse_qualification.py"
     },
     {
-      "bytes": 13061,
+      "bytes": 3326,
+      "path": "tools/player_handoff_vm_qualification.py",
+      "sha256": "281913b2c2ee6661f75bf1b72655156326bf3e6d4cddad9ee533e6321f5671c1",
+      "source": "tools/player_handoff_vm_qualification.py"
+    },
+    {
+      "bytes": 14446,
       "path": "tools/player_transform_qualification.py",
-      "sha256": "d64285973cdf13ee9f3fc87554fce84210dbb8dd4c0c16933fee2ed1c5cd005c",
+      "sha256": "15a3f4a5d1d3f0625276be5f83e78bd7487c0b0659ceafaf79f3af562c85861b",
       "source": "tools/player_transform_qualification.py"
     },
     {
-      "bytes": 3414,
+      "bytes": 3577,
       "path": "tools/pm_addon_qualification.py",
-      "sha256": "10b95ca5462049fb18a7fdbedeb2304f7fc612424fee2b25bdf61f1fd37d51e6",
+      "sha256": "b16ccbf6629c7846d81eafb36974e1ae942b76a845fa0a7f21aae575fe7ad967",
       "source": "tools/pm_addon_qualification.py"
     },
     {
-      "bytes": 23344,
+      "bytes": 23454,
       "path": "tools/pm_larp_addon.py",
-      "sha256": "2e6bc79140fcc6f6dffc0e100f0648f0269327ac5a1c38f5b4706ee6270b0cb7",
+      "sha256": "27194c3548d7b0cea6ff973f6607511357d56a24151d99465d627839998e4738",
       "source": "tools/pm_larp_addon.py"
     },
     {
-      "bytes": 52949,
+      "bytes": 57056,
       "path": "tools/pm_larp_backend.py",
-      "sha256": "f53c339cb3ec5ffa0c6ed9cfe2c66aa1ae374ae4180504aec37be5f95059cc0e",
+      "sha256": "2d36b261c8dd527001b8ffcdab96e572087e09d6804021295572983701a750f7",
       "source": "tools/pm_larp_backend.py"
     },
     {
@@ -3049,6 +3283,18 @@
       "source": "tools/portable_launch.py"
     },
     {
+      "bytes": 771,
+      "path": "tools/power_contact_qualification.py",
+      "sha256": "476d3060ff92c96e78f3007b8aede090ef14a7897131ec29da76f0c803b9e492",
+      "source": "tools/power_contact_qualification.py"
+    },
+    {
+      "bytes": 1920,
+      "path": "tools/power_crime_qualification.py",
+      "sha256": "59f1793e8782fcb7bcdd1caf40571e9c3977489ed73de5157202b359950695b0",
+      "source": "tools/power_crime_qualification.py"
+    },
+    {
       "bytes": 24387,
       "path": "tools/project_mandy.py",
       "sha256": "3489c4c00c9e31d2eaa5aeaf800fdb30754937c5df0736a3e29b5ddf33f94458",
@@ -3061,21 +3307,21 @@
       "source": "tools/prop_activation_qualification.py"
     },
     {
-      "bytes": 18352,
+      "bytes": 18387,
       "path": "tools/public_source.py",
-      "sha256": "0ee343762e95acb59ce4301f5fc71ea76cfc54a8c60a1446134f021e862353f5",
+      "sha256": "6faafb2274dcfcf2dde726778d757e81fcf55a7923a72b2a6af8109f557c34c8",
       "source": "tools/public_source.py"
     },
     {
-      "bytes": 36705,
+      "bytes": 40557,
       "path": "tools/qualify_features.py",
-      "sha256": "d54cd92ecc0726dca64177d28671b561bd75a7c77d3a3da716646babe75a97ff",
+      "sha256": "113a1818646d82bc619aab5906479a7dadac65e5435325846f59db2ca787b2bf",
       "source": "tools/qualify_features.py"
     },
     {
-      "bytes": 13178,
+      "bytes": 15920,
       "path": "tools/qualify_trainer.py",
-      "sha256": "3715f94c7a3a088b5ee4891d491f3727886f2f4ea9e9a1f14d305a5c53007e94",
+      "sha256": "b39f149ac5ac2ee88041ce982fb6d4a878df6d53bb58fbb645ce73ccba32439b",
       "source": "tools/qualify_trainer.py"
     },
     {
@@ -3089,6 +3335,12 @@
       "path": "tools/research_broker.py",
       "sha256": "7d86816626b2098f14a89131dbcaa73552c8f0b756719dd514598de30b9dac0c",
       "source": "tools/research_broker.py"
+    },
+    {
+      "bytes": 4260,
+      "path": "tools/reticle_vehicle_entry_qualification.py",
+      "sha256": "ac0d07d10538892a60dea709a553d11b7e353d6cf2699d7009dcb558de1e4015",
+      "source": "tools/reticle_vehicle_entry_qualification.py"
     },
     {
       "bytes": 10410,
@@ -3133,9 +3385,9 @@
       "source": "tools/spawn_qualification.py"
     },
     {
-      "bytes": 6882,
+      "bytes": 9316,
       "path": "tools/start_feature_qualifier.py",
-      "sha256": "ed9cb4e922796ea9e76dc6ab62a958797ba46124aaafef79693a295e71b59cc7",
+      "sha256": "99b5bf2098965874ac0e55637e5f8f4f1dea203cc744095a1918a6e5e5a5ee56",
       "source": "tools/start_feature_qualifier.py"
     },
     {
@@ -3221,7 +3473,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "d62b9785b538d66196153960d79f9a44e26bdc60",
+  "source_commit": "28de3819cb03fa072b1dc32f214a233dd42de29f",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

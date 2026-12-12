@@ -103,6 +103,46 @@ def wait_for_link(state, home, deadline, poll_seconds):
         time.sleep(min(poll_seconds, max(0, deadline - time.monotonic())))
 
 
+def wait_for_normal_receipt(state, home, deadline, poll_seconds=.5, *, identity_check=None):
+    """Join one identity-bound normal checker; never start another validator.
+
+    Version2 distinguishes its initial non-authoritative pending receipt from a
+    terminal failure. Historical success receipts remain accepted only for the
+    exact owned PID/creation; all actual feature guards still run afterwards.
+    """
+    check_identity = identity_check or verify_owned_identity
+    while True:
+        check_identity(state)
+        try:
+            path = Path(home) / 'appearance_qualification.json'
+            if path.stat().st_size > 65536:
+                raise live.Refusal('Qualification receipt exceeds bound')
+            receipt = json.loads(path.read_text(encoding='utf-8-sig'))
+            if not isinstance(receipt, dict):
+                raise live.Refusal('Normal qualification receipt is not an object')
+            matches = receipt.get('pid') == state['pid'] and str(receipt.get('creation_filetime', '')) == str(state['identity']['created'])
+            if matches:
+                if receipt.get('qualified') is True:
+                    if receipt.get('lifecycle_version') == 2 and (receipt.get('state') != 'qualified' or receipt.get('terminal') is not True):
+                        raise live.Refusal('Normal qualification lifecycle is inconsistent')
+                    return receipt
+                if receipt.get('lifecycle_version') == 2 and receipt.get('terminal') is True:
+                    raise live.Refusal('Normal process qualification failed: ' + str(receipt.get('reason', 'terminal failure'))[:2048])
+        except (FileNotFoundError, PermissionError, json.JSONDecodeError):
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise live.Refusal('Normal process qualification did not become ready; features remain disabled')
+        time.sleep(min(poll_seconds, remaining))
+
+
+def lifecycle_receipt(state, phase, reason):
+    return {'qualified': False, 'pid': int(state['pid']),
+            'creation_filetime': str(state['identity']['created']),
+            'lifecycle_version': 2, 'state': phase, 'terminal': phase == 'failed',
+            'reason': reason}
+
+
 def validate_snapshot(header, wrapper, record, parent):
     """Validate only this measured profile, with no inferred Task allocation size."""
     if (len(header) != 0x150 or live.u32(header, 0x10) != PROGRAM
@@ -174,6 +214,7 @@ def qualification_receipt(pid, created, task_type, kit_prepare_qualified, merge_
     # The old mode2 adapter replaced the whole selection. Mode1's separately
     # gated candidate must pass final coexistence and visual clothing checks.
     return {'qualified': True, 'pid': pid, 'creation_filetime': str(created),
+            'lifecycle_version': 2, 'state': 'qualified', 'terminal': True,
             'game_build': live.TIMESTAMP, 'wrapper_sha256': WRAPPER_SHA,
             'task_type_hash': '2E391C0B', 'task_type_address': str(task_type),
             'program': '48391B87', 'entry': '1395C',
@@ -193,11 +234,15 @@ def main():
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--wait-seconds', type=float, default=600)
     parser.add_argument('--poll-seconds', type=float, default=2)
+    parser.add_argument('--startup-wait-seconds', type=float, default=None,
+                        help='Separate cheap link wait (1..14400s); qualification wait begins after link readiness')
     parser.add_argument('--wardrobe-candidate', action='store_true',
                         help='Enable bounded clothing operations after full Mandy; separate identity requests remain disabled')
     args = parser.parse_args()
     if not 0 <= args.wait_seconds <= 3600 or not 0.5 <= args.poll_seconds <= 10:
         parser.error('Wait must be 0..3600 seconds; poll must be 0.5..10 seconds')
+    if args.startup_wait_seconds is not None and not 1 <= args.startup_wait_seconds <= 14400:
+        parser.error('Separate startup wait must be 1..14400 seconds')
     state_path = args.state.resolve()
     state = json.loads(state_path.read_text(encoding='utf-8-sig'))
     home = Path(state.get('native_environment', {}).get('SHVI_HOME', state_path.parent / 'shvi')).resolve()
@@ -209,9 +254,12 @@ def main():
     try:
         deadline = time.monotonic() + args.wait_seconds
         verify_owned_identity(state)
-        write_receipt(receipt, {'qualified': False, 'pid': int(state['pid']),
-                               'creation_filetime': str(state['identity']['created']), 'reason': 'Waiting for linked native program; startup identity/log queries only'})
-        wait_for_link(state, home, deadline, args.poll_seconds)
+        write_receipt(receipt, lifecycle_receipt(state, 'waiting-link', 'Waiting for linked native program; startup identity/log queries only'))
+        startup_deadline = deadline if args.startup_wait_seconds is None else time.monotonic() + args.startup_wait_seconds
+        wait_for_link(state, home, startup_deadline, args.poll_seconds)
+        if args.startup_wait_seconds is not None:
+            deadline = time.monotonic() + args.wait_seconds
+        write_receipt(receipt, lifecycle_receipt(state, 'checking', 'Native program linked; process-bound qualification is running'))
         # Do not acquire a VM_READ handle, enumerate modules, or hash the original
         # title while it is still being loaded. Link evidence is required FIRST.
         size, tails = live.profile(args.exe)
@@ -231,14 +279,12 @@ def main():
             if time.monotonic() >= deadline:
                 break
             time.sleep(min(args.poll_seconds, max(0, deadline - time.monotonic())))
-        write_receipt(receipt, {'qualified': False, 'pid': process.pid,
-                               'creation_filetime': str(state['identity']['created']), 'reason': reason})
+        write_receipt(receipt, lifecycle_receipt(state, 'failed', reason))
         print(json.dumps({'qualified': False, 'reason': reason}), file=sys.stderr)
         return 2
     except (live.Refusal, OSError, ValueError, KeyError, struct.error) as error:
         try:
-            write_receipt(receipt, {'qualified': False, 'pid': int(state['pid']),
-                                   'creation_filetime': str(state['identity']['created']), 'reason': str(error)})
+            write_receipt(receipt, lifecycle_receipt(state, 'failed', str(error)))
         except OSError:
             pass
         raise

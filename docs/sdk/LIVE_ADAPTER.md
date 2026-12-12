@@ -33,6 +33,17 @@ receipt ID and the in-process client for reconciliation; do not repeat a refill
 or rerun a recipe to resolve a timeout. The small inspection CLI is not a durable
 cross-process job manager. All session receipts and reports stay private.
 
+## Agent play over MCP
+
+`tools/mandy_mcp.py --receipt <launch.private.json>` serves the Model Context
+Protocol over stdio for the same owned session. Its tools capture a fresh
+native frame, drive the trainer menu (page, activate, set), read status
+sections, and send native PAD steps (`move`, `pad`). PAD steps need a private
+session whose profile sets `diagnostic_live_input` to an absolute file path and
+grants the diagnostic action lease; public releases refuse it. Every call
+first checks the receipt's exact process identity and sends nothing once that
+process has ended. `--call <tool> --args <json>` runs one tool from a shell.
+
 Scopes protect cooperative SDK clients. This local API is not an OS sandbox
 against other software running as the same user or native plugins. Gameplay
 actions continue through the shared trainer on its owning thread. There is no

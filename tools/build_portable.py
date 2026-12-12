@@ -17,11 +17,14 @@ from portable_launch import digest,load,member,verify,write,resolve_shader_polic
 HELPERS=tuple('tools/'+name+'.py' for name in '''native_binding_preparation appearance_active_probe appearance_live_probe
 benchmark_qualification benchmark_reference catalog_preparation installation_catalog installation_mapping metadata_preparation ped_model_metadata installed_weapon_names clothing_audit weapon_audit weapon_qualification feature_catalogue
 feature_vehicle_registry input_profile larp_launch_settings larp_release_registry cached_qualification_catalog
-navigation_qualification vehicle_hop_qualification vehicle_controls_qualification player_transform_qualification physics_impulse_qualification ped_physics_preparation_qualification ped_detach_qualification prop_activation_qualification animal_loadout_qualification pm_addon_qualification pm_larp_addon pm_larp_backend pm_runtime
+navigation_qualification vehicle_hop_qualification vehicle_controls_qualification player_transform_qualification physics_impulse_qualification ped_physics_preparation_qualification ped_detach_qualification prop_activation_qualification nearby_doors_qualification power_contact_qualification animal_attack_qualification animal_loadout_qualification pm_addon_qualification pm_larp_addon pm_larp_backend pm_runtime
 portable_launch project_mandy qualify_features qualify_trainer spawn_qualification sandbox_qualification reload_edit research_broker shvi_home
 save_worker import_save install_save_import savegarage_import start_feature_qualifier trainer_cheat_qualification ui_preferences wardrobe_broker
 wardrobe_catalog_export wardrobe_owned_broker wardrobe_owned_export weapon_names_probe weapon_swap_qualification'''.split())
-HELPERS += ('tools/wardrobe_names_probe.py','tools/catalog_handoff.py')
+HELPERS += ('tools/wardrobe_names_probe.py','tools/catalog_handoff.py',
+    'tools/native_prompt_qualification.py','tools/animal_combat_qualification.py',
+    'tools/power_crime_qualification.py','tools/reticle_vehicle_entry_qualification.py',
+    'tools/camera_aim_qualification.py','tools/candidate_pair_qualification.py','tools/player_handoff_vm_qualification.py')
 PYTHON_PACKAGES=tuple('python/'+name for name in '''projectmandy_paths.py projectmandy_save/__init__.py
 projectmandy_save/codec.py projectmandy_save/worker.py projectmandy_save/import_stage.py projectmandy_save/install_stage.py projectmandy_save/discovery.py projectmandy_wardrobe/__init__.py
 projectmandy_wardrobe/index.py projectmandy_wardrobe/paths.py projectmandy_wardrobe/registry.py projectmandy_wardrobe/service.py
@@ -190,14 +193,25 @@ def validate_public_payloads(manifest):
     if not any('ProjectMandy.exe'==prefix for prefix in prefixes):raise ValueError('Frontend license/source coverage required')
 
 
+def validate_helper_contracts(helpers=None):
+    from native_binding_preparation import CONTRACT_FILES
+    present=set(HELPERS if helpers is None else helpers)
+    missing=sorted('tools/'+name for name in CONTRACT_FILES if 'tools/'+name not in present)
+    if missing:raise ValueError('Portable lacks native qualification helpers: '+', '.join(missing))
+
+
 def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config_overrides=None,private_inputs=None,native_bindings_policy=None,public_release=None):
+    validate_helper_contracts()
     source=Path(source).resolve();output=Path(output).resolve()
     if output.exists():raise ValueError('Portable destination must be new; preserve the current package')
     if output==source or source in output.parents:raise ValueError('Portable output must stay outside source')
     public=public_release is not None
     if public and private_inputs is not None:raise ValueError('Public release cannot bundle private inputs')
     if public and config_overrides and any(config_overrides.get(key)for key in PATH_SETTINGS):raise ValueError('Public release cannot use private path overrides')
-    value=load(profile);policy=resolve_shader_policy(value)
+    value=load(profile)
+    if public and 'diagnostic_input_script' in value:raise ValueError('Public release cannot include a diagnostic input script')
+    if public and 'diagnostic_live_input' in value:raise ValueError('Public release cannot include diagnostic live input')
+    policy=resolve_shader_policy(value)
     if public:
         from larp_release_registry import profile_release
         reviewed=profile_release(value)

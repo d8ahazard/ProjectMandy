@@ -113,6 +113,22 @@ class QualificationTests(unittest.TestCase):
         raw[tail * 24 + 16] = flag
         return q.observe_queue(Reader(bytes(raw)), 65536)
 
+    def test_retirement_two_loader_tls_sites_preserve_complete_body(self):
+        title,bank,_,bank_reader,_=self.tls_fixture()
+        rva=0x39a94d0;original=bytearray(b'\xcc'*143);body=bytearray(original)
+        for offset,reg in ((0x0b,2),(0x2c,0)):
+            original[offset:offset+9]=bytes((0x65,0x48,0x8b,(reg<<3)|4,0x25,0x58,0,0,0))
+            body[offset:offset+9]=b'\xe8'+struct.pack('<i',bank+reg*32-(title+rva+offset+5))+b'\x0f\x1f\x40\x00'
+        class Retired:
+            def read(self,at,size):
+                return bytes(body)if at==title+rva and size==143 else bank_reader.read(at,size)
+        span=('replacement-old-kind-retire',rva,None,143,hashlib.sha256(original).hexdigest());evidence=[]
+        with patch.object(q,'RECREATION_SPANS',(span,)):
+            self.assertEqual(q.verify_recreation(Retired(),title,{},evidence=evidence),[span[0]])
+            self.assertEqual([x['register']for x in evidence],['rdx','rax'])
+            body[-1]^=1
+            with self.assertRaisesRegex(ValueError,'outside the proven TLS'):q.verify_recreation(Retired(),title,{})
+
     def test_paired_enqueue_diagnostic_never_proves_completion(self):
         result = q.compare_submission(self.snapshot(0, 0), self.snapshot(1, 1), player_index=5, model=7)
         self.assertEqual(result['state'], 'matching_enqueue_observed')

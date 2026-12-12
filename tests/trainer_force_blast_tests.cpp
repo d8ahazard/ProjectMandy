@@ -7,6 +7,7 @@ using namespace mandy;unsigned checks{};void check(bool v,const char* m){++check
 struct Port:ForceBlastPort {
     SandboxSubject actor{{1,2},3,4,{0,0,0},false,false,false};SandboxView camera{{0,-2,1},{0,0,0},60};
     std::map<std::uint64_t,SandboxSubject> entities;std::array<std::vector<Entity>,3> refs;
+    std::optional<SandboxSubject> priority;
     bool ready{true},refuse{},unknown{},throws{},changed{},oversize{},read_fault{},view_fault{};unsigned scans{},writes{},allowed{},current_reads{},change_at{};std::vector<Entity> attempted;std::vector<Vec3> impulses;Vec3 velocity{};std::array<unsigned,3> caps{};
     bool coarse{},move_after_coarse{};unsigned coarse_reads{},full_reads{};std::uint64_t work{},coarse_cost{};
     std::string denied_reason;
@@ -22,6 +23,7 @@ struct Port:ForceBlastPort {
     std::string blocked()const override{return ready?"":"unqualified";}
     std::optional<SandboxSubject> current()override{auto result=actor;if(changed||(change_at&&++current_reads>=change_at))++result.model;return result;}
     std::optional<SandboxView> view()override{if(view_fault)throw std::runtime_error("camera unavailable");return camera;}
+    std::optional<SandboxSubject> priority_target()override{return priority;}
     ForceBlastSample sample(unsigned kind,unsigned capacity)override{++scans;caps[kind]=capacity;auto list=refs[kind];if(oversize)list.resize(capacity+1);return {list,list.size()+100,true,true,{}};}
     ForceBlastPosition coarse_position(Entity e)override{if(!coarse)return {};++coarse_reads;work+=coarse_cost;const auto i=entities.find(e.lo);return {true,i==entities.end()?std::nullopt:std::optional<Vec3>{i->second.position}};}
     std::optional<SandboxSubject> inspect(Entity e)override{++full_reads;if(move_after_coarse)entities[e.lo].position={0,-5,0};if(read_fault)throw std::runtime_error("entity observation unavailable");auto i=entities.find(e.lo);return i==entities.end()?std::nullopt:std::optional{i->second};}
@@ -30,7 +32,7 @@ struct Port:ForceBlastPort {
     void add(std::uint64_t key,Vec3 p,unsigned kind=0){Entity e{key,key+100};entities.emplace(key,SandboxSubject{e,key+200,4,p,false,false,kind==1});refs[kind].push_back(e);}
 };
 struct Native:NativePort {
-    Entity player{1,2},target{10,20};bool mission{},network{},stat{},attached{},streaming{},frozen{},disabled{},seated{},throw_write{};unsigned writes{},physical{},exists_reads{},coordinate_reads{};bool coordinate_unavailable{};
+    Entity player{1,2},target{10,20};bool mission{},network{},stat{},attached{},streaming{},frozen{},disabled{},seated{},throw_write{},vehicle{};unsigned writes{},physical{},exists_reads{},coordinate_reads{};bool coordinate_unavailable{};
     bool available(std::string_view name)const override{return !(coordinate_unavailable&&name=="GET_ENTITY_COORDS");}
     Slots call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
         const std::vector<std::uint64_t>a(args);Slots out{};const bool actor=a.size()>=2&&a[0]==player.lo&&a[1]==player.hi;
@@ -41,7 +43,8 @@ struct Native:NativePort {
         else if(name=="GET_VEHICLE_PED_IS_USING"&&actor&&seated)std::memcpy(out.data(),&target,sizeof(target));
         else if(name=="GET_FINAL_RENDERED_CAM_COORD"){const Vec3 p{0,-2,1};std::memcpy(out.data(),&p,sizeof(p));}
         else if(name=="GET_FINAL_RENDERED_CAM_FOV")out[0]=fslot(60);
-        else if(name=="IS_ENTITY_AN_OBJECT")out[0]=!actor;
+        else if(name=="IS_ENTITY_A_VEHICLE")out[0]=!actor&&vehicle;
+        else if(name=="IS_ENTITY_AN_OBJECT")out[0]=!actor&&!vehicle;
         else if(name=="IS_ENTITY_A_MISSION_ENTITY")out[0]=mission;
         else if(name=="NETWORK_GET_ENTITY_IS_NETWORKED")out[0]=network;
         else if(name=="IS_ENTITY_STATIC")out[0]=stat;
@@ -59,6 +62,20 @@ int unblocked(){return 0;}bool bad_canary{};unsigned host_calls{};
 int enumerate(std::uint32_t kind,Entity* out,int capacity){++host_calls;check(kind<3&&capacity>0&&capacity<=int(force_blast_sample_capacities[kind]),"host enumeration obeys supported kinds and capacities");for(int i=0;i<capacity;++i)out[i]={std::uint64_t(i+1),std::uint64_t(i+2)};if(bad_canary)out[capacity]={};return capacity+5;}
 }
 int main(){try{
+    {
+        Port p;p.coarse=true;p.add(10,{0,5,0});p.add(20,{0,-2000,0},1);p.priority=p.entities[20];ForceBlastController c(p);c.begin(0);c.advance(1);
+        check(p.writes==2&&p.attempted[0].lo==20&&p.attempted[1].lo==10,"fresh distant priority precedes deduplicated local area without broadening ordinary radius or cone");
+        for(unsigned changed=0;changed<3;++changed){Port stale;stale.add(20,{0,2000,0},1);stale.priority=stale.entities[20];ForceBlastController d(stale);d.begin(0);if(changed==0)++stale.entities[20].model;else if(changed==1)++stale.entities[20].entity.hi;else ++stale.entities[20].process;d.advance(1);check(stale.writes==0,"priority target requires fresh exact model GUID and process before preparation");}
+    }
+    {
+        struct SharedPort:Port{std::uint64_t last{};PhysicsPreparationResult prepare(const SandboxSubject& s,std::uint64_t now,std::uint64_t correlation)override{
+            if(correlation<=last)return {PhysicsPreparationState::Refused,"stale shared preparation correlation"};last=correlation;return Port::prepare(s,now,correlation);
+        }} shared;
+        shared.add(10,{0,5,0});ForceBlastController first(shared),second(shared);
+        first.begin(0);first.advance(1);second.begin(2000);second.advance(2001);first.begin(4000);first.advance(4001);
+        check(shared.writes==3&&shared.prep_calls==3,"alternating scanner instances use one strictly increasing preparation correlation domain");
+        const auto saved=force_blast_correlation_sequence.exchange(UINT64_MAX);check(next_force_blast_correlation()==0&&next_force_blast_correlation()==0,"shared correlation allocator saturates and fails closed without wrapping zero or stale values");force_blast_correlation_sequence.store(saved);
+    }
     {
         Port p;p.add(10,{-10,10,0});p.add(11,{10,10,0});ForceBlastController c(p,[&]{return p.work;});c.begin(0);c.advance(1);
         check(p.impulses.size()==2&&p.impulses[0].x<0&&p.impulses[1].x>0&&p.impulses[0].y>0&&p.impulses[1].y>0,"broad forward shockwave sends each target outward in its own horizontal direction");
@@ -206,6 +223,15 @@ int main(){try{
         for(bool* flag:{&native.network,&native.stat,&native.attached,&native.streaming,&native.frozen,&native.disabled}){*flag=true;check(!port.permitted(*target),"network/static/attached/streaming/frozen/collision-disabled target is not blastable");*flag=false;}
         check(port.submit(*target,{0,20,5})==SandboxSubmission::Submitted&&native.writes==1&&native.physical==0,"local scripted target receives one impulse without freeze, collision or lifetime ownership changes");
         check(sandbox.acquire_target(*target),"short-lived blast lease was released after submission");check(!port.permitted(*target),"existing held target prevents another blast from stealing its lease");sandbox.release_manipulation(*target);
+        check(port.submit(*target,{0,0,-90})==SandboxSubmission::NotSubmitted,"ordinary blast remains capped at50");
+        check(port.submit_slam(*target,{0,0,-90})==SandboxSubmission::NotSubmitted,"nonvehicle Slam cannot use special vehicle bound");
+        native.vehicle=true;const auto vehicle=sandbox.inspect(native.target);check(vehicle&&vehicle->vehicle,"vehicle exception requires freshly typed vehicle");
+        check(port.submit_slam(*vehicle,{0,0,-90})==SandboxSubmission::Submitted,"verified downward vehicle Slam accepts90 through unchanged impulse contract");
+        check(port.submit_slam(*vehicle,{0,0,90})==SandboxSubmission::NotSubmitted&&port.submit_slam(*vehicle,{90,0,-5})==SandboxSubmission::NotSubmitted,"special bound applies only to vertical downward Slam");
+        sandbox.story_protection([](const SandboxSubject&){return std::string{"Canonical story occupant protected"};});
+        check(port.submit_slam(*vehicle,{0,0,-90})==SandboxSubmission::NotSubmitted,"special vehicle Slam cannot bypass canonical story-occupant protection");sandbox.story_protection({});
+        native.vehicle=false;check(port.submit_slam(*vehicle,{0,0,-90})==SandboxSubmission::NotSubmitted,"stale or forged vehicle flag cannot expand bound");
+        native.network=true;check(port.submit_slam(*vehicle,{0,0,-45})==SandboxSubmission::NotSubmitted,"vehicle Slam retains network and story eligibility pipeline");native.network=false;
         native.throw_write=true;check(port.submit(*target,{0,20,5})==SandboxSubmission::Unknown,"entered native exception retains uncertain velocity outcome");native.throw_write=false;check(sandbox.acquire_target(*target),"uncertain one-shot also releases only its temporary manipulation lease");sandbox.release_manipulation(*target);
         const auto sample=port.sample(2,32);check(sample.available&&sample.entities.size()==32&&sample.population==37&&sample.truncated,"SDK total can exceed copied capacity without indexing beyond the sample");bad_canary=true;check(!port.sample(0,64).available,"host overrun sentinel rejects malformed enumeration");bad_canary=false;
         const auto expanded=port.sample(1,512);check(expanded.available&&expanded.entities.size()==512&&expanded.population==517&&expanded.truncated,"expanded sample preserves exact total/copy contract and bounded canary");

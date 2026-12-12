@@ -17,12 +17,22 @@ import trainer_cheat_qualification
 import sandbox_qualification
 import physics_impulse_qualification
 import ped_detach_qualification
+import animal_attack_qualification
+import animal_combat_qualification
+import native_prompt_qualification
+import power_contact_qualification
+import power_crime_qualification
+import reticle_vehicle_entry_qualification
+import camera_aim_qualification
+import candidate_pair_qualification
+import nearby_doors_qualification
 import prop_activation_qualification
 import ped_physics_preparation_qualification
 import spawn_qualification
 import vehicle_hop_qualification
 import vehicle_controls_qualification
 import player_transform_qualification
+import player_handoff_vm_qualification
 import animal_loadout_qualification
 
 
@@ -92,7 +102,12 @@ CORE_SHA='af96e9fea6fe99875c76970d2ccc79d5cc05e87efb9ea95edf9bc6abb0f1624a'
 # Explicit candidate identity only; all process, title, wrapper and native-span
 # proofs below still run. CPU contract tests do not establish live eligibility.
 CANDIDATE_CORE_SHA='87e1abe32e89222aacce7343b3e6f565eac00742593dc4b579c39c66debde323'
-REVIEWED_CORE_SHAS=frozenset((CORE_SHA,CANDIDATE_CORE_SHA))
+# Locally reviewed ABI1.11 append-only call-status build. External source and
+# 94/626 core checks plus22 status/SEH/nesting checks are retained privately
+# with the native-call-status review of 10 December 2026. Existing native
+# wrapper, process, signature and per-feature guards remain mandatory below.
+CHECKED_STATUS_CORE_SHA='1c5dc934812ec48f8cea85bb2052429bfa30a2eb202001a2ce637276baab71ba'
+REVIEWED_CORE_SHAS=frozenset((CORE_SHA,CANDIDATE_CORE_SHA,CHECKED_STATUS_CORE_SHA))
 SPAWN_NATIVES={'VI_CREATE_PED_ASYNC':(0x4bc8cf0,14),'VI_CREATE_OBJECT_ASYNC':(0x4c129c0,11),
  'SET_ENTITY_AS_MISSION_ENTITY':(0x3c12f00,4),'DELETE_PED':(0x4bc9280,1),'DELETE_OBJECT':(0x4c12de0,1)}
 NATIVES={
@@ -324,7 +339,7 @@ def inspect(reader,program,title,native_table,spans):
     return dict(native_program_address=str(program),title_base=str(title),item_task_type_address=str(item),vehicle_task_type_address=str(vehicle),verified_spans=verified)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--state',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--capabilities-only',action='store_true');p.add_argument('--weapon-capture',type=Path);p.add_argument('--prepared-catalog',type=Path);p.add_argument('--prepared-audit',type=Path);p.add_argument('--exe',type=Path,required=True);p.add_argument('--item-candidate',action='store_true');p.add_argument('--vehicle-candidate',action='store_true');p.add_argument('--weapon-swap-candidate',action='store_true');p.add_argument('--animal-loadout-models',type=Path);p.add_argument('--animal-loadout-psin',type=Path);p.add_argument('--animal-loadout-xml',type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--state',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--capabilities-only',action='store_true');p.add_argument('--weapon-capture',type=Path);p.add_argument('--prepared-catalog',type=Path);p.add_argument('--prepared-audit',type=Path);p.add_argument('--exe',type=Path,required=True);p.add_argument('--item-candidate',action='store_true');p.add_argument('--vehicle-candidate',action='store_true');p.add_argument('--weapon-swap-candidate',action='store_true');p.add_argument('--animal-loadout-models',type=Path);p.add_argument('--animal-loadout-psin',type=Path);p.add_argument('--animal-loadout-xml',type=Path);p.add_argument('--animal-model-index',type=Path);args=p.parse_args()
     try:
         args.out=private_output(args.out)
         if args.weapon_capture:args.weapon_capture=private_output(args.weapon_capture)
@@ -382,6 +397,15 @@ def main():
                             ('ped_physics_preparation',ped_physics_preparation_qualification.SPANS),
                             ('ped_detach',ped_detach_qualification.SPANS),
                             ('prop_activation',prop_activation_qualification.SPANS),
+                            ('nearby_doors',nearby_doors_qualification.SPANS),
+                            ('power_contact',power_contact_qualification.SPANS),
+                            ('power_crime',power_crime_qualification.SPANS),
+                            ('reticle_vehicle_entry',reticle_vehicle_entry_qualification.SPANS),
+                            ('camera_aim',camera_aim_qualification.SPANS),
+                            ('candidate_pair',candidate_pair_qualification.SPANS),
+                            ('animal_attack',animal_attack_qualification.SPANS),
+                            ('animal_combat',animal_combat_qualification.SPANS),
+                            ('native_prompts',native_prompt_qualification.SPANS),
                             ('super_jump',sandbox_qualification.SUPER_JUMP),
                             ('vehicle_hop',vehicle_hop_qualification.SPANS),
                             ('vehicle_repair',vehicle_controls_qualification.REPAIR),
@@ -390,20 +414,39 @@ def main():
                             ('vehicle_clean',vehicle_controls_qualification.CLEAN),
                             ('player_transform',player_transform_qualification.SPANS),
                             ('player_observation',player_transform_qualification.OBSERVATION_SPANS),
-                            ('player_recreation',player_transform_qualification.RECREATION_SPANS)]:
+                            ('player_recreation',player_transform_qualification.RECREATION_SPANS),
+                            ('player_handoff_vm',player_handoff_vm_qualification.SPANS)]:
             result[label+'_verified']=False;result[label+'_spans']=[]
             try:
-                if label=='player_recreation':
+                if label=='reticle_vehicle_entry':
+                    tls_evidence=[]
+                    result[label+'_spans']=reticle_vehicle_entry_qualification.verify(reader,title,native_table,evidence=tls_evidence)
+                    result['reticle_vehicle_entry_tls_translation']=tls_evidence
+                elif label=='power_crime':
+                    tls_evidence=[]
+                    result[label+'_spans']=power_crime_qualification.verify(reader,title,native_table,evidence=tls_evidence)
+                    result['power_crime_tls_translation']=tls_evidence
+                elif label=='player_handoff_vm':
+                    tls_evidence=[]
+                    result[label+'_spans']=player_handoff_vm_qualification.verify(reader,title,native_table,evidence=tls_evidence)
+                    result['player_handoff_vm_tls_translation']=tls_evidence
+                elif label=='player_recreation':
                     tls_evidence=[]
                     result[label+'_spans']=player_transform_qualification.verify_recreation(reader,title,native_table,evidence=tls_evidence)
                     result['player_recreation_tls_translation']=tls_evidence
                 else:
-                    module={'ped_detach':ped_detach_qualification,'prop_activation':prop_activation_qualification,'ped_physics_preparation':ped_physics_preparation_qualification}.get(label)
+                    module={'ped_detach':ped_detach_qualification,'prop_activation':prop_activation_qualification,'ped_physics_preparation':ped_physics_preparation_qualification,'animal_combat':animal_combat_qualification,'camera_aim':camera_aim_qualification}.get(label)
                     tls_evidence=[]
                     result[label+'_spans']=sandbox_qualification.verify(reader,title,native_table,spans,tls_sites=getattr(module,'TLS_SITES',None),evidence=tls_evidence)
                     if tls_evidence:result[label+'_tls_translation']=tls_evidence
                 result[label+'_verified']=True
             except (ValueError,live.Refusal) as error:result[label+'_reason']=str(error)
+        result['native_prompt_labels_verified']=False
+        if result.get('native_prompts_verified'):
+            try:
+                result['native_prompt_labels']=native_prompt_qualification.marker(home/'projectmandy-native-prompts.json',state['pid'],int(state['identity']['created']))
+                result['native_prompt_labels_verified']=True
+            except (OSError,ValueError) as error:result['native_prompt_labels_reason']=str(error)
         for kind,native_name in [('ped','VI_CREATE_PED_ASYNC'),('object','VI_CREATE_OBJECT_ASYNC')]:
             label='spawn_'+kind;result[label+'_verified']=False;result[label+'_spans']=[]
             try:
@@ -460,13 +503,18 @@ def main():
         loadout_inputs=(args.animal_loadout_models,args.animal_loadout_psin,args.animal_loadout_xml)
         if any(loadout_inputs):
             try:
-                if not all(loadout_inputs):raise ValueError('All three explicit installed model/loadout inputs are required')
-                loadout_spans=optional_native_proof(reader,title,native_table,animal_loadout_qualification.SPANS+animal_loadout_qualification.MODEL_SPANS)
-                loadout_models=animal_loadout_qualification.collect_model_loadouts(reader,title,*loadout_inputs)
+                if not args.animal_loadout_xml or bool(args.animal_loadout_models)!=bool(args.animal_loadout_psin):raise ValueError('Installed loadout XML is required; legacy model inputs must be supplied together')
+                # Independent optional budget; never copy the whole model pool.
+                loadout_reader=live.BudgetReader(process.read,16<<20,65536)
+                loadout_spans=optional_native_proof(loadout_reader,title,native_table,animal_loadout_qualification.SPANS+animal_loadout_qualification.MODEL_SPANS)
+                model_keys=animal_loadout_qualification.prepared_model_keys(args.animal_model_index) if args.animal_model_index else None
+                if args.animal_loadout_models is None and model_keys is None:raise ValueError('Automatic attack binding requires the prepared model index')
+                loadout_models=animal_loadout_qualification.stable_model_links(lambda: animal_loadout_qualification.collect_model_loadouts(loadout_reader,title,*loadout_inputs,model_keys=model_keys))
+                result['animal_loadout_reads']=dict(bytes=loadout_reader.bytes_read,calls=loadout_reader.read_calls,prepared_models=len(model_keys)if model_keys is not None else None)
                 if not loadout_models:raise ValueError('No exact registered animal model/loadout mapping was confirmed')
                 result.update(animal_loadout_verified=True,animal_loadout_spans=loadout_spans,animal_loadout_models=loadout_models)
             except (ValueError,OSError,live.Refusal) as error:result['animal_loadout_reason']=str(error)
-        else:result['animal_loadout_reason']='Explicit installed model definitions, source PSIN schema and loadout XML are not configured'
+        else:result['animal_loadout_reason']='No installed animal loadout XML was supplied by catalog preparation'
 
         verify_owned_identity(state)
         if args.weapon_capture:args.weapon_capture.write_text(json.dumps(dict(pid=state['pid'],creation_filetime=str(state['identity']['created']),title_sha256=live.TITLE_SHA256,weapon_groups_verified=result['weapon_groups_verified'],rows=weapon_rows),indent=2)+'\n',encoding='utf-8')

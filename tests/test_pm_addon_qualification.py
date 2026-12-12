@@ -30,6 +30,11 @@ class QualificationHandoffTests(unittest.TestCase):
             self.assertTrue(calls[0].args[0][2].endswith('qualify_trainer.py'))
             self.assertTrue(calls[1].args[0][2].endswith('start_feature_qualifier.py'))
             self.assertIn('--wardrobe-candidate',calls[0].args[0]);self.assertIn('--experimental',calls[1].args[0])
+            for call in calls:
+                command=call.args[0]
+                self.assertEqual(command[command.index('--startup-wait-seconds')+1],'14400')
+            self.assertEqual(result['lifecycle_version'],2)
+            self.assertEqual(result['qualification_wait_seconds'],600)
             self.assertEqual(calls[1].kwargs['env']['PROJECTMANDY_PRIVATE_DIR'],str(session.resolve()))
             self.assertEqual(calls[1].kwargs['env']['PYTHONIOENCODING'],'utf-8')
 

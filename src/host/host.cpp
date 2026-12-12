@@ -13,6 +13,7 @@
 #include "../appearance/composition_bridge.hpp"
 #include "../features/item_thunk_host.hpp"
 #include "../features/vehicle_reference_host.hpp"
+#include "../features/player_handoff_schedule_host.hpp"
 
 struct TitleInfo {
     std::uint32_t struct_size, version;
@@ -74,6 +75,8 @@ int attach(const TitleInfo* info) {
     record(removal_ready?"clothing-removal-profile-ready":"clothing-removal-profile-unavailable","targeted-active-leaf-removal");
     const bool item_requested=experimental&&setting(L"PROJECT_MANDY_ITEM_VM_THUNK")==L"1";
     const bool item_ready=pm::features::configure_item_thunk(info->image_base,info->image_size,item_requested,setting(L"PROJECT_MANDY_ITEM_VM_ZERO_TAIL")==L"1");
+    const bool scheduled_handoff_ready=pm::features::handoff::configure(info->image_base,info->image_size,item_requested);
+    record(scheduled_handoff_ready?"player-scheduled-handoff-profile-ready":"player-scheduled-handoff-profile-unavailable","experimental-original-scheduler-node");
     record(item_ready&&item_requested?"item-thunk-profile-ready":"item-thunk-disabled-or-awaiting-native-base","optional-original-allocated-wrapper");
     const bool vehicle_reference_ready=pm::features::vehicle::configure(info->image_base,info->image_size,experimental&&setting(L"SHVI_EXPERIMENTAL_VEHICLE")==L"1");
     record(vehicle_reference_ready?"vehicle-reference-profile-ready":"vehicle-reference-profile-unavailable","exact-task-callback-correlation");

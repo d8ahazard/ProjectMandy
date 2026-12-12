@@ -34,10 +34,12 @@ int main(){try{
  check(equip.status().verified&&!equip.status().equip_unknown&&!equip.status().attack_verified,"inventory and paired selection evidence remain distinct from physical attack evidence");
  Port absent;absent.present=false;NativeAnimalLoadout missing(absent,[&]{return q;});missing.begin(11,0);missing.advance(100);missing.advance(200);missing.advance(300);
  check(missing.status().inventory_known&&!missing.status().inventory_present&&absent.equips==0,"known absent inventory cannot authorize equip");
+ absent.weapon=7;absent.agrees=true;missing.advance(400);missing.advance(500);missing.advance(600);
+ check(missing.status().verified&&!missing.status().unknown&&!missing.status().inventory_present&&absent.equips==0&&!missing.status().attack_verified,"intrinsic current/requested attack selection is independent of inventory ownership and physical attack evidence");
  Port unproved;q.selection_verified=false;NativeAnimalLoadout diagnostic(unproved,[&]{return q;});diagnostic.begin(12,0);diagnostic.advance(100);diagnostic.advance(200);diagnostic.advance(300);
  check(diagnostic.status().inventory_known&&diagnostic.status().inventory_present&&unproved.equips==0&&!diagnostic.status().equip_blocker.empty(),"availability alone cannot replace fresh selection proof");q.selection_verified=true;
  Port occupied;occupied.weapon=42;occupied.agrees=true;NativeAnimalLoadout selected(occupied,[&]{return q;});selected.begin(13,0);selected.advance(100);selected.advance(200);selected.advance(300);
- check(occupied.equips==0&&!selected.status().equip_blocker.empty(),"automatic attack equip never overwrites another selected weapon");
+ check(occupied.equips==1&&selected.status().equip_submitted,"explicit attack restoration replaces a stable inherited selection once");
  Port throwing;throwing.equip_fault=true;NativeAnimalLoadout unknown(throwing,[&]{return q;});unknown.begin(14,0);unknown.advance(100);unknown.advance(200);unknown.advance(300);unknown.advance(400);unknown.advance(5400);
  check(throwing.writes==1&&throwing.equips==1&&unknown.status().equip_unknown&&!unknown.active(),"equip exception and deadline never repeat either mutation");
  Port reused;reused.handoff_on_inventory=true;NativeAnimalLoadout stale(reused,[&]{return q;});stale.begin(15,0);stale.advance(100);

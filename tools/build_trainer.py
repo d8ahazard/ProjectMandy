@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def physics_preparation_proof_tests():
     """Mandatory detach proof, plus a prop proof fixture when source supplies it."""
-    result = [ROOT/'tests/test_ped_detach_qualification.py']
+    result = [ROOT/'tests/test_ped_detach_qualification.py',ROOT/'tests/test_animal_combat_qualification.py',ROOT/'tests/test_native_prompt_qualification.py',ROOT/'tests/test_reticle_vehicle_entry_qualification.py',ROOT/'tests/test_camera_wake_callback.py',ROOT/'tests/test_candidate_pair_qualification.py',ROOT/'tests/test_replacement_source_lifecycle.py',ROOT/'tests/test_animal_input_probe_cadence.py']
     optional = ROOT/'tests/test_prop_activation_qualification.py'
     if optional.is_file():result.append(optional)
     return result
@@ -24,7 +24,7 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     if not old_plugin.is_file() or sha(old_plugin) != baseline['plugin']['sha256']:
         raise ValueError('Baseline compiled plugin no longer matches its receipt')
-    allowed = {'src/trainer/plugin.cpp','src/trainer/user_models.hpp','src/trainer/gameplay_controls_hud.hpp','src/trainer/native_gameplay_prompts.hpp','tests/gameplay_controls_hud_tests.cpp','src/trainer/composition.hpp','src/trainer/composition_port.hpp','src/trainer/display_names.hpp',
+    allowed = {'tools/native_binding_preparation.py','tests/test_licensed_native_binding_preparation.py','tests/test_native_binding_preparation.py','src/trainer/script_task_status.hpp','tools/animal_attack_qualification.py','src/trainer/animal_combat.hpp','src/trainer/native_control_hints.hpp','tools/native_prompt_qualification.py','tools/animal_combat_qualification.py','tests/test_native_prompt_qualification.py','tests/test_animal_combat_qualification.py','src/trainer/animal_attack.hpp','tests/trainer_animal_attack_tests.cpp','src/trainer/plugin.cpp','src/trainer/user_models.hpp','src/trainer/gameplay_controls_hud.hpp','src/trainer/native_gameplay_prompts.hpp','tests/gameplay_controls_hud_tests.cpp','src/trainer/composition.hpp','src/trainer/composition_port.hpp','src/trainer/display_names.hpp',
         'src/trainer/feature_catalogue.hpp','src/trainer/wardrobe_model.hpp','tests/appearance_composition_tests.cpp',
         'tests/trainer_display_names_tests.cpp','tests/trainer_feature_tests.cpp','tests/trainer_model_tests.cpp','tests/trainer_wardrobe_tests.cpp','tests/trainer_plugin_fixture.cpp','tools/build_trainer.py',
         'src/trainer/navigation.hpp','src/trainer/sandbox_native.hpp','src/trainer/sandbox_observation.hpp','tests/trainer_sandbox_observation_tests.cpp','src/trainer/sandbox_motion.hpp','src/trainer/feature_qualification.hpp',
@@ -60,9 +60,11 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
     names = {'plugin.cpp','trainer_plugin_fixture.cpp','appearance_composition_tests.cpp','trainer_display_names_tests.cpp'}
     hud_delta=any(path in changes for path in ('src/trainer/gameplay_controls_hud.hpp','src/trainer/native_gameplay_prompts.hpp','tests/gameplay_controls_hud_tests.cpp'))
     if hud_delta:names.add('gameplay_controls_hud_tests.cpp')
+    animal_attack_delta=any(path in changes for path in ('src/trainer/animal_attack.hpp','tests/trainer_animal_attack_tests.cpp'))
+    if animal_attack_delta:names.add('trainer_animal_attack_tests.cpp')
     owner_delta=any(path in changes for path in allowed if path.startswith(('src/trainer/player_transform','tests/player_transform','tools/player_transform_qualification','src/trainer/navigation','src/trainer/sandbox','src/trainer/super_jump','src/trainer/force_blast','src/trainer/physics_impulse','src/trainer/camera_target','src/trainer/feature_qualification','src/trainer/catalogue_features','src/trainer/trainer_model','tests/trainer_navigation','tests/trainer_sandbox','tests/trainer_super_jump','tests/trainer_force_blast','tests/trainer_native_target','tools/navigation_qualification','tools/sandbox_qualification','tools/qualify_features','src/trainer/script_owner_lookup','tests/script_owner_lookup')))
     owner_delta=owner_delta or any(path.startswith(('src/trainer/ped_detach','src/trainer/prop_activation','src/trainer/ped_physics_preparation','src/trainer/animal_loadout','tests/ped_detach','tests/prop_activation','tests/ped_physics_preparation','tests/trainer_animal_loadout','tests/trainer_dynamic_native','tests/test_ped_detach','tests/test_prop_activation','tools/ped_detach','tools/prop_activation','tools/ped_physics_preparation','tools/animal_loadout')) for path in changes)
-    if owner_delta:names|={'gameplay_controls_hud_tests.cpp','trainer_sandbox_observation_tests.cpp','player_transform_tests.cpp','trainer_vehicle_service_model_tests.cpp','trainer_air_dash_tests.cpp','trainer_air_steering_tests.cpp','trainer_world_vehicle_tests.cpp','trainer_feature_job_gate_tests.cpp','trainer_navigation_tests.cpp','trainer_sandbox_tests.cpp','trainer_native_target_tests.cpp','trainer_super_jump_tests.cpp','trainer_force_blast_tests.cpp','physics_impulse_tests.cpp','ped_physics_preparation_tests.cpp','ped_detach_preparation_tests.cpp','prop_activation_tests.cpp','trainer_animal_loadout_tests.cpp','trainer_dynamic_native_tests.cpp','trainer_feature_tests.cpp','script_owner_lookup_tests.cpp'}
+    if owner_delta:names|={'trainer_animal_combat_tests.cpp','gameplay_controls_hud_tests.cpp','trainer_sandbox_observation_tests.cpp','player_transform_tests.cpp','trainer_vehicle_service_model_tests.cpp','trainer_air_dash_tests.cpp','trainer_air_steering_tests.cpp','trainer_world_vehicle_tests.cpp','trainer_feature_job_gate_tests.cpp','trainer_navigation_tests.cpp','trainer_sandbox_tests.cpp','trainer_native_target_tests.cpp','trainer_super_jump_tests.cpp','trainer_force_blast_tests.cpp','physics_impulse_tests.cpp','ped_physics_preparation_tests.cpp','ped_detach_preparation_tests.cpp','prop_activation_tests.cpp','trainer_animal_loadout_tests.cpp','trainer_dynamic_native_tests.cpp','trainer_feature_tests.cpp','script_owner_lookup_tests.cpp'}
     clothing_delta=any(path.startswith(('src/trainer/wardrobe','tests/trainer_wardrobe','src/trainer/trainer_model','src/trainer/clothing_leaf_controller','tests/appearance_clothing_leaf'))for path in changes)
     if clothing_delta:names|={'trainer_wardrobe_tests.cpp','trainer_model_tests.cpp'}
     leaf_delta=any(path in changes for path in ('src/trainer/clothing_leaf_controller.hpp','tests/appearance_clothing_leaf_tests.cpp'))
@@ -94,7 +96,7 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
     if passed:
         checks=[('composition',[str(out/'composition_tests.exe')]),('display-names',[str(out/'display_names_tests.exe')]),
             ('plugin-fixture',[str(out/'plugin_fixture.exe'),str(out/'project_mandy.asi'),str(out/'private-fixture')])]
-        if owner_delta:checks += [('gameplay-hud',[str(out/'gameplay_controls_hud_tests.exe')]),('navigation',[str(out/'navigation_tests.exe')]),('sandbox',[str(out/'trainer_sandbox_tests.exe')]),
+        if owner_delta:checks += [('animal-combat',[str(out/'animal_combat_tests.exe')]),('gameplay-hud',[str(out/'gameplay_controls_hud_tests.exe')]),('navigation',[str(out/'navigation_tests.exe')]),('sandbox',[str(out/'trainer_sandbox_tests.exe')]),
             ('native-targets',[str(out/'trainer_native_target_tests.exe')]),('sandbox-observation',[str(out/'trainer_sandbox_observation_tests.exe')]),
             ('super-jump',[str(out/'trainer_super_jump_tests.exe')]),('player-transform',[str(out/'player_transform_tests.exe')]),
             ('player-transform-qualification',[sys.executable,'-B',str(ROOT/'tests/test_player_transform_qualification.py')]),
@@ -102,6 +104,7 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
             ('world-vehicle',[str(out/'trainer_world_vehicle_tests.exe')]),('vehicle-service-model',[str(out/'trainer_vehicle_service_model_tests.exe')]),('feature-job-gate',[str(out/'trainer_feature_job_gate_tests.exe')]),
             ('vehicle-controls-qualification',[sys.executable,'-B',str(ROOT/'tests/test_vehicle_controls_qualification.py')]),
             ('force-blast',[str(out/'trainer_force_blast_tests.exe')]),
+            ('force-slam',[str(out/'trainer_force_slam_tests.exe')]),
             ('dynamic-native',[str(out/'dynamic_native_tests.exe')]),('animal-loadout',[str(out/'animal_loadout_tests.exe')]),('animal-loadout-proof',[sys.executable,'-B',str(ROOT/'tests/test_animal_loadout_qualification.py')]),
             ('ped-physics-preparation',[str(out/'ped_physics_preparation_tests.exe')]),('physics-impulse',[str(out/'physics_impulse_tests.exe')]),('physics-impulse-qualification',[sys.executable,'-B',str(ROOT/'tests/test_physics_impulse_qualification.py')]),
             ('ped-detach-preparation',[str(out/'ped_detach_preparation_tests.exe')]),('prop-activation',[str(out/'prop_activation_tests.exe')]),
@@ -116,6 +119,7 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
         if menu_delta:checks += [('menu-gameplay',[sys.executable,'-B',str(ROOT/'tests/test_menu_gameplay.py')])]
         if spawn_delta:checks += [('spawn-controller',[str(out/'spawn_controller_tests.exe')])]
         if target_delta:checks += [('test-target',[str(out/'sandbox_test_target_tests.exe')])]
+        if animal_attack_delta:checks += [('animal-attack',[str(out/'animal_attack_tests.exe')])]
         for name, command in checks:
             result=run(command);(out/(name+'-tests.log')).write_bytes(result.stdout)
             records.append(dict(argv=command,exit_code=result.returncode));print(result.stdout.decode(errors='replace'),flush=True)
@@ -129,6 +133,9 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
     if owner_delta:inputs|={ROOT/'tools/physics_impulse_qualification.py',ROOT/'tools/ped_physics_preparation_qualification.py',ROOT/'tests/test_physics_impulse_qualification.py'}
     if owner_delta:inputs|={ROOT/'tools/ped_detach_qualification.py',ROOT/'tools/prop_activation_qualification.py',*physics_preparation_proof_tests()}
     if owner_delta:inputs|={ROOT/'tools/player_transform_qualification.py',ROOT/'tools/vehicle_hop_qualification.py',ROOT/'tools/vehicle_controls_qualification.py',ROOT/'tests/test_player_transform_qualification.py',ROOT/'tests/test_vehicle_controls_qualification.py'}
+    if owner_delta:
+        from native_binding_preparation import CONTRACT_FILES
+        inputs|={ROOT/'tools'/name for name in CONTRACT_FILES}|{ROOT/'tools/native_binding_preparation.py'}
     source_unchanged=check()==head;passed=passed and source_unchanged
     receipt=dict(utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),passed=passed,source_commit=head,source_unchanged=source_unchanged,
         scope='Focused CPU-only observer/presentation'+(' and navigation/sandbox/feature regressions'if owner_delta else'')+(' and wardrobe/trainer regressions'if clothing_delta else'')+' + actual DLL fixture; unchanged full matrix referenced separately; no title or GPU',
@@ -161,7 +168,7 @@ def main():
     env = os.environ.copy()
     env['INCLUDE'] = ';'.join(str(p) for p in [vc/'include',kit/'Include'/version/'ucrt',kit/'Include'/version/'shared',kit/'Include'/version/'um'])
     env['LIB'] = ';'.join(str(p) for p in [vc/'lib/x64',kit/'Lib'/version/'ucrt/x64',kit/'Lib'/version/'um/x64'])
-    common = [str(cl),'/nologo','/std:c++20','/EHsc','/W4','/WX','/MT','/O2','/utf-8']
+    common = [str(cl),'/nologo','/bigobj','/std:c++20','/EHsc','/W4','/WX','/MT','/O2','/utf-8']
     commands = [common+[str(ROOT/'tests/trainer_model_tests.cpp'),'/Fo:trainer_tests.obj','/Fe:trainer_tests.exe'],
                 common+['/LD',str(ROOT/'src/trainer/plugin.cpp'),'/Fo:plugin.obj','/Fe:project_mandy.asi','/link','/OUT:project_mandy.asi','kernel32.lib','user32.lib'],
                 common+[str(ROOT/'tests/trainer_plugin_fixture.cpp'),'/Fo:plugin_fixture.obj','/Fe:plugin_fixture.exe'],
@@ -198,6 +205,7 @@ def main():
         ('trainer_diagnostic_action_lease_tests', 'trainer_diagnostic_action_lease'),
         ('trainer_leaf_baseline_tests', 'trainer_leaf_baseline'),
         ('trainer_replacement_identity_tests', 'trainer_replacement_identity'),
+        ('replacement_source_reacquisition_tests','replacement_source_reacquisition'),
         ('trainer_prepared_wardrobe_tests', 'trainer_prepared_wardrobe'),
         ('trainer_native_menu_tree_tests', 'trainer_native_menu_tree'),
         ('trainer_native_input_tests', 'trainer_native_input'),
@@ -216,16 +224,30 @@ def main():
         ('trainer_sandbox_test_target_tests','sandbox_test_target'),
         ('trainer_super_jump_tests', 'trainer_super_jump'),
         ('trainer_air_dash_tests', 'trainer_air_dash'),
+        ('trainer_neo_flight_tests', 'trainer_neo_flight'),
         ('trainer_air_steering_tests', 'trainer_air_steering'),
         ('trainer_vehicle_hop_tests', 'trainer_vehicle_hop'),
         ('trainer_power_session_tests', 'trainer_power_session'),
         ('player_transform_tests', 'player_transform'),
+        ('player_handoff_vm_tests', 'player_handoff_vm'),
+        ('player_handoff_schedule_queue_tests','player_handoff_schedule_queue'),
         ('trainer_force_blast_tests', 'trainer_force_blast'),
+        ('trainer_force_slam_tests', 'trainer_force_slam'),
+        ('power_crime_tests', 'power_crime'),
+        ('protected_story_actors_tests', 'protected_story_actors'),
+        ('camera_aim_tests', 'camera_aim'),
+        ('camera_wake_tests', 'camera_wake'),
+        ('powers_kit_tests', 'powers_kit'),
+        ('reticle_vehicle_entry_tests', 'reticle_vehicle_entry'),
         ('physics_impulse_tests', 'physics_impulse'),
         ('ped_physics_preparation_tests', 'ped_physics_preparation'),
         ('ped_detach_preparation_tests', 'ped_detach_preparation'),
         ('prop_activation_tests', 'prop_activation'),
         ('trainer_animal_loadout_tests', 'animal_loadout'),
+        ('trainer_animal_attack_tests', 'animal_attack'),
+        ('trainer_animal_combat_tests', 'animal_combat'),
+        ('trainer_nearby_doors_tests', 'nearby_doors'),
+        ('trainer_power_contact_tests', 'power_contact'),
         ('trainer_dynamic_native_tests', 'dynamic_native'),
         ('trainer_world_vehicle_tests', 'trainer_world_vehicle'),
         ('trainer_vehicle_service_model_tests', 'trainer_vehicle_service_model'),
@@ -370,6 +392,8 @@ def main():
     inputs|={ROOT/'tools/sandbox_qualification.py',ROOT/'tools/spawn_qualification.py',ROOT/'tools/physics_impulse_qualification.py',ROOT/'tools/ped_physics_preparation_qualification.py',ROOT/'tests/test_physics_impulse_qualification.py'}
     inputs|={ROOT/'tools/ped_detach_qualification.py',ROOT/'tools/prop_activation_qualification.py',*physics_preparation_proof_tests()}
     inputs|={ROOT/'tools/player_transform_qualification.py',ROOT/'tools/vehicle_hop_qualification.py',ROOT/'tools/vehicle_controls_qualification.py',ROOT/'tests/test_player_transform_qualification.py',ROOT/'tests/test_vehicle_controls_qualification.py'}
+    from native_binding_preparation import CONTRACT_FILES
+    inputs|={ROOT/'tools'/name for name in CONTRACT_FILES}|{ROOT/'tools/native_binding_preparation.py'}
     source_unchanged=check()==head;passed=passed and source_unchanged
     receipt = {'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'passed':passed,'compile_jobs':args.jobs,'source_commit':head,'source_unchanged':source_unchanged,'scope':'CPU-only original trainer compilation and mocked native/transport tests; no game or GPU',
                'commands':rows,'sources':{str(p.relative_to(ROOT)):sha(p) for p in sorted(inputs)},

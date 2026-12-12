@@ -26,8 +26,8 @@ def start(receipt):
            'qualification_scope':'read-only current process; no native invocation or target writes'}
     write_json(state_path,state)
     tools=Path(__file__).resolve().parent;exe=receipt['argv'][2]
-    normal=[sys.executable,'-B',str(tools/'qualify_trainer.py'),'--state',str(state_path),'--exe',exe,'--wait-seconds','600','--poll-seconds','2']
-    features=[sys.executable,'-B',str(tools/'start_feature_qualifier.py'),'--state',str(state_path),'--exe',exe,'--timeout','600']
+    normal=[sys.executable,'-B',str(tools/'qualify_trainer.py'),'--state',str(state_path),'--exe',exe,'--wait-seconds','600','--poll-seconds','2','--startup-wait-seconds','14400']
+    features=[sys.executable,'-B',str(tools/'start_feature_qualifier.py'),'--state',str(state_path),'--exe',exe,'--timeout','600','--startup-wait-seconds','14400']
     if native.get('PROJECT_MANDY_EXPERIMENTAL')=='1':
         normal.append('--wardrobe-candidate');features.append('--experimental')
     for script in ('qualify_trainer.py','start_feature_qualifier.py','qualify_features.py'):
@@ -50,4 +50,5 @@ def start(receipt):
                 except subprocess.TimeoutExpired:child.kill();child.wait()
         raise
     return {'state':'checking','state_file':str(state_path),'home':str(home),'jobs':jobs,
-            'scope':'Bounded existing validators, pinned PID/creation and native fingerprints; no copied qualification receipts'}
+            'lifecycle_version':2,'startup_wait_seconds':14400,'qualification_wait_seconds':600,
+            'scope':'Cheap pinned-process link/receipt wait, then bounded existing validators; no copied qualification receipts'}

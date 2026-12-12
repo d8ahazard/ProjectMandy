@@ -2,6 +2,8 @@
 // accepting a setter never substitutes for its independent state readback.
 #pragma once
 #include "host_abi.hpp"
+#include "keyboard_bindings.hpp"
+#include "power_bindings.hpp"
 #include "telekinesis_limits.hpp"
 #include <algorithm>
 #include <atomic>
@@ -18,6 +20,25 @@ struct SandboxSubject {
 };
 struct SandboxView { Vec3 position{}, rotation{}; float fov{50.f}; };
 struct SandboxInput { float forward{}, right{}, up{}, yaw{}, pitch{}; bool fast{}, slow{}; float distance{}; };
+// Physical gameplay already owns released menu input. Other callers retain the
+// presentation barrier; this never substitutes for controller eligibility.
+inline std::uint64_t power_dispatch_delay(bool physical,bool foreground,bool ready,bool menu,bool settings){return physical&&foreground&&ready&&!menu&&!settings?0u:250u;}
+class ReticleChainIntent {
+    std::optional<SandboxSubject> actor_;std::uint64_t deadline_{};
+public:
+    bool pending()const{return actor_.has_value();}
+    void cancel(){actor_.reset();deadline_=0;}
+    bool request(const SandboxSubject& actor,std::uint64_t now,bool normal_travel){
+        if(!normal_travel||!actor.entity||!actor.model||!actor.process||now>UINT64_MAX-20000)return false;
+        actor_=actor;deadline_=now+20000;return true; // one latest intent, no saved ray/destination
+    }
+    bool poll(std::uint64_t now,const std::optional<SandboxSubject>& actor,bool allowed,bool active,bool normal,bool verified,bool resources_owned,bool released){
+        if(!actor_)return false;
+        if(!allowed||now>=deadline_||!actor||(actor->entity.lo!=actor_->entity.lo||actor->entity.hi!=actor_->entity.hi)||actor->model!=actor_->model||actor->process!=actor_->process||(active&&!normal)||(!active&&!verified)){cancel();return false;}
+        if(active||resources_owned||!released)return false;
+        cancel();return true; // consume before starting a fresh aim query
+    }
+};
 class SandboxKeyboard {
 public:
     void keyboard(std::uint32_t key,bool down){
@@ -42,8 +63,9 @@ private:
 // script threads; no native calls, file access or Trainer state live here.
 class SandboxHotkeys {
 public:
-    enum Command:unsigned {None,HoldRelease,Throw,PullNear,ArmToggle,Disarm,Dash,ToggleArmed=ArmToggle};
+    enum Command:unsigned {None,HoldRelease,Throw,PullNear,ArmToggle,Disarm,Dash,ReticleTeleport,ForceSlam,ForcePush,NativeJump,ToggleArmed=ArmToggle};
     static constexpr std::uint32_t mode_key=0x71; // F2; F6 belongs to mouse capture.
+    void set_keyboard_bindings(const KeyboardBindings& bindings){std::lock_guard lock(mutex_);keyboard_keys_=bindings;}
     // U is unbound in the supported runtime keyboard/pad maps. T reaches the
     // game's Phone path independently of this addon's keyboard callback.
     static constexpr std::uint32_t throw_key='U';
@@ -54,13 +76,14 @@ public:
         if(!enabled_){armed_=false;drain();}else if(!allowed_)drain();
     }
     bool armed()const{std::lock_guard lock(mutex_);return armed_;}
+    void native_jump_enabled(bool enabled){std::lock_guard lock(mutex_);native_jump_enabled_=enabled;}
     bool set_armed(bool value){
         std::lock_guard lock(mutex_);if(value&&!enabled_)return false;
         armed_=value;quarantine_actions();pending_=None;return true;
     }
     bool keyboard(std::uint32_t key,bool down,bool allowed=true){
-        const auto bit=key_bit(key);if(!bit)return false;
         std::lock_guard lock(mutex_);
+        const auto bit=key_bit(key);if(!bit)return false;
         const auto before=keys_;const bool owned=(owned_keys_&bit)!=0;
         if(down)keys_|=bit;else{keys_&=~bit;blocked_keys_&=~bit;owned_keys_&=~bit;}
         if(!allowed){allowed_=false;drain();return false;}
@@ -74,7 +97,7 @@ public:
         if(!armed_)return owned;
         owned_keys_|=bit;
         if(!(before&bit)&&!(blocked_keys_&bit)){
-            if(bit==KeyGrab)queue(HoldRelease);else if(bit==KeyThrow)queue(Throw);else if(bit==KeyPull)queue(PullNear);else if(bit==KeyDash)queue(Dash);
+            if(bit==KeyGrab)queue(HoldRelease);else if(bit==KeyThrow)queue(Throw);else if(bit==KeyPull)queue(PullNear);else if(bit==KeyDash)queue(Dash);else if(bit==KeyTeleport)queue(ReticleTeleport);else if(bit==KeySlam)queue(ForceSlam);else if(bit==KeyPush)queue(ForcePush);
         }
         return true;
     }
@@ -89,8 +112,13 @@ public:
     float distance_axis()const{
         std::lock_guard lock(mutex_);if(!enabled_||!allowed_||!armed_)return 0;
         const auto keys=keys_&~blocked_keys_;int value=int((keys&KeyFar)!=0)-int((keys&KeyNear)!=0);
-        for(std::size_t i=0;i<4;++i){const auto buttons=raw_pads_[i]&~blocked_pads_[i];value+=int((buttons&PadRB)!=0)-int((buttons&PadLB)!=0);}
+        for(std::size_t i=0;i<4;++i){const auto buttons=raw_pads_[i]&~blocked_pads_[i];if(power_chord(buttons,PowerBindingId::Pull)||power_chord(buttons,PowerBindingId::Teleport)||power_chord(buttons,PowerBindingId::Slam)||power_chord(buttons,PowerBindingId::Push)||power_chord(buttons,PowerBindingId::Jump))continue;value+=int((buttons&PadRB)!=0)-int((buttons&PadLB)!=0);}
         return float(std::clamp(value,-1,1));
+    }
+    // Physical pad buttons as last delivered, including keys the runtime maps
+    // onto the pad (Space reaches here as A). Reading never claims ownership.
+    bool button_held(std::uint32_t mask)const{
+        std::lock_guard lock(mutex_);for(const auto buttons:raw_pads_)if(buttons&mask)return true;return false;
     }
     bool held()const{
         std::lock_guard lock(mutex_);if(owned_keys_&keys_)return true;
@@ -98,26 +126,58 @@ public:
     }
     void clear(){std::lock_guard lock(mutex_);armed_=false;drain();}
 private:
-    static constexpr unsigned KeyGrab=1,KeyThrow=2,KeyPull=4,KeyFar=8,KeyNear=16,KeyMode=32,KeyPause=64,KeyDash=128;
-    static constexpr std::uint32_t Chord=PadLS|PadRS,Actions=PadA|PadB|PadX|PadY|PadLB|PadRB;
+    static constexpr unsigned KeyGrab=1,KeyThrow=2,KeyPull=4,KeyFar=8,KeyNear=16,KeyMode=32,KeyPause=64,KeyDash=128,KeyTeleport=256,KeySlam=512,KeyPush=1024;
+    static constexpr std::uint32_t Chord=PadLS|PadRS,Actions=PadB|PadX|PadY|PadLB|PadRB;
+    static_assert(power_binding(PowerBindingId::GrabDrop).buttons==PadY&&power_binding(PowerBindingId::ThrowPush).buttons==PadX&&power_binding(PowerBindingId::Pull).buttons==(PadRB|PadY));
+    static_assert(power_binding(PowerBindingId::Near).buttons==PadLB&&power_binding(PowerBindingId::Far).buttons==PadRB&&power_binding(PowerBindingId::Unequip).buttons==PadB);
+    KeyboardBindings keyboard_keys_{KeyboardBindings::defaults()};
     mutable std::mutex mutex_;
-    bool enabled_{true},allowed_{true},armed_{};unsigned keys_{},blocked_keys_{},owned_keys_{},pending_{};
-    PadButtons raw_pads_{},blocked_pads_{},owned_pads_{};std::array<bool,4> chord_latched_{},dash_latched_{};
-    static unsigned key_bit(std::uint32_t key){switch(key){case 'O':return KeyGrab;case throw_key:return KeyThrow;case 'N':return KeyPull;case 'R':return KeyDash;case 0x21:return KeyFar;case 0x22:return KeyNear;case mode_key:return KeyMode;case 0x1b:return KeyPause;default:return 0;}}
-    void queue(unsigned command){if(pending_==None)pending_=command;}
+    bool enabled_{true},allowed_{true},armed_{},native_jump_enabled_{};unsigned keys_{},blocked_keys_{},owned_keys_{},pending_{};std::size_t pending_pad_{4};
+    PadButtons raw_pads_{},blocked_pads_{},owned_pads_{};std::array<bool,4> chord_latched_{},dash_latched_{},teleport_latched_{},slam_latched_{},push_latched_{},jump_latched_{},pull_latched_{};
+    unsigned key_bit(std::uint32_t key)const{
+        const auto match=[&](KeyboardAction action,unsigned bit){return key&&keyboard_keys_.get(action)==key?bit:0u;};
+        if(const auto bit=match(KeyboardAction::Grab,KeyGrab))return bit;if(const auto bit=match(KeyboardAction::Throw,KeyThrow))return bit;
+        if(const auto bit=match(KeyboardAction::Pull,KeyPull))return bit;if(const auto bit=match(KeyboardAction::Dash,KeyDash))return bit;
+        if(const auto bit=match(KeyboardAction::Teleport,KeyTeleport))return bit;if(const auto bit=match(KeyboardAction::Far,KeyFar))return bit;
+        if(const auto bit=match(KeyboardAction::Near,KeyNear))return bit;if(const auto bit=match(KeyboardAction::Slam,KeySlam))return bit;
+        if(const auto bit=match(KeyboardAction::Push,KeyPush))return bit;if(const auto bit=match(KeyboardAction::Equip,KeyMode))return bit;
+        if(key==0x1b)return KeyPause;return 0;
+    }
+    bool native_jump_chord(std::uint32_t raw)const{return native_jump_enabled_&&(raw&(Actions|PadA))==power_binding(PowerBindingId::Jump).buttons;}
+    bool queue(unsigned command,std::size_t source_pad=4){if(pending_!=None)return false;pending_=command;pending_pad_=source_pad;return true;}
+    bool queue_teleport(std::size_t source_pad){
+        // A completed chord replaces only its own not-yet-consumed Y press.
+        // Other keys/pads and unrelated operations retain their queue entry.
+        if(pending_!=None&&(pending_!=HoldRelease||pending_pad_!=source_pad))return false;
+        pending_=ReticleTeleport;pending_pad_=source_pad;return true;
+    }
+    bool queue_slam(std::size_t source_pad){
+        // Upgrade only this pad's unconsumed X action. An independent queued
+        // keyboard action or another pad must never become an area effect.
+        if(pending_!=None&&(pending_!=Throw||pending_pad_!=source_pad))return false;
+        pending_=ForceSlam;pending_pad_=source_pad;return true;
+    }
+    bool queue_upgrade(unsigned command,unsigned constituent,std::size_t source_pad){
+        if(pending_!=None&&(pending_!=constituent||pending_pad_!=source_pad))return false;
+        pending_=command;pending_pad_=source_pad;return true;
+    }
     void quarantine_actions(){blocked_keys_|=keys_&~KeyMode;for(std::size_t i=0;i<4;++i)blocked_pads_[i]|=raw_pads_[i]&Actions;}
     void toggle(){armed_=!armed_;quarantine_actions();pending_=ArmToggle;}
     void drain(){pending_=None;blocked_keys_|=keys_;for(std::size_t i=0;i<4;++i)blocked_pads_[i]|=raw_pads_[i];}
     PadButtons pads_locked(const PadButtons& raw,bool allowed){
         const auto before=raw_pads_;raw_pads_=raw;PadButtons masks{};
-        for(std::size_t i=0;i<4;++i){blocked_pads_[i]&=raw[i];owned_pads_[i]&=raw[i];if(!(raw[i]&Chord))chord_latched_[i]=false;if(!(raw[i]&(PadLB|PadRB)))dash_latched_[i]=false;}
+        for(std::size_t i=0;i<4;++i){blocked_pads_[i]&=raw[i];owned_pads_[i]&=raw[i];if(!(raw[i]&Chord))chord_latched_[i]=false;if(!(raw[i]&(PadLB|PadRB)))dash_latched_[i]=false;if(!(raw[i]&(PadRB|PadX)))slam_latched_[i]=false;if(!(raw[i]&(PadRB|PadY)))pull_latched_[i]=false;}
         if(!allowed)allowed_=false;
         if(!enabled_||!allowed_){drain();return masks;}
         bool pause_held=false,pause_pressed=false;
-        for(std::size_t i=0;i<4;++i){pause_held|=(raw[i]&3)!=0;pause_pressed|=(raw[i]&~before[i]&~blocked_pads_[i]&3)!=0;}
+        // MENU=1 opens native pause. VIEW=2 also controls the game's cinematic
+        // camera: passing View through must not holster powers pre-emptively.
+        // If it opens an actual map/menu, the caller's existing input-ownership
+        // guard suspends actions and performs held-target cleanup normally.
+        for(std::size_t i=0;i<4;++i){pause_held|=(raw[i]&1)!=0;pause_pressed|=(raw[i]&~before[i]&~blocked_pads_[i]&1)!=0;}
         if(pause_held){
             if(pause_pressed&&armed_){armed_=false;quarantine_actions();pending_=Disarm;}
-            owned_pads_.fill(0);return masks; // Pause/map buttons and menu input always pass.
+            owned_pads_.fill(0);return masks; // Native pause and its menu input always pass.
         }
         const bool previously_armed=armed_;bool toggled=false;
         for(std::size_t i=0;i<4;++i){
@@ -127,13 +187,22 @@ private:
         }
         if(previously_armed||armed_)for(std::size_t i=0;i<4;++i)owned_pads_[i]|=raw[i]&Actions;
         for(std::size_t i=0;i<4;++i){
+            if((raw[i]&(PadLB|PadY))!=(PadLB|PadY))teleport_latched_[i]=false;
+            if(!power_chord(raw[i],PowerBindingId::Push))push_latched_[i]=false;
+            if(!power_chord(raw[i],PowerBindingId::Jump))jump_latched_[i]=false;
             if(armed_){
                 const auto pressed=raw[i]&~before[i]&~blocked_pads_[i];
                 if(pressed&PadB){armed_=false;quarantine_actions();pending_=Disarm;}
-                else if(pressed&PadA)queue(HoldRelease);else if(pressed&PadX)queue(Throw);else if(pressed&PadY)queue(PullNear);
-                else if((raw[i]&(PadLB|PadRB))==(PadLB|PadRB)&&!(blocked_pads_[i]&(PadLB|PadRB))&&!dash_latched_[i]){dash_latched_[i]=true;queue(Dash);}
+                else if(power_chord(raw[i],PowerBindingId::Teleport)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Teleport).buttons)&&!teleport_latched_[i]){teleport_latched_[i]=queue_teleport(i);}
+                else if(power_chord(raw[i],PowerBindingId::Pull)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Pull).buttons)){if(!pull_latched_[i])pull_latched_[i]=queue_upgrade(PullNear,HoldRelease,i);}
+                else if(power_chord(raw[i],PowerBindingId::Slam)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Slam).buttons)){if(!slam_latched_[i])slam_latched_[i]=queue_slam(i);}
+                else if(power_chord(raw[i],PowerBindingId::Push)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Push).buttons)){if(!push_latched_[i])push_latched_[i]=queue_upgrade(ForcePush,Throw,i);}
+                else if(native_jump_chord(raw[i])&&!(blocked_pads_[i]&power_binding(PowerBindingId::Jump).buttons)){if(!jump_latched_[i])jump_latched_[i]=queue_upgrade(NativeJump,HoldRelease,i);}
+                else if(pressed&PadY)queue(HoldRelease,i);else if(pressed&PadX)queue(Throw,i);
+                else if(power_chord(raw[i],PowerBindingId::Dash)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Dash).buttons)&&!dash_latched_[i]){dash_latched_[i]=queue(Dash,i);}
             }
             masks[i]=owned_pads_[i]&raw[i];
+            if(armed_&&native_jump_chord(raw[i])&&!(blocked_pads_[i]&power_binding(PowerBindingId::Jump).buttons))masks[i]&=~PadA;
         }
         return masks;
     }
@@ -175,6 +244,7 @@ public:
     virtual bool move(const SandboxSubject&,Vec3)=0;
     virtual bool velocity(const SandboxSubject&,Vec3)=0;
     virtual SandboxSubmission submit_velocity(const SandboxSubject& subject,Vec3 value){return velocity(subject,value)?SandboxSubmission::Submitted:SandboxSubmission::Unknown;}
+    virtual void power_contact(const SandboxSubject&){}
     virtual bool dynamic_hold()const{return false;}
     virtual SandboxThrowPreparation prepare_dynamic_hold(const SandboxSubject&,std::uint64_t){return SandboxThrowPreparation::Ready;}
     virtual SandboxSubmission servo_velocity(const SandboxSubject&,Vec3){return SandboxSubmission::NotSubmitted;}
@@ -216,7 +286,18 @@ public:
     void fov(float value){if(std::isfinite(value))fov_=std::clamp(value,15.f,110.f);}
     SandboxResult set_noclip(bool on,std::uint64_t now){return on?begin(Mode::Noclip,now):mode()==Mode::Noclip?stop(now):SandboxResult{true,"No-clip is already off"};}
     SandboxResult set_free_camera(bool on,std::uint64_t now){return on?begin(Mode::FreeCamera,now):mode()==Mode::FreeCamera?stop(now):SandboxResult{true,"Free camera is already off"};}
-    SandboxResult hold_target(std::uint64_t now){return begin(Mode::Telekinesis,now);}
+    // Scoped only around one shared-model dispatch; captured by hold_target and
+    // restored even if admission refuses/throws. Never changes no-clip/camera.
+    class HoldDispatchDelay {
+        SandboxController& owner_;std::optional<std::uint64_t> before_;
+    public:
+        HoldDispatchDelay(SandboxController& owner,std::uint64_t delay):owner_(owner),before_(owner.hold_dispatch_delay_){owner_.hold_dispatch_delay_=std::min<std::uint64_t>(delay,1000);}
+        ~HoldDispatchDelay(){owner_.hold_dispatch_delay_=before_;}
+        HoldDispatchDelay(const HoldDispatchDelay&)=delete;
+        HoldDispatchDelay& operator=(const HoldDispatchDelay&)=delete;
+    };
+    SandboxResult hold_target(std::uint64_t now){return begin(Mode::Telekinesis,now,hold_dispatch_delay_.value_or(start_delay_ms_));}
+    SandboxResult hold_target(std::uint64_t now,std::uint64_t delay){return begin(Mode::Telekinesis,now,std::min<std::uint64_t>(delay,1000));}
     SandboxResult release_target(std::uint64_t now,float throw_speed=0){
         try{return release_target_impl(now,throw_speed);}
         catch(...){if(active()&&!cleaning_&&!recovery_)stop(now);return result(false,"Throw readback failed; restoring the captured target without a throw");}
@@ -391,9 +472,9 @@ private:
     }
 private:
     SandboxPort& port_;Mode mode_{Mode::Off};std::optional<SandboxSubject> lease_;
-    Mode pending_mode_{Mode::Off};std::optional<SandboxSubject> pending_actor_;std::uint64_t pending_deadline_{},start_delay_ms_{},start_not_before_{};bool pending_target_{};std::optional<SandboxSubject> pending_target_result_;
+    Mode pending_mode_{Mode::Off};std::optional<SandboxSubject> pending_actor_;std::optional<std::uint64_t> hold_dispatch_delay_;std::uint64_t pending_deadline_{},start_delay_ms_{},start_not_before_{};bool pending_target_{};std::optional<SandboxSubject> pending_target_result_;
     Entity player_{};std::uint64_t player_model_{};SandboxView view_{};Vec3 wanted_{};std::int32_t camera_{};
-    bool dynamic_hold_{},dynamic_prepare_pending_{},ready_{},cleaning_{},recovery_{},cleanup_sent_{},cleanup_freeze_sent_{},cleanup_collision_sent_{},camera_destroy_sent_{},move_pending_{},camera_pending_{};
+    bool contact_notified_{},dynamic_hold_{},dynamic_prepare_pending_{},ready_{},cleaning_{},recovery_{},cleanup_sent_{},cleanup_freeze_sent_{},cleanup_collision_sent_{},camera_destroy_sent_{},move_pending_{},camera_pending_{};
     float speed_{10.f},fov_{50.f},shown_fov_{50.f},throw_speed_{},hold_distance_{8.f};
     Vec3 throw_direction_{};std::uint64_t throw_prepare_deadline_{};bool throw_attempted_{};std::optional<SandboxSubmission> throw_submission_;
     std::uint64_t next_{},last_{},deadline_{},move_deadline_{};std::string message_{"Sandbox controls are off"},stop_reason_;
@@ -404,22 +485,22 @@ private:
     bool requires_owner(Mode mode)const{return mode!=Mode::Telekinesis||!port_.dynamic_hold();}
     bool holding_ready()const{return mode_==Mode::Telekinesis&&ready_&&!start_pending()&&!cleaning_&&!recovery_;}
     SandboxResult adjust_distance(float delta,std::uint64_t now){(void)now;if(!holding_ready())return result(false,"Grab a target and finish its preparation first");hold_distance(hold_distance_+delta);return result(true,delta>0?"Moving held target farther away":"Bringing held target closer");}
-    SandboxResult begin(Mode mode,std::uint64_t now){
-        try{return begin_impl(mode,now);}
+    SandboxResult begin(Mode mode,std::uint64_t now,std::optional<std::uint64_t> delay={}){
+        try{return begin_impl(mode,now,delay.value_or(start_delay_ms_));}
         catch(...){fault(now);return result(false,active()?"Sandbox request failed; captured cleanup retained":"Sandbox preparation failed before acquisition");}
     }
-    SandboxResult begin_impl(Mode mode,std::uint64_t now){
+    SandboxResult begin_impl(Mode mode,std::uint64_t now,std::uint64_t start_delay){
         if(active())return result(false,"Stop the current sandbox mode and finish its cleanup first");
         stop_reason_.clear();
         const bool camera=mode==Mode::FreeCamera,target=mode==Mode::Telekinesis;
         const auto why=port_.blocked(camera,target);if(!why.empty())return result(false,why);
         const auto current=port_.current();
         if(!current||!current->entity||!current->model||!current->process)return result(false,"Current player is unavailable");
-        if(start_delay_ms_){
+        if(start_delay){
             // An immediately ready owner or synchronous aim result must not
             // bypass the presentation/input-release barrier. No owner, ray,
             // freeze, collision or camera is acquired until advance passes it.
-            pending_mode_=mode;pending_actor_=*current;start_not_before_=now+start_delay_ms_;
+            pending_mode_=mode;pending_actor_=*current;start_not_before_=now+start_delay;
             pending_deadline_=start_not_before_+5000;next_=0;
             return result(true,"Sandbox start queued until the menu/input release barrier");
         }
@@ -441,7 +522,7 @@ private:
         if(!current||!subject||!subject->entity||!subject->model||!subject->process||
             current->process!=subject->process||!sandbox_position(subject->position)||!view||!valid_view(*view))return result(false,"Current subject/view is not qualified");
         const auto acquired_distance=target?std::sqrt(sandbox_distance(subject->position,view->position)):0.f;
-        if(target&&(!std::isfinite(acquired_distance)||acquired_distance<.1f||acquired_distance>telekinesis_range_metres))return result(false,"Aimed target must be within 500 metres of the rendered camera");
+        if(target&&(!std::isfinite(acquired_distance)||acquired_distance<.1f||acquired_distance>telekinesis_range_metres))return result(false,"Aimed target is outside supported world coordinates");
         if(camera&&!port_.gameplay_rendering())return result(false,"Exit the cutscene or other scripted camera before enabling free camera");
         if(const auto preparation=port_.preparation_blocked(*subject);!preparation.empty())return result(false,preparation);
         const auto latest=port_.current();
@@ -512,6 +593,7 @@ private:
                 throw_submission_=SandboxSubmission::Unknown;
                 try{throw_submission_=port_.submit_velocity(*lease_,{throw_direction_.x*throw_speed_,throw_direction_.y*throw_speed_,throw_direction_.z*throw_speed_});}
                 catch(...){/* Entry may have submitted; preserve Unknown and never resend. */}
+                if(throw_submission_==SandboxSubmission::Submitted)try{port_.power_contact(*lease_);}catch(...){/* A contact failure cannot replay a successful throw. */}
             }
             throw_speed_=0;
         }
@@ -557,6 +639,7 @@ private:
         // position/throw request. Every tick uses the observed current position.
         const auto submitted=port_.servo_velocity(*lease_,velocity);
         if(submitted!=SandboxSubmission::Submitted){stop(now,submitted==SandboxSubmission::Unknown?"Dynamic servo outcome uncertain":"Dynamic servo refused before submission");message_="Dynamic hold stopped after a refused or uncertain servo; no automatic retry";return;}
+        if(!contact_notified_){contact_notified_=true;try{port_.power_contact(*lease_);}catch(...){/* Optional contact never repeats or invalidates a successful servo. */}}
         message_="Dynamic target held; drop or throw to finish";
     }
     void cleanup_dynamic(std::uint64_t now){
@@ -581,6 +664,6 @@ private:
             message_="Sandbox native/readback failed; captured cleanup ownership retained";
         }else message_="Sandbox observation failed before acquiring state";
     }
-    void clear(){if(mode_==Mode::Telekinesis||pending_mode_==Mode::Telekinesis)port_.cancel_target();pending_target_=false;pending_target_result_.reset();start_not_before_=0;if(lease_&&!dynamic_hold_)port_.release_state(*lease_);if(mode_==Mode::Telekinesis&&lease_)port_.release_manipulation(*lease_);mode_=pending_mode_=Mode::Off;pending_actor_.reset();lease_.reset();camera_=0;dynamic_hold_=dynamic_prepare_pending_=false;ready_=cleaning_=recovery_=false;}
+    void clear(){if(mode_==Mode::Telekinesis||pending_mode_==Mode::Telekinesis)port_.cancel_target();pending_target_=false;pending_target_result_.reset();start_not_before_=0;if(lease_&&!dynamic_hold_)port_.release_state(*lease_);if(mode_==Mode::Telekinesis&&lease_)port_.release_manipulation(*lease_);mode_=pending_mode_=Mode::Off;pending_actor_.reset();lease_.reset();camera_=0;contact_notified_=false;dynamic_hold_=dynamic_prepare_pending_=false;ready_=cleaning_=recovery_=false;}
 };
 }

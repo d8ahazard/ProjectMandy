@@ -24,6 +24,7 @@ struct FeatureQualification {
     std::uint32_t vehicle_wrapper_offset{};
     bool armor_profile_verified{};std::uint64_t title_base{};
     bool navigation_profile_verified{},benchmark_native_verified{};
+    bool bounded_deferred_moves_verified{};
     bool freeze_owner_context_verified{},freeze_owner_lookup_verified{};
     bool sandbox_collision_verified{},sandbox_camera_verified{},sandbox_targeting_verified{},sandbox_velocity_verified{},sandbox_world_targets_verified{},sandbox_camera_ray_verified{},sandbox_physics_targets_verified{},sandbox_rendered_view_verified{},physics_impulse_verified{},ped_physics_preparation_verified{},ped_detach_verified{},prop_activation_verified{};
     bool spawn_ped_verified{},spawn_object_verified{},spawn_cleanup_verified{};
@@ -39,7 +40,10 @@ struct FeatureQualification {
     bool vehicle_hop_verified{};
     bool vehicle_repair_verified{},vehicle_upright_verified{},vehicle_boost_verified{},vehicle_clean_verified{};
     bool player_transform_verified{};
-    bool player_observation_verified{},player_recreation_verified{};
+    bool player_observation_verified{},player_recreation_verified{},player_handoff_vm_verified{},candidate_pair_verified{};
+    std::uint32_t player_handoff_vm_offset{};std::uint64_t player_handoff_vm_program{};
+    bool animal_attack_verified{},power_contact_verified{},power_crime_verified{},reticle_vehicle_entry_verified{},camera_aim_verified{},nearby_doors_verified{};
+    bool animal_combat_verified{},native_prompts_verified{},native_prompt_labels_verified{};
     bool animal_loadout_verified{};std::map<std::uint64_t,QualifiedModelLoadout> animal_loadouts;
 };
 struct FeatureHooks {

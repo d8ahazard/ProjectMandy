@@ -42,7 +42,8 @@ struct Port:SandboxPort {
 };
 struct DynamicPort:Port {
     SandboxThrowPreparation preparation{SandboxThrowPreparation::Ready};SandboxSubmission servo_result{SandboxSubmission::Submitted};
-    bool servo_fault{};unsigned preparations{},servos{},state_releases{};Vec3 last_servo{};
+    bool servo_fault{};unsigned contacts{},preparations{},servos{},state_releases{};Vec3 last_servo{};
+    void power_contact(const SandboxSubject&)override{++contacts;}
     bool dynamic_hold()const override{return true;}
     SandboxThrowPreparation prepare_dynamic_hold(const SandboxSubject&,std::uint64_t)override{++preparations;return preparation;}
     SandboxSubmission servo_velocity(const SandboxSubject&,Vec3 v)override{++servos;last_servo=v;if(servo_fault)throw std::runtime_error("uncertain servo");return servo_result;}
@@ -53,13 +54,15 @@ void fresh_acquisition_distance(){
  p.held.position={10,170,31};check(c.hold_target(20).ok&&c.hold_distance()==150,"new distant target ignores previous pull distance");c.advance(36);check(p.last_servo.y==0&&p.freezes==0&&p.collisions==0,"distant initial hold does not fling or snap target");c.stop(37);c.advance(38);
  p.held.position={10,20.5f,31};check(c.hold_target(39).ok&&std::abs(c.hold_distance()-.5f)<.001f,"very close new target initializes exactly rather than clamping outward");c.advance(55);check(std::abs(p.last_servo.y)<.001f,"neutral distance input never reclamps a close new acquisition");c.stop(56);c.advance(57);
  p.held.position={10,320,31};check(c.hold_target(58).ok&&c.hold_distance()==300,"new acquisition can use the extended reach without pulling to an old distance");c.stop(59);c.advance(60);
- p.held.position={10,521,31};check(!c.hold_target(61).ok&&!p.leased,"target beyond500m camera bound cannot acquire a clamped unsafe distance");
+ p.held.position={10,300021,31};check(!c.hold_target(61).ok&&!p.leased,"target beyond supported world envelope cannot acquire a clamped unsafe distance");
 }
 void dynamic_hold_tests(){
     DynamicPort p;p.qualified=p.aim=true;p.owner_ready=false;SandboxController c(p);
     check(c.hold_target(0).ok&&p.owner_prepares==0&&p.freezes==0&&p.collisions==0&&p.moves==0,"dynamic hold acquires no scoped owner, freeze, collision change or coordinate move");
     c.advance(16);check(c.verified()&&p.servos==1&&p.last_servo.x==0&&p.last_servo.y==0&&p.last_servo.z==0,"new acquisition starts at measured rendered-camera distance without snapping toward an old slot");
+    check(p.contacts==1,"successful grab attributes one contact");
     p.held.position={10,27,31};c.advance(32);check(p.servos==2&&p.last_servo.y==-24,"next frame uses actual changed position rather than a position acknowledgement/retry");
+    check(p.contacts==1,"held servo stream does not repeat contact damage");
     p.view.rotation.z=90;c.advance(48);check(p.last_servo.x<0,"dynamic hold follows fresh displayed camera direction");
     c.release_target(50);c.advance(51);check(!c.active()&&!p.leased&&p.releases==1&&p.state_releases==0&&p.freezes==0&&p.collisions==0&&p.moves==0,"drop releases only dynamic manipulation lease");
     DynamicPort ready;ready.qualified=ready.aim=true;ready.preparation=SandboxThrowPreparation::Pending;SandboxController preparing(ready);
@@ -167,6 +170,96 @@ int enter_context(std::uint32_t program){if(context_not_ready)return -2;++enters
 unsigned owner_requests{};int unblocked(){return 0;} int owner_ok(){++owner_requests;return 0;}
 }
 int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
+    check(power_dispatch_delay(true,true,true,false,false)==0,"qualified physical gameplay has no artificial delay");
+    for(unsigned missing=0;missing<5;++missing)check(power_dispatch_delay(missing!=0,missing!=1,missing!=2,missing==3,missing==4)==250,"API, focus, input and menu paths preserve release barrier");
+    {
+        DynamicPort p;p.qualified=p.aim=true;SandboxController c(p,250);
+        {SandboxController::HoldDispatchDelay immediate(c,0);check(c.hold_target(100).ok&&!c.start_pending()&&p.leased,"one physical hold can start immediately through shared dispatch");}
+        c.advance(100);c.stop(101);c.advance(116);
+        check(c.hold_target(200).ok&&c.start_pending(),"next ordinary/F4 hold retains configured250ms after scoped dispatch");c.stop(201);c.advance(216);
+        {SandboxController::HoldDispatchDelay immediate(c,0);check(c.set_noclip(true,300).ok&&c.start_pending(),"physical hold scope cannot remove no-clip release barrier");}c.advance(549);check(p.freezes==0,"no-clip still does not mutate before its barrier");c.stop(550);c.advance(566);
+        check(c.hold_target(600,0).ok&&!c.start_pending(),"explicit delay is captured for that hold request only");c.stop(601);c.advance(616);
+        try{SandboxController::HoldDispatchDelay immediate(c,0);throw std::runtime_error("admission failed");}catch(const std::runtime_error&){}
+        check(c.hold_target(700).ok&&c.start_pending(),"failed dispatch scope cannot leak immediate admission into the next request");c.stop(701);c.advance(716);
+    }
+    {
+        const SandboxSubject actor{{1,2},3,4,{1,2,3},false,false,false};
+        auto poll=[&](ReticleChainIntent& q,std::uint64_t now,bool active,bool normal,bool verified,bool owned,bool released,std::optional<SandboxSubject> current=std::nullopt){return q.poll(now,current?current:std::optional<SandboxSubject>{actor},true,active,normal,verified,owned,released);};
+        ReticleChainIntent q;check(!q.request(actor,0,false)&&!q.pending(),"uncertain/nonordinary travel cannot queue a chain");
+        check(q.request(actor,1,true)&&q.request(actor,2,true)&&q.pending(),"repeated normal requests replace one latest intent");
+        check(!poll(q,3,true,true,false,true,true)&&q.pending(),"chain never starts during prior normal travel");
+        check(!poll(q,4,false,false,true,true,true)&&q.pending(),"chain waits for owned streaming/freeze release");
+        check(!poll(q,5,false,false,true,false,false)&&q.pending(),"chain waits for actual physical key/chord release");
+        check(poll(q,6,false,false,true,false,true)&&!q.pending()&&!poll(q,7,false,false,true,false,true),"released verified arrival consumes once and only once");
+        q.request(actor,10,true);check(!poll(q,11,true,false,false,true,true)&&!q.pending(),"transition to uncertain cleanup cancels instead of chaining");
+        q.request(actor,20,true);check(!poll(q,21,false,false,false,false,true)&&!q.pending(),"failed/unverified prior travel discards chain");
+        for(unsigned part=0;part<4;++part){q.request(actor,30,true);auto changed=actor;if(part==0)++changed.entity.lo;else if(part==1)++changed.entity.hi;else if(part==2)++changed.model;else ++changed.process;check(!poll(q,31,false,false,true,false,true,changed)&&!q.pending(),"actor/model/process handoff cancels queued aim");}
+        q.request(actor,40,true);check(!q.poll(41,actor,false,true,true,false,true,true)&&!q.pending(),"menu/focus/disarm ownership loss cancels chain");
+        q.request(actor,50,true);check(!poll(q,20050,false,false,true,false,true)&&!q.pending(),"bounded queued intent cannot execute after deadline");
+    }
+
+    static_assert(SandboxHotkeys::ReticleTeleport==7&&SandboxHotkeys::ForceSlam==8,"append commands without changing existing IDs");
+    for(const auto first:{SandboxHotkeys::PadRB,SandboxHotkeys::PadX}){
+        SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=first;r.pads(raw);raw[0]|=SandboxHotkeys::PadRB|SandboxHotkeys::PadX;auto masks=r.pads(raw);
+        check(r.take()==SandboxHotkeys::ForceSlam&&masks[0]==raw[0],"RB+X both orders route one owned slam over this pad's unconsumed throw");
+        r.pads(raw);check(r.take()==SandboxHotkeys::None,"held slam cannot repeat");
+        raw[0]=SandboxHotkeys::PadX;r.pads(raw);raw[0]|=SandboxHotkeys::PadRB;r.pads(raw);check(r.take()==SandboxHotkeys::None,"both slam buttons must release before accepting another chord");
+        raw[0]=SandboxHotkeys::PadRB;r.pads(raw);raw[0]|=SandboxHotkeys::PadX;r.pads(raw);check(r.take()==SandboxHotkeys::None,"latched slam suppresses fallback throw when X is repressed with RB still held");
+        raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadRB|SandboxHotkeys::PadX;r.pads(raw);check(r.take()==SandboxHotkeys::ForceSlam,"full release rearms slam");
+    }
+    for(const bool keyboard:{false,true}){
+        SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};
+        if(keyboard)r.keyboard(SandboxHotkeys::throw_key,true);else{raw[1]=SandboxHotkeys::PadX;r.pads(raw);}
+        raw[0]=SandboxHotkeys::PadRB|SandboxHotkeys::PadX;r.pads(raw);check(r.take()==SandboxHotkeys::Throw,"slam never upgrades a different pad or keyboard's queued throw");
+        r.pads(raw);check(r.take()==SandboxHotkeys::ForceSlam,"busy slam latches only after queue acceptance");r.pads(raw);check(r.take()==SandboxHotkeys::None,"accepted busy slam remains edge triggered");
+    }
+    {
+        SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=SandboxHotkeys::PadRB;raw[1]=SandboxHotkeys::PadX;r.pads(raw);check(r.take()==SandboxHotkeys::Throw,"different pads cannot form a slam chord");
+        raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadRB|SandboxHotkeys::PadX;r.pads(raw,false);check(r.take(false)==SandboxHotkeys::None,"menu drains queued slam");r.configure(true,true);r.pads(raw);check(r.take()==SandboxHotkeys::None,"held slam through focus quarantine cannot execute");
+        raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadRB|SandboxHotkeys::PadX;r.pads(raw);check(r.take()==SandboxHotkeys::ForceSlam,"fresh slam after release leaves quarantine");
+        raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;r.pads(raw);check(r.take()==SandboxHotkeys::ReticleTeleport,"slam addition preserves teleport chord");
+        raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadRB;r.pads(raw);check(r.take()==SandboxHotkeys::Dash,"slam addition preserves dash chord");
+    }
+
+    {
+        SandboxHotkeys keys;check(!keys.keyboard(0x7a,true)&&keys.take()==SandboxHotkeys::None,"F11 passes through with powers holstered");keys.keyboard(0x7a,false);keys.set_armed(true);
+        check(keys.keyboard(0x7a,true)&&keys.take()==SandboxHotkeys::ReticleTeleport,"F11 emits the equipped reticle action");keys.keyboard(0x7a,true);check(keys.take()==SandboxHotkeys::None,"held F11 cannot replay teleport");keys.keyboard(0x7a,false);
+        SandboxHotkeys pad;pad.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;const auto mask=pad.pads(raw);check(mask[0]==raw[0]&&pad.take()==SandboxHotkeys::ReticleTeleport,"LB plus Y is owned and routed to teleport before pull");pad.pads(raw);check(pad.take()==SandboxHotkeys::None,"held controller teleport chord cannot repeat");
+    }
+    for(const auto first:{SandboxHotkeys::PadLB,SandboxHotkeys::PadY}){
+        SandboxHotkeys router;router.set_armed(true);SandboxHotkeys::PadButtons raw{};
+        raw[0]=first;router.pads(raw);raw[0]|=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;router.pads(raw);
+        check(router.take()==SandboxHotkeys::ReticleTeleport,"either staggered chord order selects teleport over its own queued pull");
+        router.pads(raw);check(router.take()==SandboxHotkeys::None,"staggered held chord cannot duplicate teleport");
+        raw={};router.pads(raw);raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;router.pads(raw);
+        check(router.take()==SandboxHotkeys::ReticleTeleport,"release allows a fresh intentional teleport chord");
+    }
+    {
+        SandboxHotkeys router;router.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=SandboxHotkeys::PadY;router.pads(raw);
+        check(router.take()==SandboxHotkeys::HoldRelease,"standalone grab can be consumed before its modifier arrives");
+        raw[0]|=SandboxHotkeys::PadLB;router.pads(raw);check(router.take()==SandboxHotkeys::ReticleTeleport,"adding LB after consuming pull still queues one teleport");
+        router.pads(raw);check(router.take()==SandboxHotkeys::None,"already-consumed pull cannot cause a repeated chord");
+    }
+    for(const bool keyboard_throw:{false,true}){
+        SandboxHotkeys router;router.set_armed(true);SandboxHotkeys::PadButtons raw{};
+        if(keyboard_throw)router.keyboard(SandboxHotkeys::throw_key,true);else{raw[0]=SandboxHotkeys::PadX;router.pads(raw);}
+        raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;router.pads(raw);
+        check(router.take()==SandboxHotkeys::Throw,"completed teleport chord never overwrites an unrelated queued blast or throw");
+        router.pads(raw);check(router.take()==SandboxHotkeys::ReticleTeleport,"rejected chord remains unlatched until its queue entry is accepted");
+        router.pads(raw);check(router.take()==SandboxHotkeys::None,"accepted deferred chord latches once");
+    }
+    {
+        SandboxHotkeys router;router.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[1]=SandboxHotkeys::PadY;router.pads(raw);
+        raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;router.pads(raw);check(router.take()==SandboxHotkeys::HoldRelease,"chord cannot replace a different pad's queued grab");
+        router.pads(raw);check(router.take()==SandboxHotkeys::ReticleTeleport,"independent pad chord may queue after the previous action is consumed");
+        router.clear();raw={};router.pads(raw);router.set_armed(true);router.keyboard('N',true);raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;router.pads(raw);check(router.take()==SandboxHotkeys::PullNear,"chord cannot replace an independent keyboard pull alias");
+    }
+    {
+        SandboxHotkeys router;router.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;
+        router.pads(raw,false);check(router.take(false)==SandboxHotkeys::None,"menu ownership drains an entire pending chord");router.configure(true,true);
+        router.pads(raw);check(router.take()==SandboxHotkeys::None,"held chord through menu or focus quarantine cannot replay");
+        raw={};router.pads(raw);raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;router.pads(raw);check(router.take()==SandboxHotkeys::ReticleTeleport,"release clears chord quarantine for a new press");
+    }
     for(const auto mode:{SandboxController::Mode::Noclip,SandboxController::Mode::FreeCamera,SandboxController::Mode::Telekinesis}){
         Port p;p.qualified=p.aim=p.owner=true;SandboxController c(p,250);
         const auto begin=mode==SandboxController::Mode::Noclip?c.set_noclip(true,0):mode==SandboxController::Mode::FreeCamera?c.set_free_camera(true,0):c.hold_target(0);
@@ -331,7 +424,7 @@ int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
         check(p.moves==menu_moves&&c.hold_distance()==menu_distance&&!c.active()&&!p.held.frozen&&!p.held.collision_disabled,"menu restores the held target without another move");
         check(c.hold_target(218).ok,"explicit grab can start again after menu cleanup");c.advance(234);
         c.hold_distance(-100);check(c.hold_distance()==2&&c.farther(220).ok&&c.hold_distance()==4,"hold distance clamps low and farther changes by two metres");
-        c.hold_distance(1000);check(c.hold_distance()==telekinesis_range_metres&&c.nearer(221).ok&&c.hold_distance()==telekinesis_range_metres-2,"hold distance clamps high and nearer changes by two metres");
+        c.hold_distance(telekinesis_range_metres+1);check(c.hold_distance()==telekinesis_range_metres&&c.nearer(221).ok&&c.hold_distance()==telekinesis_range_metres-2,"hold distance clamps high and nearer changes by two metres");
         check(c.pull_near(222).ok&&c.hold_distance()==2.5f&&c.active(),"pull near changes the current hold without releasing it");c.advance(317);
         check(std::abs(p.held.position.y-22.5f)<.001f,"pull-near target is reached through the same bounded pose path");
         c.release_target(400);c.advance(416);check(!c.active()&&!c.held_subject()&&!p.held.frozen&&!p.held.collision_disabled&&p.throws==0,"drop restores captured state and releases stored subject without velocity");
@@ -489,7 +582,10 @@ int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
         r.set_armed(false);check(r.keyboard(SandboxHotkeys::throw_key,true)&&r.take()==0,"disarming retains throw ownership without repeating");
         check(r.keyboard(SandboxHotkeys::throw_key,false),"owned throw key release is drained after disarming");r.set_armed(true);
         check(r.keyboard('N',true)&&r.take()==SandboxHotkeys::PullNear,"armed N queues pull-near");r.keyboard('N',false);
-        check(r.keyboard('R',true)&&r.take()==SandboxHotkeys::Dash,"R routes one dash only while powers are equipped");r.keyboard('R',true);check(r.take()==0,"Held dash cannot repeat");r.keyboard('R',false);
+        check(r.keyboard('Y',true)&&r.take()==SandboxHotkeys::Dash,"Y routes one dash only while powers are equipped");r.keyboard('Y',true);check(r.take()==0,"Held dash cannot repeat");r.keyboard('Y',false);
+        check(r.keyboard(0xba,true)&&r.take()==SandboxHotkeys::ForceSlam,"semicolon routes one slam");r.keyboard(0xba,false);
+        check(r.keyboard(0xde,true)&&r.take()==SandboxHotkeys::ForcePush,"quote routes one push");r.keyboard(0xde,false);
+        check(!r.keyboard('R',true)&&r.take()==0,"R stays with the game while powers are equipped");r.keyboard('R',false);
         r.keyboard(0x21,true);check(r.distance_axis()==1,"armed PageUp moves a hold farther");r.keyboard(0x22,true);check(r.distance_axis()==0,"opposing distance keys cancel");r.keyboard(0x21,false);check(r.distance_axis()==-1,"armed PageDown moves a hold closer");r.keyboard(0x22,false);
         r.keyboard('O',true);r.keyboard(SandboxHotkeys::throw_key,true);check(r.take()==SandboxHotkeys::HoldRelease&&r.take()==0,"one queued action cannot be overwritten by a second");r.keyboard('O',false);r.keyboard(SandboxHotkeys::throw_key,false);
         r.keyboard(SandboxHotkeys::mode_key,true);check(!r.armed()&&r.take()==SandboxHotkeys::ArmToggle,"F2 again disarms without another grab");r.keyboard(SandboxHotkeys::mode_key,false);
@@ -501,6 +597,12 @@ int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
         check(r.take()==SandboxHotkeys::Dash&&mask[0]==raw[0],"Both bumpers route one dash and own the chord");
         r.pads(raw);check(r.take()==0&&r.distance_axis()==0,"Held dash chord neither repeats nor changes distance");
         raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadLB;r.pads(raw);check(r.take()==0&&r.distance_axis()==-1,"Single bumper keeps distance control");
+    }
+    {
+        SandboxHotkeys r;r.set_armed(true);r.keyboard(SandboxHotkeys::throw_key,true);SandboxHotkeys::PadButtons raw{};raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadRB;
+        const auto mask=r.pads(raw);check(r.take()==SandboxHotkeys::Throw&&mask[0]==raw[0],"dash chord cannot replace an already queued unrelated throw");
+        r.pads(raw);check(r.take()==SandboxHotkeys::Dash,"still-held dash chord is accepted once the unrelated queue entry is consumed");
+        r.pads(raw);check(r.take()==SandboxHotkeys::None&&r.distance_axis()==0,"accepted dash latches once without repeated commands or distance movement");
     }
     {
         SandboxHotkeys r;r.set_armed(true);check(r.armed()&&r.take()==0,"menu setter arms without synthesizing a hotkey command");
@@ -518,23 +620,23 @@ int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
     }
     {
         SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};constexpr std::uint32_t normal=0x40|0x80|0x100|0x200|0x80000000u;
-        raw[0]=normal|SandboxHotkeys::PadA;auto mask=r.pads(raw);check(mask[0]==SandboxHotkeys::PadA&&(raw[0]&~mask[0])==normal&&r.take()==SandboxHotkeys::HoldRelease,"armed A is consumed while D-pad and unknown bits remain unchanged");
-        r.pads(raw);check(r.take()==0,"held controller A cannot repeat grab");raw[0]=0;r.pads(raw);raw[1]=SandboxHotkeys::PadX;r.pads(raw);check(r.take()==SandboxHotkeys::Throw,"armed X requests throw");raw[1]=0;r.pads(raw);raw[2]=SandboxHotkeys::PadY;r.pads(raw);check(r.take()==SandboxHotkeys::PullNear,"armed Y requests pull-near");raw[2]=0;r.pads(raw);
+        raw[0]=normal|SandboxHotkeys::PadY;auto mask=r.pads(raw);check(mask[0]==SandboxHotkeys::PadY&&(raw[0]&~mask[0])==normal&&r.take()==SandboxHotkeys::HoldRelease,"armed A is consumed while D-pad and unknown bits remain unchanged");
+        r.pads(raw);check(r.take()==0,"held controller A cannot repeat grab");raw[0]=0;r.pads(raw);raw[1]=SandboxHotkeys::PadX;r.pads(raw);check(r.take()==SandboxHotkeys::Throw,"armed X requests throw");raw[1]=0;r.pads(raw);raw[2]=SandboxHotkeys::PadRB|SandboxHotkeys::PadY;r.pads(raw);check(r.take()==SandboxHotkeys::PullNear,"armed Y requests pull-near");raw[2]=0;r.pads(raw);
         raw[3]=SandboxHotkeys::PadRB;mask=r.pads(raw);check(mask[3]==SandboxHotkeys::PadRB&&r.distance_axis()==1,"armed right bumper is a consumed farther-distance axis");raw[3]=SandboxHotkeys::PadLB;r.pads(raw);check(r.distance_axis()==-1,"armed left bumper brings target closer");raw[3]=0;r.pads(raw);
-        raw[0]=SandboxHotkeys::PadB;mask=r.pads(raw);check(!r.armed()&&r.take()==SandboxHotkeys::Disarm&&mask[0]==SandboxHotkeys::PadB&&r.distance_axis()==0,"armed B disarms and is consumed rather than leaking its stock action");mask=r.pads(raw);check(mask[0]==SandboxHotkeys::PadB&&r.take()==0,"disarm button remains owned until its physical release");raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadA;mask=r.pads(raw);check(mask[0]==0&&r.take()==0,"ordinary face-button controls return when disarmed");
+        raw[0]=SandboxHotkeys::PadB;mask=r.pads(raw);check(!r.armed()&&r.take()==SandboxHotkeys::Disarm&&mask[0]==SandboxHotkeys::PadB&&r.distance_axis()==0,"armed B disarms and is consumed rather than leaking its stock action");mask=r.pads(raw);check(mask[0]==SandboxHotkeys::PadB&&r.take()==0,"disarm button remains owned until its physical release");raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadY;mask=r.pads(raw);check(mask[0]==0&&r.take()==0,"ordinary face-button controls return when disarmed");
     }
     {
-        SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};r.configure(true,false);raw[0]=SandboxHotkeys::PadA|SandboxHotkeys::PadRB;
+        SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};r.configure(true,false);raw[0]=SandboxHotkeys::PadY|SandboxHotkeys::PadRB;
         check(r.pads(raw)==SandboxHotkeys::PadButtons{}&&r.armed()&&r.distance_axis()==0,"F4/F10 owns menu buttons while the ability is suspended");r.configure(true,true);auto mask=r.pads(raw);
-        check(mask[0]==raw[0]&&r.take()==0&&r.distance_axis()==0,"menu-held face/bumper inputs are consumed but cannot act after closing");raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadA;r.pads(raw);check(r.take()==SandboxHotkeys::HoldRelease,"new controller press after real release can grab");
+        check(mask[0]==raw[0]&&r.take()==0&&r.distance_axis()==0,"menu-held face/bumper inputs are consumed but cannot act after closing");raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadY;r.pads(raw);check(r.take()==SandboxHotkeys::HoldRelease,"new controller press after real release can grab");
         r.keyboard(SandboxHotkeys::mode_key,true);check(!r.armed()&&r.take()==SandboxHotkeys::ArmToggle,"keyboard and controller share one armed state");
         check(r.gamepad(4,0xffffffffu)==0,"out-of-range pad slot cannot affect state");
     }
     {
         SandboxHotkeys r;SandboxHotkeys::PadButtons raw{};raw[0]=raw[1]=SandboxHotkeys::PadLS|SandboxHotkeys::PadRS;r.pads(raw);
         check(r.armed()&&r.take()==SandboxHotkeys::ArmToggle,"simultaneous complete chords produce one mode transition, not cancelling toggles");
-        raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadA;raw[1]=SandboxHotkeys::PadB;auto mask=r.pads(raw);
-        check(!r.armed()&&r.take()==SandboxHotkeys::Disarm&&mask[0]==SandboxHotkeys::PadA&&mask[1]==SandboxHotkeys::PadB,"disarm safely cancels another queued pad action without leaking either button");
+        raw={};r.pads(raw);raw[0]=SandboxHotkeys::PadY;raw[1]=SandboxHotkeys::PadB;auto mask=r.pads(raw);
+        check(!r.armed()&&r.take()==SandboxHotkeys::Disarm&&mask[0]==SandboxHotkeys::PadY&&mask[1]==SandboxHotkeys::PadB,"disarm safely cancels another queued pad action without leaking either button");
     }
     {
         SandboxHotkeys r;r.set_armed(true);check(!r.keyboard(0x1b,true)&&!r.armed()&&r.take()==SandboxHotkeys::Disarm,"ordinary Escape disarms but passes through to native pause");
@@ -542,10 +644,16 @@ int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
         check(!r.keyboard(0x1b,true)&&r.armed()&&r.take()==0,"Escape inside an owned F4/F10 menu suspends without disarming");
     }
     {
-        SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=1|SandboxHotkeys::PadA;
+        SandboxHotkeys r;r.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=1|SandboxHotkeys::PadY;
         check(r.pads(raw)==SandboxHotkeys::PadButtons{}&&!r.armed()&&r.take()==SandboxHotkeys::Disarm,"native Menu opening disarms and passes all menu buttons without grabbing");
         raw={};r.pads(raw);r.set_armed(true);raw[2]=2;
-        check(r.pads(raw)==SandboxHotkeys::PadButtons{}&&!r.armed()&&r.take()==SandboxHotkeys::Disarm,"native View opening also passes through and disarms");
+        check(r.pads(raw)==SandboxHotkeys::PadButtons{}&&r.armed()&&r.take()==0,"native View passes through without holstering powers before the game decides camera or map");
+        raw[2]|=SandboxHotkeys::PadY;const auto view_grab=r.pads(raw);
+        check(view_grab[2]==SandboxHotkeys::PadY&&r.armed()&&r.take()==SandboxHotkeys::HoldRelease,"holding View for cinematic camera retains psychic controls and never consumes View");
+        r.configure(true,false);raw[2]=2|SandboxHotkeys::PadX;
+        check(r.pads(raw)==SandboxHotkeys::PadButtons{}&&r.armed()&&r.take(false)==0,"an actual owned map still blocks psychic input and leaves menu controls available");
+        raw={};r.pads(raw);r.configure(true,true);raw[2]=3;
+        check(r.pads(raw)==SandboxHotkeys::PadButtons{}&&!r.armed()&&r.take()==SandboxHotkeys::Disarm,"Menu plus View still disarms through native pause, without leaking psychic actions");
         raw={};r.pads(raw);r.set_armed(true);r.configure(true,false);raw[1]=1|SandboxHotkeys::PadX;
         check(r.pads(raw)==SandboxHotkeys::PadButtons{}&&r.armed()&&r.take()==0,"owned menu callback preserves armed state and leaves its normal buttons available");
     }

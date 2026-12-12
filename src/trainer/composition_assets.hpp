@@ -62,7 +62,8 @@ public:
             try{outfit_release(port_,descriptor_);}catch(...){release_uncertain_=true;return false;}
             lease_=false;
         }
-        task_.shutdown();ready_=false;return task_.object()==0;
+        task_.shutdown();ready_=false;const bool released=task_.object()==0;
+        if(released){descriptor_=candidate_={};last_status_=0;message_="Native source provider released; no source authority is held";}return released;
     }
     bool held()const override{return lease_||release_uncertain_||task_.object()!=0;}
     OutfitDescriptor descriptor()const{return descriptor_;}

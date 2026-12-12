@@ -14,8 +14,28 @@ struct Port:AirDashPort {
     void ground(){state.actor.airborne=state.actor.jumping=state.actor.falling=false;state.actor.velocity.z=0;}
     void air(){state.actor.airborne=true;state.actor.velocity.z=4;}
 };
+void kit_activation(){
+ AirDashKitActivation kit;
+ check(!kit.update(false,false),"idle kit does not override a manual setting");
+ auto v=kit.update(true,false);check(v&&!*v,"unqualified kit cannot enable dash");
+ v=kit.update(true,true);check(v&&*v,"equipped kit enables newly qualified dash");
+ check(!kit.update(true,true),"same kit state preserves manual changes");
+ v=kit.update(false,true);check(v&&!*v,"holstering disables kit dash");
+ v=kit.update(true,true);check(v&&*v,"re-equipping restores qualified animal dash");
+ v=kit.update(true,false);check(v&&!*v,"qualification loss disables dash");
+}
+void hint_readiness(){
+ Port p;check(!air_dash_hint_ready(p,false,false,{1,2},3,4)&&p.reads==0,"off dash hint does no actor read");
+ check(air_dash_hint_ready(p,true,false,{1,2},3,4),"qualified airborne matching actor permits dash hint");
+ check(!air_dash_hint_ready(p,true,true,{1,2},3,4),"spent dash is not advertised");
+ p.ground();check(!air_dash_hint_ready(p,true,false,{1,2},3,4),"grounded actor hides dash hint");
+ p.state.actor.jumping=true;p.state.actor.velocity.z=4;check(air_dash_hint_ready(p,true,false,{1,2},3,4),"a rising jump counts as airborne while the in-air flag still reads false");
+ p.state.actor.velocity.z=0;check(air_dash_hint_ready(p,true,false,{1,2},3,4),"the jump flag alone counts near the top of a jump, where the speed reads zero");p.ground();p.air();
+ check(!air_dash_hint_ready(p,true,false,{8,9},3,4),"changed actor cannot borrow an airborne hint");p.qualified=false;
+ check(!air_dash_hint_ready(p,true,false,{1,2},3,4),"unqualified read cannot advertise airborne dash");
+}
 void controller(){
-    Port p;AirDashController c(p);check(!c.request(0).ok,"default off");c.advance(0);check(p.reads==0&&p.gates==0,"off performs no monitoring");
+    Port p;AirDashController c(p);c.set_max_dashes(1);check(!c.request(0).ok,"default off");c.advance(0);check(p.reads==0&&p.gates==0,"off performs no monitoring");
     c.set_enabled(true);check(!c.request(0,false).ok&&p.reads==0,"UI ownership refuses before reads");
     check(c.request(1).ok&&p.writes==1&&c.awaiting_landing(),"one explicit airborne dash");check(!c.request(2).ok&&p.writes==1,"cooldown blocks autorepeat");
     c.set_enabled(false);c.set_enabled(true);check(!c.request(1000).ok&&p.writes==1,"toggle cannot reset airborne spend");
@@ -25,9 +45,16 @@ void controller(){
     c.set_enabled(true);p.ground();c.advance(2200);c.advance(2250);p.air();p.answer=AirDashSubmission::NotSubmitted;check(!c.request(2300).ok&&p.writes==3&&c.last_submission()==AirDashSubmission::NotSubmitted,"known refusal spends only this intent");
     p.ground();c.advance(2400);c.advance(2450);p.air();p.throws=true;check(!c.request(3100).ok&&p.writes==4&&c.last_submission()==AirDashSubmission::Unknown,"post-entry exception remains uncertain");p.throws=false;
     p.ground();c.advance(3200);c.advance(3250);p.air();p.state.actor.actor={7,8};check(!c.request(4000).ok&&p.writes==4,"actor handoff requires a new landing");
-    p.ground();c.advance(4050);c.advance(4100);p.air();p.state.actor.velocity.z=-26;check(!c.request(4200).ok&&p.writes==4,"extreme fall cannot be transformed into unlimited flight");
+    p.ground();c.advance(4050);c.advance(4100);p.air();p.state.actor.velocity.z=-41;check(!c.request(4200).ok&&p.writes==4,"extreme fall cannot be transformed into unlimited flight");
     p.state.actor.velocity.z=4;p.state.actor.frozen=true;check(!c.request(4300).ok&&p.writes==4,"frozen player cannot dash");p.state.actor.frozen=false;
     p.qualified=false;check(!c.request(4400).ok&&p.writes==4,"qualification loss blocks dispatch");
+    Port m;AirDashController multi(m);multi.set_enabled(true);multi.set_max_dashes(3);
+    check(multi.request(1000).ok&&multi.remaining()==2&&!multi.awaiting_landing(),"several dashes are allowed per jump");
+    check(!multi.request(1100).ok&&m.writes==1,"a short cooldown separates presses");
+    check(multi.request(1300).ok&&multi.request(1600).ok&&m.writes==3&&multi.awaiting_landing()&&multi.remaining()==0,"each press is one dash up to the limit");
+    check(!multi.request(1900).ok&&m.writes==3,"no dash beyond the limit before landing");
+    m.ground();multi.advance(2000);multi.advance(2050);check(!multi.awaiting_landing()&&multi.remaining()==3,"landing restores every dash");
+    m.air();m.state.actor.airborne=false;m.state.actor.falling=true;m.state.actor.velocity.z=-30;check(multi.request(2400).ok&&m.writes==4,"a fast fall still allows a dash");
 }
 struct Native:NativePort {
     Entity actor{10,11};Vec3 velocity{7,8,-3},written{};float yaw{1.57079632679f};bool air{true},dead{},frozen{},seated{},setter_fault{};unsigned reads{},writes{},wrong_camera{};
@@ -49,6 +76,12 @@ struct Native:NativePort {
         else throw std::runtime_error("unexpected native");
         return out;
     }
+    NativeCallState velocity_state{NativeCallState::Returned};
+    NativeCallResult checked_call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
+        auto result=NativePort::checked_call(name,args);
+        if(result.state==NativeCallState::Returned&&name=="SET_ENTITY_VELOCITY")result.state=velocity_state;
+        return result;
+    }
 };
 void native(){
     Native n;AirDashQualification q{};NativeAirDashPort p(n,[&]{return q;});check(!p.current()&&n.reads==0,"no fresh proof means no reads");
@@ -58,8 +91,19 @@ void native(){
     q.process_token=41;check(p.dash(*s,20)==AirDashSubmission::NotSubmitted&&n.writes==writes,"stale process cannot dash");q.process_token=40;
     n.actor={90,91};check(p.dash(*s,20)==AirDashSubmission::NotSubmitted&&n.writes==writes,"actor handoff cannot dash");n.actor=s->actor.actor;
     n.air=false;check(p.dash(*s,20)==AirDashSubmission::NotSubmitted,"grounded player cannot dash");n.air=true;
-    n.setter_fault=true;check(p.dash(*s,20)==AirDashSubmission::Unknown&&n.writes==writes+1,"setter fault never claims definite rejection");
+    n.setter_fault=true;check(p.dash(*s,20)==AirDashSubmission::Unknown&&n.writes==writes+1,"setter fault never claims definite rejection");n.setter_fault=false;
+    n.velocity_state=NativeCallState::Deferred;check(p.dash(*s,20)==AirDashSubmission::Unknown,"a dash the host deferred reads as unknown and is never re-sent");
+    n.velocity_state=NativeCallState::NotSubmitted;check(p.dash(*s,20)==AirDashSubmission::NotSubmitted,"a dash the host refused reads as not submitted");n.velocity_state=NativeCallState::Returned;
     check(n.wrong_camera==0,"no hidden gameplay-camera reads");
 }
 }
-int main(){try{controller();native();std::cout<<checks<<" air dash checks passed\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}
+void eligibility(){
+    SuperJumpState s{{1,2},3,4,{0,0,0}};
+    check(!air_dash_eligible(s),"a grounded player cannot dash");
+    s.jumping=true;check(air_dash_eligible(s),"the jump flag alone counts near the top of a jump, where the speed reads zero");
+    s.velocity.z=-6;check(air_dash_eligible(s),"coming down in the jump animation still counts");
+    s.jumping=false;s.airborne=true;check(air_dash_eligible(s),"the in-air flag counts");
+    s.airborne=false;s.falling=true;s.velocity.z=-41;check(!air_dash_eligible(s),"an extreme fall is still refused");
+    s.velocity.z=-10;s.ragdoll=true;check(!air_dash_eligible(s),"a ragdolling player cannot dash");
+}
+int main(){try{kit_activation();controller();native();hint_readiness();eligibility();std::cout<<checks<<" air dash checks passed\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

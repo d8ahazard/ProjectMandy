@@ -16,7 +16,21 @@ proof that a particular model, item or scene works.
   boats need representative checks. Static scenery, networked entities, attached
   vehicles and absent physics can refuse selection. Reticle color is a status cue.
 - **Powers:** blast samples are bounded. A submitted impulse is not observed
-  motion. Jump, dash, steering and hop are separate; persistent flight is unavailable.
+  motion. Jump, dash, steering and hop are separate.
+- **Neo flight:** tested on open ground and over the beach and town. Flight
+  passes through thin obstacles when the game places you past them; when the
+  world blocks you by more than 5 m it continues from where you are. The pose is
+  the game's falling animation; a dedicated flying pose and hand effects are not
+  available yet.
+- **High jump:** during a jump the game's animation ignores upward speed, so real
+  super jump height comes from moving the player up while the jump is held.
+  The script host occasionally abandons one of those moves (logged as a faulted
+  `SET_ENTITY_COORDS_NO_OFFSET`); the climb then stops without retrying, and in
+  one test session the game crashed about 2.5 seconds after repeated abandoned
+  moves. Turn **High jump** off in Movement & powers for a safe jump of about 2.5 m.
+  Air dash speed and power arm gestures still need in-game confirmation.
+- **Mandy appearance:** in some sessions the hair can switch between styles for a
+  moment while the appearance is reapplied.
 - **Clothing/inventory:** some labels/mappings are unresolved. Presence does not
   establish ownership, fit or carrying compatibility. Identity/hair protection
   and correlated cleanup remain in force after failures.

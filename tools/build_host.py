@@ -50,7 +50,7 @@ def main():
     env['LIB'] = ';'.join(map(str,[vc/'lib/x64',kit/'Lib'/version/'ucrt/x64',kit/'Lib'/version/'um/x64']))
     env['PATH'] = str(vc/'bin/Hostx64/x64')+';'+env.get('PATH','')
     sources = [REPO/'src/host/host.cpp',REPO/'src/appearance/appearance.cpp',REPO/'src/appearance/transient.cpp',
-               REPO/'src/appearance/wardrobe_bridge.cpp',REPO/'src/appearance/recipe_bridge.cpp',REPO/'src/appearance/composition_bridge.cpp',REPO/'src/appearance/clothing_leaf_bridge.cpp',REPO/'src/appearance/clothing_leaf_native.cpp',REPO/'src/appearance/clothing_remove_bridge.cpp',REPO/'src/features/item_thunk_host.cpp',REPO/'src/features/vehicle_reference_host.cpp']
+               REPO/'src/appearance/wardrobe_bridge.cpp',REPO/'src/appearance/recipe_bridge.cpp',REPO/'src/appearance/composition_bridge.cpp',REPO/'src/appearance/clothing_leaf_bridge.cpp',REPO/'src/appearance/clothing_leaf_native.cpp',REPO/'src/appearance/clothing_remove_bridge.cpp',REPO/'src/features/item_thunk_host.cpp',REPO/'src/features/vehicle_reference_host.cpp',REPO/'src/features/player_handoff_schedule_host.cpp']
     command = [str(vc/'bin/Hostx64/x64/cl.exe'),'/nologo','/std:c++20','/EHsc','/W4','/WX','/MT','/O2','/utf-8','/LD',
                '/I'+str(include),*map(str,sources),'/Fe:ProjectMandyHost.dll','/link',str(library),'bcrypt.lib']
     result = subprocess.run(command,cwd=out,env=env,capture_output=True)

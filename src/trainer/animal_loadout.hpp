@@ -17,7 +17,7 @@ struct AnimalLoadoutStatus {
     std::uint32_t loadout{},expected_weapon{},actual{},requested{};
     bool actual_returned{},requested_agrees{};unsigned agreeing_reads{};
     bool inventory_known{},inventory_present{},equip_submitted{},equip_unknown{};
-    unsigned inventory_agreeing_reads{};std::string equip_blocker;
+    unsigned inventory_agreeing_reads{},selection_stable_reads{};std::string equip_blocker;
     std::string message{"No animal loadout requested"};
 };
 class NativeAnimalLoadout {
@@ -49,7 +49,7 @@ public:
             "Animal attack weapon is present in inventory, but current/requested selection is unconfirmed; no repeated collection or equip":
             "Animal attack weapon was not confirmed in inventory before the deadline; collection outcome unknown, no repeated installer";return;}
         const auto q=profile_?profile_():AnimalLoadoutQualification{};
-        if(q.process_token!=status_.process_token||!q.verified||!q.mapping_verified||q.model!=status_.model||q.loadout!=status_.loadout||q.weapon!=status_.expected_weapon){status_.inventory_known=false;status_.inventory_agreeing_reads=0;status_.message="Loadout outcome awaits the original process/model mapping; no repeated installer";next_=now+500;return;}
+        if(q.process_token!=status_.process_token||!q.verified||!q.mapping_verified||q.model!=status_.model||q.loadout!=status_.loadout||q.weapon!=status_.expected_weapon){status_.inventory_known=false;status_.inventory_agreeing_reads=0;status_.selection_stable_reads=0;status_.message="Loadout outcome awaits the original process/model mapping; no repeated installer";next_=now+500;return;}
         try{
             const auto current=slot_value<Entity>(native_.call("PLAYER_PED_ID",{}));
             if(!same(current,status_.actor)||!exists(current)||native_.call("GET_ENTITY_MODEL",{current.lo,current.hi})[0]!=status_.model){status_.active=false;status_.message="Player changed; original loadout outcome archived unknown, with no owned Task/resources and no repeat";return;}
@@ -58,14 +58,23 @@ public:
             const bool ar=(native_.call("GET_CURRENT_PED_WEAPON",{current.lo,current.hi,reinterpret_cast<std::uintptr_t>(&actual),0,0})[0]&255)!=0;
             const bool agrees=(native_.call("GET_CURRENT_PED_WEAPON",{current.lo,current.hi,reinterpret_cast<std::uintptr_t>(&requested),0,1})[0]&255)!=0;
             const auto after=slot_value<Entity>(native_.call("PLAYER_PED_ID",{}));
-            if(!same(current,after)||native_.call("GET_ENTITY_MODEL",{after.lo,after.hi})[0]!=status_.model){status_.inventory_known=false;status_.inventory_agreeing_reads=0;status_.agreeing_reads=0;status_.message="Actor changed during loadout readback; sample discarded";return;}
+            if(!same(current,after)||native_.call("GET_ENTITY_MODEL",{after.lo,after.hi})[0]!=status_.model){status_.inventory_known=false;status_.inventory_agreeing_reads=0;status_.selection_stable_reads=0;status_.agreeing_reads=0;status_.message="Actor changed during loadout readback; sample discarded";return;}
             status_.inventory_known=true;status_.inventory_present=present;
             if(present){if(status_.inventory_agreeing_reads<3)++status_.inventory_agreeing_reads;}else status_.inventory_agreeing_reads=0;
+            const bool empty=!actual&&!requested;
+            const bool settled=empty||(ar&&agrees&&actual==requested);
+            status_.selection_stable_reads=settled?(actual==status_.actual&&requested==status_.requested?status_.selection_stable_reads+1:1):0;
             status_.actual=actual;status_.requested=requested;status_.actual_returned=ar;status_.requested_agrees=agrees;
             if(ar&&agrees&&actual==status_.expected_weapon&&requested==status_.expected_weapon)++status_.agreeing_reads;else status_.agreeing_reads=0;
-            if(status_.agreeing_reads>=3&&status_.inventory_agreeing_reads>=3){status_.active=false;status_.unknown=false;status_.equip_unknown=false;status_.verified=true;status_.message="Animal attack weapon inventory and current/requested selection confirmed three times; physical attack remains unverified";return;}
+            // Intrinsic model attacks can be selected without appearing as a
+            // carried inventory item. Preserve the negative inventory evidence;
+            // three exact current/requested reads independently prove selection.
+            // This does not authorize an equip when inventory is absent.
+            if(status_.agreeing_reads>=3){status_.active=false;status_.unknown=false;status_.equip_unknown=false;status_.verified=true;status_.message=status_.inventory_agreeing_reads>=3?
+                "Animal attack weapon inventory and current/requested selection confirmed three times; physical attack remains unverified":
+                "Animal attack selection confirmed three times; inventory ownership is not reported; physical attack remains unverified";return;}
             if(status_.inventory_agreeing_reads>=3&&!status_.equip_submitted){
-                if(actual||requested){status_.equip_blocker="A weapon is selected or selection is already changing; automatic equip will not overwrite it";return;}
+                if(status_.selection_stable_reads<3){status_.equip_blocker="Waiting for three stable weapon-selection reads before equipping the requested model attack";return;}
                 if(!q.selection_verified){status_.equip_blocker="Attack weapon is in inventory; fresh mapped weapon-selection proof is unavailable";return;}
                 if(!native_.available("SET_CURRENT_PED_WEAPON")){status_.equip_blocker="Attack weapon is in inventory; qualified equip binding is unavailable";return;}
                 status_.equip_blocker.clear();status_.equip_submitted=true;status_.equip_unknown=true;deadline_=now+5000;
@@ -75,7 +84,7 @@ public:
                 try{native_.call("SET_CURRENT_PED_WEAPON",{current.lo,current.hi,status_.expected_weapon,1,0,0,0,0});}
                 catch(...){status_.message="Animal attack equip outcome unknown; observing without repeating equip or collection";}
             }
-        }catch(...){status_.inventory_known=false;status_.inventory_agreeing_reads=0;status_.agreeing_reads=0;next_=now+500;status_.message="Loadout readback unavailable; original once-only outcome retained";}
+        }catch(...){status_.inventory_known=false;status_.inventory_agreeing_reads=0;status_.selection_stable_reads=0;status_.agreeing_reads=0;next_=now+500;status_.message="Loadout readback unavailable; original once-only outcome retained";}
     }
 private:
     NativePort& native_;Profile profile_;AnimalLoadoutStatus status_;std::uint64_t deadline_{},next_{};

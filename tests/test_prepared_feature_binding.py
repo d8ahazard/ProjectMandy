@@ -15,6 +15,7 @@ class PreparedFeatureBinding(unittest.TestCase):
             state={'pid':731,'identity':{'created':919},'qualification_capabilities_only':True,'native_environment':{}}
             path=Path(folder)/'state.json';path.write_text(json.dumps(state))
             (home/'appearance_qualification.json').write_text(json.dumps({'qualified':True,'pid':731,'creation_filetime':'919'}))
+            (home/'animal-loadout-source.private.json').write_text(json.dumps({'version':1,'state':'unavailable'}))
             with patch.object(supervisor.sys,'argv',['start_feature_qualifier.py','--state',str(path),'--exe','invented.exe']),\
                  patch.object(supervisor,'verify_owned_identity'),patch.object(supervisor.subprocess,'run') as run:
                 run.return_value.returncode=0

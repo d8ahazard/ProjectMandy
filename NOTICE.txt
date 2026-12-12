@@ -50,6 +50,14 @@ settings interface (original source SHA256 recorded in the generated files),
 not extracted game localization or a recovered game item catalog. LARP and
 ReVictory contributors retain their copyright; no endorsement is implied.
 
+The bundled LARP runtime carries four standalone GPL-3.0-or-later changes from
+VODKA by skuza (https://github.com/skuza-oss/vodka), revision
+8c65543e1b02bdb7c3c84e28a6f285f5685c7121, which credits the GIMZZY pack for the
+first three: MMCSS "Pro Audio" registration of the audio decoder thread,
+denormal flush-to-zero on title threads, the NVIDIA DXCache working-set trimmer,
+and fat-LTO release build settings. VODKA's other changes are not imported.
+Exact paths and checks are in runtime/docs/patches/vodka-standalone-ports-20261211.json.
+
 The narrow LARP runtime adapters exported under adapters/larp are original
 ProjectMandy GPL-3.0-or-later startup/input-boundary modules. Their canonical
 source paths and hashes are recorded in the source export receipt. They do not
@@ -83,3 +91,9 @@ observations; ProjectMandy does not claim their discovery as its own. No donor
 implementation code, textures, meshes, audio, saves, SDK files, process addresses
 or native-binding database are included in these display mappings. They do not
 establish ownership, physical compatibility or permission to mutate a process.
+
+Nearby-door service: original ProjectMandy implementation informed by
+AvixWinner/open-all-interiors (GPL-3.0-or-later), especially bounded nearby
+itemsets and object/door predicate ordering. Source:
+https://github.com/AvixWinner/open-all-interiors
+No location tables, story-unlock lists or extracted interior data are included.
