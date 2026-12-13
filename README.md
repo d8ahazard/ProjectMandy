@@ -20,6 +20,34 @@ This revision integrates canonical LarpCity source through `938a268f90de2f83dafa
 
 This build also carries four standalone host changes ported from [VODKA](https://github.com/skuza-oss/vodka) (GPL-3.0-or-later): the audio decoder thread registers for Windows "Pro Audio" scheduling (`LARP_AUDIO_MMCSS=0` turns it off), game threads flush denormal floats to zero as the console does (`LARP_DENORMALS=keep` turns it off), NVIDIA's mapped shader-cache files are trimmed from the working set (`LARP_DRIVER_CACHE_TRIM=0` turns it off), and the release backend is built with full link-time optimization. Their effect on frame time, audio and memory has not yet been measured here.
 
+## Screenshots
+
+All screenshots are captured in game with ProjectMandy; no game assets are included in this repository.
+
+![Mandy flying over downtown with Neo flight](assets/screenshots/mandy-flight-downtown.png)
+*Neo flight over downtown — double press jump in the air, steer with the stick and camera.*
+
+![Playable Bald Eagle in flight over a city street](assets/screenshots/bald-eagle-flight.png)
+*Play as animals, including a Bald Eagle over the city.*
+
+![Vicki appearance on a rooftop](assets/screenshots/vicki-rooftop.png)
+*Vicki — one of the two featured Lucia appearance options, keeping the current outfit.*
+
+![Mandy portrait](assets/screenshots/mandy-portrait.png)
+*Mandy, the other featured appearance.*
+
+![Playable Australian Shepherd on a sidewalk](assets/screenshots/australian-shepherd.png)
+*Hundreds of searchable playable models, from dogs to birds.*
+
+![Mandy flying at night along the coast](assets/screenshots/mandy-night-flight.png)
+*Neo flight at night along the coast, with time controls set to 21:30.*
+
+![Mandy beside a spawned vehicle](assets/screenshots/mandy-spawned-vehicle.png)
+*Spawned vehicle on the beach, with the contextual power hints visible.*
+
+![Mandy on a rooftop above a canal](assets/screenshots/mandy-rooftop-canal.png)
+*Rooftop above the canal after a flight and landing.*
+
 ## Requirements
 
 - Windows 10/11 x64, a Direct3D 12-capable GPU and a supported local installation. The current adapter validates one executable profile; other titles and builds are not automatically compatible.
