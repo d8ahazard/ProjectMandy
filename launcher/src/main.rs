@@ -5,7 +5,8 @@ mod control;
 #[path = "../../runtime/apps/victory/src/launcher.rs"]
 mod ui;
 mod portable;
-fn main() -> anyhow::Result<()> {
+mod startup_error;
+fn run() -> anyhow::Result<()> {
     portable::bootstrap()?;
     let args: Vec<_> = std::env::args().skip(1).collect();
     if !args.is_empty() {
@@ -15,4 +16,14 @@ fn main() -> anyhow::Result<()> {
     }
     #[cfg(windows)] { ui::run() }
     #[cfg(not(windows))] { anyhow::bail!("The native launcher requires Windows") }
+}
+fn main() -> std::process::ExitCode {
+    startup_error::install_panic_report();
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            startup_error::report(&format!("{error:#}"));
+            std::process::ExitCode::FAILURE
+        }
+    }
 }

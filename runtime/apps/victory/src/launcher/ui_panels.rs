@@ -39,6 +39,7 @@ pub(super) fn controls(hwnd:HWND){unsafe{
     SetWindowTheme(progress,wide("").as_ptr(),wide("").as_ptr());
     add(hwnd,"STATIC","No preparation running",PREPARATION_FOOTER,0,0,300,18,0);
     add(hwnd,"EDIT","Select a setting to see its effect here.",DETAILS,0,0,300,250,ES_MULTILINE as u32|ES_READONLY as u32|WS_VSCROLL|WS_TABSTOP);
+    log_panel::controls(hwnd);
     refresh(hwnd);refresh_catalog(hwnd);show_page(hwnd);resize(hwnd);if let Some(s)=state(hwnd){s.updating_controls=false;}
 }}
 fn value_label(key:&str,value:&str,options:&settings_model::Options,h:&hardware::Hardware)->String{
@@ -163,7 +164,9 @@ pub(super) fn resize(hwnd:HWND){unsafe{
     place(PRELOAD,inset(l.full(l.footer,28)));place(156,l.full(l.footer+36,45));
     for(i,id)in[SAVE,WARM,PLAY].iter().enumerate(){place(*id,l.button(i as i32));}
     let info=l.info;let p=preparation_progress::panel(info.x,info.y,info.w,info.h);
-    for(id,r)in[(STATUS,p.status),(PREPARATION_BAR,p.bar),(PREPARATION_FOOTER,p.footer),(DETAILS,p.details)]{place(id,window_layout::Rect{x:r.x,y:r.y,w:r.w,h:r.h});}
+    let logs=window_layout::log_pane(p.details.x,p.details.y,p.details.w,p.details.h);
+    for(id,r)in[(STATUS,p.status),(PREPARATION_BAR,p.bar),(PREPARATION_FOOTER,p.footer)]{place(id,window_layout::Rect{x:r.x,y:r.y,w:r.w,h:r.h});}
+    for(id,r)in[(DETAILS,logs.details),(log_panel::LABEL,logs.label),(log_panel::VIEW,logs.view),(log_panel::COPY,logs.buttons[0]),(log_panel::EXPORT,logs.buttons[1]),(log_panel::FOLDER,logs.buttons[2])]{place(id,r);}
     control_paint::edit_insets(hwnd);
     InvalidateRect(hwnd,std::ptr::null(),1);
 }}

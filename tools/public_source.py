@@ -20,6 +20,17 @@ MAX_FILE = 1024 * 1024
 MAX_TOTAL = 24 * 1024 * 1024
 # Explicitly reviewed AI-generated branding, never arbitrary binary payloads.
 BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'b517b7d52709df654bfcbbf710d89f79caa5b6f1b1128202013cde8a3a9860c9','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b'}
+# Approved README gallery captures; pinned so no other capture can be exported.
+SCREENSHOT_ASSETS = {'assets/screenshots/'+name:h for name,h in {
+    'australian-shepherd.png':'0ae1c12f366576e9fea66c5e5c1bae48fca47e5b1353c2796972f9a2dea2be8b',
+    'bald-eagle-flight.png':'b57ad6f24f7942a2b58388c6ba998f9baf79191df00c140421e05c97c4ba30ec',
+    'mandy-flight-downtown.png':'9d52b334dd50369bb56f2c2c42309a7c285c20c803a78cf9696abb6957c44dad',
+    'mandy-night-flight.png':'ccfb58a68f1b97f28fb8d2e1e019bffbe456ec4cbaa81f0ff1226704baf4fcf9',
+    'mandy-portrait.png':'18fc1d251ade6a06ff4d3cb97a1f6a0a98df3a5bb40ab5094353d00f0e563a15',
+    'mandy-rooftop-canal.png':'d9476c808c47716d7ee76c6d8978c7781fc6d3f163b4e646225939a369d41d11',
+    'mandy-spawned-vehicle.png':'e39900f945df91ebbc52edcdb2d6bcf42eb1d0d3f133920facfeaccfa2d944bb',
+    'vicki-rooftop.png':'34a710fc8471a2635c48111b0aaeb849c4e488765529adce1a4af4030537c365'}.items()}
+BRANDING_ASSETS.update(SCREENSHOT_ASSETS)
 ROOT_FILES = {'README.md','README.txt','CONTRIBUTING.md','LICENSE','NOTICE.txt','.gitignore','.gitattributes'}
 SITE_FILES = {'site/index.html','site/styles.css','site/app.js','site/build.py',
               'site/compose.yaml','site/nginx.conf','site/README.md'}
@@ -29,7 +40,7 @@ DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md
         'docs/LOCAL_MODEL_QUALIFICATION.md','docs/TRAINER_MENU_ORGANIZATION.md','docs/SAVE_CONTAINER_SIZE_CONTRACT.md',
         'docs/SCHEDULED_PLAYER_HANDOFF.md','docs/AIR_DASH.md','docs/AIR_STEERING.md','docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md','docs/FORCE_BLAST.md','docs/SANDBOX_CONTROLS.md','docs/TELEKINESIS.md','docs/VEHICLE_HOP_AND_VITALS.md'}
 UI_NAMES = {'launcher.rs'} | {'launcher/'+name for name in (
-    'artwork.rs','artwork_layout.rs','control_paint.rs','graphics_catalog.rs','hardware.rs','inspection.rs',
+    'artwork.rs','artwork_layout.rs','control_paint.rs','graphics_catalog.rs','hardware.rs','inspection.rs','log_panel.rs',
     'preparation_progress.rs','creator_tools.rs','presets.rs','save_import.rs','profile_bridge.py','saved_config.rs','settings_choices.rs',
     'settings_model.rs','tab_strip.rs','ui_panels.rs','window_layout.rs','test_profile_bridge.py')}
 RUNTIME_FILES = {'runtime/apps/victory/src/'+name for name in UI_NAMES} | {
@@ -84,6 +95,7 @@ def boundary(name,*,source=False):
     if not isinstance(name,str) or not name or '\\' in name or ':' in name or any(ord(c)<32 for c in name):return False
     p=PurePosixPath(name)
     if p.is_absolute() or any(x in ('','.','..')for x in name.split('/')):return False
+    if name in SCREENSHOT_ASSETS:return True
     if any(x.lower()in FORBIDDEN for x in p.parts)or '.private.'in name.lower()or p.name=='AGENTS.md':return False
     if name in PRIVATE_ONLY_TOOLS:return False
     if name in ADAPTER_MAP:return source
@@ -94,7 +106,7 @@ def boundary(name,*,source=False):
     if name.startswith('launcher/'):
         return name in {'launcher/Cargo.toml','launcher/Cargo.lock','launcher/build.rs','launcher/rust-toolchain.toml'}or(len(p.parts)==3 and p.parts[1]=='src'and p.suffix=='.rs')
     if name.startswith('tools/catalog_reader/'):
-        return name in {'tools/catalog_reader/Cargo.toml','tools/catalog_reader/Cargo.lock'}or(name.startswith('tools/catalog_reader/src/')and p.suffix=='.rs')
+        return name in {'tools/catalog_reader/Cargo.toml','tools/catalog_reader/Cargo.lock','tools/catalog_reader/.cargo/config.toml'}or(name.startswith('tools/catalog_reader/src/')and p.suffix=='.rs')
     return p.parts[0]in {'src','python','tools','tests'}and (p.suffix in {'.py','.cpp','.hpp','.h'}or p.name=='CMakeLists.txt')
 
 

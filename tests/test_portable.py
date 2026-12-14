@@ -329,6 +329,11 @@ class PortableTests(unittest.TestCase):
         second=launcher.prepare(self.bundle,config)
         self.assertTrue(launcher.load(Path(second['profile']).parent/'portable-setup.private.json')['settings_file_present'])
 
+    def test_missing_optional_layout_does_not_block_preparation(self):
+        self.assemble();config=dict(self.config,menu_layout=str(self.root/'private/never-created-menu.json'))
+        result=launcher.prepare(self.bundle,config);profile=launcher.load(Path(result['profile']))
+        self.assertFalse((Path(profile['projectmandy_addon']['home'])/'menu_layout.json').exists())
+
     def test_invalid_or_oversize_layout_refused(self):
         self.assemble();layout=self.create(self.root/'private/menu.json',b'{"schema":1,"x":"bad","y":0.01}')
         config=dict(self.config,menu_layout=str(layout))

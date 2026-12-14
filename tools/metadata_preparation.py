@@ -54,6 +54,23 @@ def retry_generation_snapshot(attempt,*,deadline,max_attempts=4,emit=None,clock=
             if not isinstance(error,(ValueError,Refusal)) or str(error) not in GENERATION_INSTABILITY or number==max_attempts or clock()+.25>=deadline:raise
             if emit:emit(f'LARP_PROGRESS Catalog registry changed; discarding read-only snapshot and retrying ({number}/{max_attempts}).',flush=True)
             sleep(.25)
+CENSUS_INSTABILITY = frozenset(m for m in GENERATION_INSTABILITY if m.startswith('Model '))
+
+
+def stable_vehicle_census(new_reader,title,*,attempts=8,emit=None,sleep=time.sleep):
+    """The resident-model census alone races streaming while the world loads.
+
+    Re-reading it (with a fresh bounded reader) avoids discarding the whole
+    snapshot for a registry that settles within seconds. Other refusals stand.
+    """
+    from appearance_live_probe import Refusal
+    import feature_vehicle_registry
+    for number in range(1,attempts+1):
+        try:return feature_vehicle_registry.census(new_reader(),title)
+        except Refusal as error:
+            if str(error) not in CENSUS_INSTABILITY or number==attempts:raise
+            if emit:emit(f'LARP_PROGRESS Catalogs: model registry still streaming; re-reading the vehicle census ({number}/{attempts}).',flush=True)
+            sleep(min(2.0,.25*number))
 LAYOUT_GUARDS = (
     (0x3084a70,1088,'aa2a18efdbc03de64834ba294e8e5ee03d8aa22275e90ae8ab4e7f2964524c97'),
     (0x14739b0,210,'b3b1a4ab690c8f4065eca6e2448fe722e4c952dc733f7c718654e8551000f299'),
@@ -307,7 +324,7 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
             weapon_report=dict(schema='ProjectMandy.RegisteredWeapons',version=1,complete=True,read_only=True,no_native_calls=True,
                 title_sha256=live.TITLE_SHA256,display_names=display_names,items=[dict(row,primary_label_key=f'0x{label_keys[int(row["key"],0)]:08x}')for row in groups],label_scope=label_scope)
             feature_vehicle_registry.validate_profile(reader,title)
-            census=feature_vehicle_registry.census(reader,title)
+            census=stable_vehicle_census(lambda:live.BudgetReader(read,128 << 20,524288),title,emit=emit)
             vehicle_report=dict(schema='ProjectMandy.RegisteredVehicles',version=1,registered_complete=True,
                 resident_only=True,installation_complete=False,read_only=True,no_native_calls=True,
                 title_sha256=live.TITLE_SHA256,items=[dict(model_key=row['key'],stored_key=row['stored_key'],model_type=row['model_type'])for row in census['rows']],

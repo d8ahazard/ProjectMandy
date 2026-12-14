@@ -1,10 +1,10 @@
 ![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.3.1-r3
+# ProjectMandy 1.3.1-r4
 
 **Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
 
-[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.1-r3) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.1-r4) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
@@ -19,6 +19,15 @@ The in-game loading sequence is **Pipelines → Catalog preparation → Gameplay
 This revision integrates canonical LarpCity source through `938a268f90de2f83dafaa3cb91e18d6462a20c63`, including NVIDIA shader corrections, descriptor/upload fixes and input repairs. Changed shader translations require correct new cache entries. Compatible content-addressed pipeline blobs are retained; caches are not cleared on each launch. Performance depends on hardware, settings and scene, with no promised native FPS.
 
 This build also carries four standalone host changes ported from [VODKA](https://github.com/skuza-oss/vodka) (GPL-3.0-or-later): the audio decoder thread registers for Windows "Pro Audio" scheduling (`LARP_AUDIO_MMCSS=0` turns it off), game threads flush denormal floats to zero as the console does (`LARP_DENORMALS=keep` turns it off), NVIDIA's mapped shader-cache files are trimmed from the working set (`LARP_DRIVER_CACHE_TRIM=0` turns it off), and the release backend is built with full link-time optimization. Their effect on frame time, audio and memory has not yet been measured here.
+
+Release 1.3.1-r4 adds standalone ports of [VODKA v0.7.3](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3) stability and performance fixes on the same LARP base:
+
+- **Audio:** Opus decoding and reverb run on their own threads (`LARP_AUDIO_ASYNC=0` reverts). Shared XMA context updates are atomic, so concurrent refills are no longer lost. Large audio allocations no longer stall the mixer. Decoded blocks stay inside their ring.
+- **CPU:** subrender workers scale with the CPU threads the game may use (`LARP_SUBRENDER_WORKERS=8` restores the old default). A task-queue callback can no longer deadlock waiting to terminate its own queue.
+- **GPU host:** descriptor views are no longer swept just after publication. Emptied 128 MiB heaps are released on a background thread while memory allows. `LARP_COPY_SLAB=0` disables copy-slab placement. Scoped barriers are opt-in with `VODKA_SCOPED_BARRIERS=1`.
+- **Streaming:** DirectStorage cache writes are batched, mip reads use pooled buffers (`LARP_MIPS_READ_POOL=0` reverts), and a CPU fence wait no longer starts device creation.
+
+These were checked with compiler and CPU unit tests. Their in-game effect on frame time, audio and stability has not yet been measured. VODKA's fast BCPack decoder was not taken because it does not decode identically to this base's decoder.
 
 ## Screenshots
 
@@ -103,6 +112,8 @@ Use the current contextual hints for controller bindings and model-specific acti
 ## Preparation and troubleshooting
 
 Preload prepares shader/pipeline caches and installation metadata as separate reported stages. Catalog preparation reports the current archive and actual available counts, with an elapsed-time heartbeat when a total is unknown. Ordinary setup uses metadata-first preparation and the supervised registry helper; complete deep archive traversal is reserved for explicit audits. Deferred/unresolved coverage is reported rather than labeled complete. Launch reuses valid results; menu opening does not scan archives. First-time compilation can be lengthy, and newly encountered pipelines may still require compilation. Preserve compatible caches rather than clearing them after every run.
+
+**Logs:** the launcher's right panel shows a live log under **Logs**, with errors marked `ERROR`. It starts with a short system check (Windows version, GPU, portable `Data` files, writable user folder, game folder). **Copy logs** puts the full report on the clipboard so it can be pasted into an email or issue. **Export logs…** saves it as a text file, including the newest game session's log files. **Open log folder** opens the folder where logs are kept. If the launcher cannot start at all, it shows an error dialog and writes `launcher-startup-error.log` to `%LOCALAPPDATA%\ProjectMandy` (or beside the exe). Check a report for personal paths before sharing it publicly.
 
 If setup fails, use the launcher's reported log/error and [known issues](docs/KNOWN_ISSUES.md). Missing local definitions, unsupported executable identities and unresolved item mappings need their actual dependency resolved. Do not download somebody else's private binding tables or overwrite saves to bypass an error. Native and measured frame-generation output are distinct; requested 2× generation is not a measured FPS claim.
 

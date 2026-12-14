@@ -109,6 +109,26 @@ class MetadataPreparationTests(unittest.TestCase):
             retry_generation_snapshot(changing,deadline=.2,clock=lambda:0,sleep=lambda _:None)
         self.assertEqual(changing.call_count,1)
 
+    def test_vehicle_census_rereads_only_streaming_changes_with_fresh_readers(self):
+        from metadata_preparation import stable_vehicle_census
+        import feature_vehicle_registry
+        readers=[];sleeps=[]
+        def new_reader():readers.append(object());return readers[-1]
+        outcomes=[Refusal('Model registry/pool changed during full census'),Refusal('Model identity/type changed during census'),{'rows':[]}]
+        def census(reader,title):
+            value=outcomes.pop(0)
+            if isinstance(value,Exception):raise value
+            return value
+        with mock.patch.object(feature_vehicle_registry,'census',side_effect=census):
+            self.assertEqual(stable_vehicle_census(new_reader,0x1000,sleep=sleeps.append),{'rows':[]})
+        self.assertEqual(len(set(map(id,readers))),3);self.assertEqual(sleeps,[.25,.5])
+        with mock.patch.object(feature_vehicle_registry,'census',side_effect=Refusal('Model pool bounds unsupported'))as other:
+            with self.assertRaisesRegex(Refusal,'bounds'):stable_vehicle_census(new_reader,0x1000,sleep=sleeps.append)
+            self.assertEqual(other.call_count,1)
+        with mock.patch.object(feature_vehicle_registry,'census',side_effect=Refusal('Model registry/pool changed during full census'))as busy:
+            with self.assertRaises(Refusal):stable_vehicle_census(new_reader,0x1000,attempts=3,sleep=lambda _:None)
+            self.assertEqual(busy.call_count,3)
+
     def test_bad_layout_decode_pointer_budget_and_identity_errors_are_not_retried(self):
         for error in (ValueError('Mapped preparation metadata layout differs'),ValueError('Invalid qualifier encoding'),
                       Refusal('Noncanonical/null pointer or invalid size'),Refusal('Read budget exhausted'),

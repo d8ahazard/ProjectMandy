@@ -20,9 +20,23 @@ impl Layout{
     pub fn graphics_list(&self)->Rect{self.full(170,self.footer-302)}
 
 }
+pub(super) struct LogPane{pub details:Rect,pub label:Rect,pub buttons:[Rect;3],pub view:Rect}
+/// Splits the right-hand help area: help text on top, then the log heading,
+/// copy/export/folder actions and the scrolling log, which gets the rest.
+pub(super) fn log_pane(x:i32,y:i32,w:i32,h:i32)->LogPane{
+    let details=Rect{x,y,w,h:(h*28/100).max(84)};
+    let label_y=details.y+details.h+8;let buttons_y=label_y+26;let gap=8;let bw=((w-2*gap)/3).max(1);
+    let buttons=[0,1,2].map(|i|Rect{x:x+i*(bw+gap),y:buttons_y,w:bw,h:30});
+    let view_y=buttons_y+38;
+    LogPane{details,label:Rect{x,y:label_y,w,h:23},buttons,view:Rect{x,y:view_y,w,h:(y+h-view_y).max(60)}}
+}
 #[cfg(test)]mod tests{
     use super::*;
     #[test]fn resize_and_dpi_keep_action_rects_inside_and_apart(){for(w,h)in[(1084,741),(1280,800),(1600,1000),(1920,1200)]{let l=Layout::new(w,h);for scale in [1.,1.25,1.5,2.]{for i in 0..3{let r=l.button(i);assert!(r.x>=0&&r.y>=0&&r.x+r.w<=w&&r.y+r.h<=h);assert!((f64::from(r.x+r.w)*scale)<=(f64::from(w)*scale));}assert!(l.info.x>=l.split&&l.info.y>=240&&l.info.y+l.info.h<=h);}}}
     #[test]fn minimum_and_columns_reserve_an_information_pane(){let l=Layout::new(100,100);assert_eq!((l.width,l.height),(MIN_WIDTH,MIN_HEIGHT));let a=l.field(false,120);let b=l.field(true,120);assert!(a.x+a.w<b.x&&b.x+b.w<l.info.x);}
+    #[test]fn log_pane_fits_inside_the_information_area(){for(w,h)in[(MIN_WIDTH,MIN_HEIGHT),(1920,1200)]{let l=Layout::new(w,h);let i=l.info;let d=Rect{x:i.x+16,y:i.y+116,w:i.w-32,h:i.h-132};let p=log_pane(d.x,d.y,d.w,d.h);
+        assert!(p.details.y+p.details.h<p.label.y&&p.label.y+p.label.h<=p.buttons[0].y&&p.buttons[0].y+p.buttons[0].h<p.view.y);
+        assert!(p.view.y+p.view.h<=d.y+d.h&&p.view.h>=120,"log view too small at {w}x{h}: {}",p.view.h);
+        assert!(p.buttons[2].x+p.buttons[2].w<=d.x+d.w&&p.buttons[0].x+p.buttons[0].w<p.buttons[1].x);}}
     #[test]fn five_native_tabs_and_settings_table_fit_minimum(){let l=Layout::new(MIN_WIDTH,MIN_HEIGHT);let tabs=l.tabs();assert!(tabs.w/5>=110);assert!(tabs.x+tabs.w<l.info.x);let list=l.graphics_list();assert!(list.h>=120);assert!(list.y+list.h<l.footer-70);}
 }

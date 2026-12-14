@@ -23,7 +23,7 @@ pub(super) fn measure(hwnd:HWND,l:LPARAM)->bool{unsafe{
 }}
 pub(super) fn edit_insets(hwnd:HWND){unsafe{
     let pad=TEXT_PAD*window_dpi(hwnd)/96;
-    for id in[GAME,PROFILE,HELPER,PYTHON,STREAM_MB,CARD_MB,RAM_MB,SEARCH]{SendMessageW(GetDlgItem(hwnd,id),EM_SETMARGINS,(EC_LEFTMARGIN|EC_RIGHTMARGIN)as usize,(pad|pad<<16)as isize);}
+    for id in[GAME,PROFILE,HELPER,PYTHON,STREAM_MB,CARD_MB,RAM_MB,SEARCH,super::log_panel::VIEW]{SendMessageW(GetDlgItem(hwnd,id),EM_SETMARGINS,(EC_LEFTMARGIN|EC_RIGHTMARGIN)as usize,(pad|pad<<16)as isize);}
     let edit=GetDlgItem(hwnd,DETAILS);let mut rect=RECT::default();GetClientRect(edit,&mut rect);let info_pad=12*window_dpi(hwnd)/96;rect.left+=info_pad;rect.right-=info_pad;rect.top+=info_pad;rect.bottom-=info_pad;SendMessageW(edit,EM_SETRECT,0,(&rect as *const RECT)as isize);
 }}
 type Callback=Option<unsafe extern "system" fn(HWND,u32,WPARAM,LPARAM,usize,usize)->LRESULT>;

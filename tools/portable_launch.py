@@ -293,6 +293,11 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True):
             path=home/'user_models.json';write(path,selected)
             files.append({'path':path.relative_to(addon).as_posix(),'bytes':path.stat().st_size,'sha256':digest(path)})
         placement=config.get('menu_layout')
+        if placement and not configured_path(placement,root).is_file():
+            # A stale optional preference must not block launching; the
+            # trainer falls back to its default menu placement.
+            print('Preparation notice: saved menu placement file is missing; using the default placement.',file=sys.stderr,flush=True)
+            placement=None
         if placement:
             # Placement is an authored user preference, not mutation authority.
             # Reuse the existing bounded parser and retain only schema/x/y.

@@ -87,6 +87,31 @@ def preparation_lock(path, *, timeout=1800):
     finally:guard.__exit__(None,None,None)
 
 
+def installed_archives(game):
+    """The installation's own .rpf files: linked or unreadable folders are not entered.
+
+    Junctions are not symlinks to pathlib on Python 3.10, and a dangling one
+    (left by an old backup or tool) made a recursive glob fail outright.
+    """
+    found, pending = [], [Path(game)]
+    while pending:
+        try:
+            entries = list(os.scandir(pending.pop()))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                linked = entry.is_symlink() or bool(getattr(entry.stat(follow_symlinks=False), 'st_file_attributes', 0) & 0x400)
+                if entry.is_dir(follow_symlinks=False):
+                    if not linked:
+                        pending.append(Path(entry.path))
+                elif entry.name.lower().endswith('.rpf'):
+                    found.append(Path(entry.path))
+            except OSError:
+                continue
+    return sorted(found)
+
+
 def archive_inventory(game):
     """Hash each directory, not hundreds of gigabytes of irrelevant payloads.
 
@@ -99,7 +124,7 @@ def archive_inventory(game):
     if not exe.is_file():
         raise CatalogPreparationError('Configured installation has no game executable')
     archives = []
-    for path in sorted(game.rglob('*.rpf')):
+    for path in installed_archives(game):
         if path.is_symlink():
             raise CatalogPreparationError('Archive symlinks require an explicitly verified installation')
         before = path.stat()

@@ -38,8 +38,17 @@ def portable_package_root():
     return data.parent
 
 
+def plain_path(path):
+    """Drop the Win32 verbatim prefix the launcher's canonical paths carry, so
+    containment compares like with like."""
+    text = str(path)
+    if text.startswith('\\\\?\\UNC\\'):
+        return Path('\\\\' + text[8:])
+    return Path(text[4:] if text.startswith('\\\\?\\') else text)
+
+
 def private_path(path):
-    result = Path(path).resolve()
+    result = plain_path(path).resolve()
     # Never place runtime data in either source checkout or the game directory.
     canonical = REPO.parent.parent if REPO.parent.name == '.worktrees' else REPO
     portable=portable_package_root()

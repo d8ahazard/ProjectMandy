@@ -33,6 +33,20 @@ def report(title='abc', generation='generation'):
 
 
 class InstallationCatalogTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform=='win32','junctions are Windows-only')
+    def test_archive_scan_skips_dangling_and_foreign_junctions(self):
+        import subprocess
+        from installation_catalog import installed_archives
+        with tempfile.TemporaryDirectory() as td:
+            game,outside=Path(td)/'game',Path(td)/'outside'
+            (game/'sub').mkdir(parents=True);outside.mkdir()
+            (game/'a.rpf').write_bytes(b'x');(game/'sub'/'B.RPF').write_bytes(b'x');(outside/'c.rpf').write_bytes(b'x')
+            gone=Path(td)/'gone';gone.mkdir()
+            for name,target in (('dead',gone),('linked',outside)):
+                subprocess.run(['cmd','/c','mklink','/J',str(game/name),str(target)],check=True,capture_output=True)
+            gone.rmdir()
+            self.assertEqual(installed_archives(game),sorted([game/'a.rpf',game/'sub'/'B.RPF']))
+
     def test_bundled_name_requires_exact_table_tuple_and_independent_application(self):
         title='a'*64;value=report(title=title);item=value['items'][0]
         item['label_source']=dict(kind='bundled_mapping',origin='bundled_clothing_mapping',scope='base_garment_key_category',

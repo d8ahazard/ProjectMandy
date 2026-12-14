@@ -35,6 +35,11 @@ class PrivateOutputTests(unittest.TestCase):
         configured=self.root/'configured-installation'
         with patch.dict('os.environ',{'PROJECTMANDY_GAME_DIR':str(configured)}),patch.object(runtime,'PRIVATE',configured),self.assertRaises(ValueError):
             runtime.private_output(configured/'private-output.json')
+    def test_launcher_verbatim_paths_are_contained_like_plain_paths(self):
+        output=self.private/'portable-frontend'/'larp-session-1'/'catalog-install'
+        self.assertEqual(runtime.private_output('\\\\?\\'+str(output)),output)
+        with self.assertRaises(ValueError):runtime.private_output('\\\\?\\'+str(self.root/'outside'))
+        self.assertEqual(str(runtime.plain_path('\\\\?\\UNC\\server\\share\\x')),'\\\\server\\share\\x')
     def test_new_export_directory_policy_is_preserved(self):
         output=self.private/'new-export'
         self.assertEqual(runtime.private_output(output,must_be_new=True),output)

@@ -18,6 +18,7 @@ mod choices;
 #[path = "launcher/preparation_progress.rs"]mod preparation_progress;
 #[path = "launcher/save_import.rs"]mod save_import;
 #[path = "launcher/creator_tools.rs"]mod creator_tools;
+#[path = "launcher/log_panel.rs"]mod log_panel;
 #[cfg(feature="launcher-control")]
 #[path = "launcher/inspection.rs"]mod inspection;
 use choices::*;
@@ -212,6 +213,10 @@ fn current(hwnd:HWND)->Settings {Settings {game:text(hwnd,GAME),profile:text(hwn
 fn mark_dirty(hwnd:HWND){unsafe{if let Some(s)=state(hwnd){if s.busy||s.updating_controls{return;}s.dirty=true;}SetTimer(hwnd,AUTOSAVE_TIMER,450,None);}status(hwnd,"Unsaved changes…");}
 fn save_changes(hwnd:HWND){unsafe{KillTimer(hwnd,AUTOSAVE_TIMER);}match panels::validate(hwnd).and_then(|_|current(hwnd).save()){Ok(())=>{unsafe{if let Some(s)=state(hwnd){s.dirty=false;s.last_saved_graphics=s.options.graphics.clone();}}if unsafe{state(hwnd).is_some_and(|s|s.page==1)}{panels::refresh_catalog(hwnd);}status(hwnd,"Saved · applies next launch");},Err(e)=>status(hwnd,&format!("Not saved: {e:#}"))}}
 fn status(hwnd:HWND,s:&str){
+    if !s.starts_with("Unsaved changes"){for line in s.lines(){log_panel::push(line);}}
+    show_status(hwnd,s);
+}
+fn show_status(hwnd:HWND,s:&str){
     // SAFETY: owned live status child; the NUL-terminated string lives through the call.
     unsafe {if let Some(state)=state(hwnd){state.message=s.into();}
         let child=GetDlgItem(hwnd,STATUS);SetWindowTextW(child,wide(s).as_ptr());
@@ -245,11 +250,12 @@ fn child(mut cmd:Command,hwnd:usize,log:&Path)->Result<()> {
     let file=std::sync::Arc::new(std::sync::Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(log)?));
     let mut child=cmd.spawn().context("Starting launcher task")?;
     let stderr=child.stderr.take().map(|err|{let f=file.clone();std::thread::spawn(move||{
-        for line in BufReader::new(err).lines().map_while(Result::ok){if let Ok(mut f)=f.lock(){let _=writeln!(f,"{line}");}if preparation_progress::Event::parse(&line).is_some(){post(hwnd,STAGE,line);}}
+        for line in BufReader::new(err).lines().map_while(Result::ok){if let Ok(mut f)=f.lock(){let _=writeln!(f,"{line}");}if preparation_progress::Event::parse(&line).is_some(){post(hwnd,STAGE,line);}else{log_panel::push(&line);}}
     })});
     let mut last=std::time::Instant::now()-std::time::Duration::from_secs(1);
     if let Some(out)=child.stdout.take(){for line in BufReader::new(out).lines().map_while(Result::ok){
         if let Ok(mut f)=file.lock(){let _=writeln!(f,"{line}");}
+        if preparation_progress::Event::parse(&line).is_none(){log_panel::push(&line);}
         if preparation_progress::Event::parse(&line).is_some(){post(hwnd,STAGE,line);continue;}
         if last.elapsed()>std::time::Duration::from_millis(500){if let Some(message)=progress_message(&line){post(hwnd,LINE,message);last=std::time::Instant::now();}}
     }}
@@ -265,17 +271,25 @@ fn prepared_settings(mut s:Settings,hwnd:usize)->Result<(Settings,BTreeMap<Strin
         anyhow::ensure!(game.join("game_scarlett_master.exe").is_file(),"The selected folder does not contain game_scarlett_master.exe");
         let python=root.join("python-runtime/python.exe");let helper=root.join("tools/portable_launch.py");
         anyhow::ensure!(python.is_file()&&helper.is_file(),"Portable Data is incomplete: bundled Python or preparation helper is missing");
+        log_panel::push(&format!("Preparing game folder {}",game.display()));
         post(hwnd,LINE,"Preparing the selected game folder and private launcher session…".into());
         let mut preparation=Command::new(&python).arg("-B").arg(&helper).arg("--root").arg(&root)
             .arg("--game-directory").arg(game).arg("--prepare-only").arg("--json").current_dir(&root)
-            .creation_flags(0x08000000).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
-            .spawn().context("Could not start bundled portable preparation")?;
+            .creation_flags(0x08000000).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .spawn().with_context(||format!("Could not start bundled portable preparation ({})",python.display()))?;
+        let errors=preparation.stderr.take().map(|err|std::thread::spawn(move||{
+            let mut tail=std::collections::VecDeque::new();
+            for line in BufReader::new(err).lines().map_while(Result::ok){log_panel::push(&line);tail.push_back(line);if tail.len()>12{tail.pop_front();}}
+            tail.into_iter().collect::<Vec<_>>().join("\n")
+        }));
         let mut output=Vec::new();let pipe=preparation.stdout.take().context("Portable preparation reply pipe missing")?;
         pipe.take((1<<20)+1).read_to_end(&mut output)?;
         if output.len()>1<<20{let _=preparation.kill();let _=preparation.wait();anyhow::bail!("Portable preparation reply exceeded its bound");}
         let code=preparation.wait()?;
-        let value=serde_json::from_slice::<serde_json::Value>(&output).context("Portable preparation did not return its JSON receipt")?;
-        let prepared=portable_prepared(&value)?;anyhow::ensure!(code.success(),"Portable preparation failed ({code})");
+        let stderr=errors.and_then(|t|t.join().ok()).unwrap_or_default();
+        let detail=|summary:&str|if stderr.trim().is_empty(){summary.to_owned()}else{format!("{summary}:\n{}",stderr.trim())};
+        let value=match serde_json::from_slice::<serde_json::Value>(&output){Ok(value)=>value,Err(_)=>anyhow::bail!("{}",detail(&format!("Portable preparation did not return its JSON receipt ({code})")))};
+        let prepared=portable_prepared(&value).map_err(|e|anyhow::anyhow!("{}",detail(&format!("{e:#}"))))?;anyhow::ensure!(code.success(),"{}",detail(&format!("Portable preparation failed ({code})")));
         s.profile=prepared.profile;s.backend=1;s.python=python.to_string_lossy().into_owned();s.helper=root.join("tools/pm_larp_backend.py").to_string_lossy().into_owned();
         portable_environment=prepared.environment;portable_cwd=Some(prepared.cwd);
     }
@@ -443,7 +457,7 @@ fn dispatch_control(hwnd:HWND,request:&serde_json::Value)->serde_json::Value{
             "ui.page"=>{let page=request.get("page").and_then(serde_json::Value::as_str).context("page name required")?;let index=panels::PAGES.iter().position(|p|p.eq_ignore_ascii_case(page)).context("Unknown launcher page")?;unsafe{if let Some(s)=state(hwnd){s.page=index;}}panels::show_page(hwnd);Ok(inspection::inspect(hwnd))},
             "ui.capture"=>inspection::capture(hwnd),
             "cancel"=>Ok(serde_json::json!({"ok":!busy,"status":if busy{"unsupported"}else{"idle"},"message":if busy{"Safe running-task cancellation is unavailable; the active task was left running."}else{"No active task."}})),
-            "logs"=>Ok(serde_json::json!({"ok":true,"path":home()?.join("launcher-output.log")})),
+            "logs"=>Ok(serde_json::json!({"ok":true,"path":home()?.join("launcher-output.log"),"report":log_panel::text_report(hwnd)})),
             "close"=>{anyhow::ensure!(!busy,"Launcher task is active");unsafe{PostMessageW(hwnd,WM_CLOSE,0,0);}Ok(serde_json::json!({"ok":true,"status":"accepted"}))},
             _=>anyhow::bail!("Unknown launcher action"),
         }
@@ -463,13 +477,15 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
     match msg{
         WM_CREATE=>{let font=CreateFontW(19*window_dpi(hwnd)/96,0,0,0,400,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr());
             let art=artwork::Artwork::load(hwnd);let field_brush=CreateSolidBrush(0x32232b);
-            let state=Box::into_raw(Box::new(State{message:"Settings loaded".into(),busy:false,page:0,backend_seen:usize::MAX,font,field_brush,art,options:settings_model::Options::default(),catalog_indices:Vec::new(),catalog_selected:None,catalog_updating:false,hardware:hardware::Hardware::detect(),dirty:false,updating_controls:true,last_saved_graphics:BTreeMap::new(),preparation:preparation_progress::Progress::default(),clock:std::time::Instant::now()}));SetWindowLongPtrW(hwnd,GWLP_USERDATA,state as isize);controls(hwnd);refresh_preparation(hwnd);0}
+            let state=Box::into_raw(Box::new(State{message:"Settings loaded".into(),busy:false,page:0,backend_seen:usize::MAX,font,field_brush,art,options:settings_model::Options::default(),catalog_indices:Vec::new(),catalog_selected:None,catalog_updating:false,hardware:hardware::Hardware::detect(),dirty:false,updating_controls:true,last_saved_graphics:BTreeMap::new(),preparation:preparation_progress::Progress::default(),clock:std::time::Instant::now()}));SetWindowLongPtrW(hwnd,GWLP_USERDATA,state as isize);controls(hwnd);refresh_preparation(hwnd);
+            for line in log_panel::diagnostics(hwnd).lines().filter(|l|!l.starts_with("Errors recorded")){log_panel::push(line);}log_panel::refresh(hwnd);0}
         #[cfg(feature="launcher-control")]
         CONTROL=>{let envelope=Box::from_raw(l as *mut crate::control::Envelope);let answer=dispatch_control(hwnd,&envelope.request);let _=envelope.reply.send(answer);0}
         WM_DRAWITEM=>{if control_paint::draw(hwnd,l){1}else{DefWindowProcW(hwnd,msg,w,l)}}
         WM_MEASUREITEM=>{if control_paint::measure(hwnd,l){1}else{DefWindowProcW(hwnd,msg,w,l)}}
         WM_NOTIFY=>{if panels::notify(hwnd,l){0}else{DefWindowProcW(hwnd,msg,w,l)}}
         WM_COMMAND=>{let id=(w&0xffff)as i32;
+            if (w>>16)as u32==BN_CLICKED as u32&&log_panel::command(hwnd,id){return 0;}
             if panels::command(hwnd,id,(w>>16)as u32){return 0;}
             if id==BACKEND {backend_controls(hwnd);mark_dirty(hwnd);return 0;}
             if (w>>16)as u32==CBN_SELCHANGE&&id==CONSOLE{SendMessageW(GetDlgItem(hwnd,PRESET),CB_SETCURSEL,0,0);}
@@ -485,14 +501,18 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
                 for id in [PLAY,WARM,SAVE]{EnableWindow(GetDlgItem(hwnd,id),0);}
                 backend_controls(hwnd);
                 let s=current(hwnd);let target=hwnd as usize;status(hwnd,if portable_root().is_some(){"Preparing the selected game folder. Compatible caches are reused."}else{"Preparing the selected profile. Existing caches are reused; details stream below."});refresh_preparation(hwnd);
-                std::thread::spawn(move||{let result=work(s,id==WARM,target);let okay=result.is_ok();let message=match result{Ok(())=>"Task completed. Launch log is in the configured cache's launcher folder.".into(),Err(e)=>format!("{e:#}")};post(target,FINISHED,serde_json::json!({"ok":okay,"message":message}).to_string());});
+                log_panel::push(if id==WARM{"Preload requested"}else{"Launch requested"});
+                std::thread::spawn(move||{let result=work(s,id==WARM,target);let okay=result.is_ok();let message=match result{Ok(())=>"Task completed. Launch log is in the configured cache's launcher folder.".into(),Err(e)=>format!("{e:#}")};
+                    if okay{log_panel::push(&message);}else{for line in message.lines(){log_panel::push_error(line);}log_panel::push("Use Copy logs or Export logs… to share this report.");}
+                    post(target,FINISHED,serde_json::json!({"ok":okay,"message":message}).to_string());});
             }0}
         STAGE=>{let line=Box::from_raw(l as *mut String);if let Some(event)=preparation_progress::Event::parse(&line){let message=state(hwnd).and_then(|s|{let now=s.clock.elapsed().as_millis().min(u128::from(u64::MAX))as u64;s.preparation.apply(event,now).then(||s.preparation.status())});if let Some(message)=message{status(hwnd,&message);refresh_preparation(hwnd);}}0}
         LINE|FINISHED=>{let line=Box::from_raw(l as *mut String);
             if msg==FINISHED{let value:serde_json::Value=serde_json::from_str(&line).unwrap_or_default();let okay=value["ok"].as_bool().unwrap_or(false);let message=value["message"].as_str().unwrap_or(&line).to_owned();
-                let message=if let Some(s)=state(hwnd){s.busy=false;let now=s.clock.elapsed().as_millis().min(u128::from(u64::MAX))as u64;s.preparation.finish(okay,&message,now);if s.preparation.phase==preparation_progress::Phase::Failed{s.preparation.status()}else{message}}else{message};status(hwnd,&message);refresh_preparation(hwnd);for id in[PLAY,WARM,SAVE]{EnableWindow(GetDlgItem(hwnd,id),1);}backend_controls(hwnd);
-            }else{let message=state(hwnd).and_then(|s|if s.preparation.stage.is_some()&&s.preparation.running(){s.preparation.detail(&line);Some(s.preparation.status())}else{None}).unwrap_or_else(||line.to_string());status(hwnd,&message);}0}
+                let message=if let Some(s)=state(hwnd){s.busy=false;let now=s.clock.elapsed().as_millis().min(u128::from(u64::MAX))as u64;s.preparation.finish(okay,&message,now);if s.preparation.phase==preparation_progress::Phase::Failed{s.preparation.status()}else{message}}else{message};show_status(hwnd,&message);refresh_preparation(hwnd);for id in[PLAY,WARM,SAVE]{EnableWindow(GetDlgItem(hwnd,id),1);}backend_controls(hwnd);
+            }else{let message=state(hwnd).and_then(|s|if s.preparation.stage.is_some()&&s.preparation.running(){s.preparation.detail(&line);Some(s.preparation.status())}else{None}).unwrap_or_else(||line.to_string());show_status(hwnd,&message);}0}
         WM_TIMER if w==PREPARATION_TIMER=>{refresh_preparation(hwnd);0}
+        WM_TIMER if w==log_panel::TIMER=>{log_panel::refresh(hwnd);0}
         WM_TIMER if w==AUTOSAVE_TIMER=>{if state(hwnd).is_some_and(|s|s.dirty&&!s.busy){save_changes(hwnd);}else{KillTimer(hwnd,AUTOSAVE_TIMER);}0}
         WM_CLOSE=>{if state(hwnd).is_some_and(|s|s.busy){status(hwnd,"A launch/preload task is active. Leave this window open until it finishes.");0}else{DestroyWindow(hwnd);0}}
         WM_SIZE=>{if state(hwnd).is_some(){panels::resize(hwnd);}0}

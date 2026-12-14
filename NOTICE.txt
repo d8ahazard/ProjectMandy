@@ -55,8 +55,19 @@ VODKA by skuza (https://github.com/skuza-oss/vodka), revision
 8c65543e1b02bdb7c3c84e28a6f285f5685c7121, which credits the GIMZZY pack for the
 first three: MMCSS "Pro Audio" registration of the audio decoder thread,
 denormal flush-to-zero on title threads, the NVIDIA DXCache working-set trimmer,
-and fat-LTO release build settings. VODKA's other changes are not imported.
-Exact paths and checks are in runtime/docs/patches/vodka-standalone-ports-20261211.json.
+and fat-LTO release build settings. Exact paths and checks are in
+runtime/docs/patches/vodka-standalone-ports-20261211.json.
+
+It also carries standalone ports of VODKA v0.7.3 fixes (revision
+8ae22b02f19c15bf0da60a8f0d4fb076004e88f7), adapted to the LARP base above
+rather than imported wholesale: asynchronous Opus/DSP audio work (from upstream
+LARP PR #3858 by JonasGMorsch), SMT audio context/heap/ring fixes, a task-queue
+self-termination guard, CPU-scaled subrender workers, descriptor sweep
+ordering, background heap release, opt-in scoped barriers (from frizzynero's
+Whiskey work), a copy-slab switch, batched DirectStorage store writes, pooled
+mip reads (from iPixzl) and a fence wait that no longer starts device creation.
+VODKA changes not listed are not imported. Exact paths, exclusions and checks
+are in runtime/docs/patches/vodka-073-*-20261214.json.
 
 The narrow LARP runtime adapters exported under adapters/larp are original
 ProjectMandy GPL-3.0-or-later startup/input-boundary modules. Their canonical

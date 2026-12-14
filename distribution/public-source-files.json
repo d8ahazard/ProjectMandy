@@ -92,6 +92,38 @@
       "path": "assets/projectmandy-banner.png"
     },
     {
+      "source": "assets/screenshots/australian-shepherd.png",
+      "path": "assets/screenshots/australian-shepherd.png"
+    },
+    {
+      "source": "assets/screenshots/bald-eagle-flight.png",
+      "path": "assets/screenshots/bald-eagle-flight.png"
+    },
+    {
+      "source": "assets/screenshots/mandy-flight-downtown.png",
+      "path": "assets/screenshots/mandy-flight-downtown.png"
+    },
+    {
+      "source": "assets/screenshots/mandy-night-flight.png",
+      "path": "assets/screenshots/mandy-night-flight.png"
+    },
+    {
+      "source": "assets/screenshots/mandy-portrait.png",
+      "path": "assets/screenshots/mandy-portrait.png"
+    },
+    {
+      "source": "assets/screenshots/mandy-rooftop-canal.png",
+      "path": "assets/screenshots/mandy-rooftop-canal.png"
+    },
+    {
+      "source": "assets/screenshots/mandy-spawned-vehicle.png",
+      "path": "assets/screenshots/mandy-spawned-vehicle.png"
+    },
+    {
+      "source": "assets/screenshots/vicki-rooftop.png",
+      "path": "assets/screenshots/vicki-rooftop.png"
+    },
+    {
       "source": "distribution/public-runtime.Cargo.toml",
       "path": "distribution/public-runtime.Cargo.toml"
     },
@@ -2314,6 +2346,18 @@
     {
       "source": "docs/SCHEDULED_PLAYER_HANDOFF.md",
       "path": "docs/SCHEDULED_PLAYER_HANDOFF.md"
+    },
+    {
+      "source": "launcher/src/startup_error.rs",
+      "path": "launcher/src/startup_error.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/log_panel.rs",
+      "path": "runtime/apps/victory/src/launcher/log_panel.rs"
+    },
+    {
+      "source": "tools/catalog_reader/.cargo/config.toml",
+      "path": "tools/catalog_reader/.cargo/config.toml"
     }
   ]
 }
