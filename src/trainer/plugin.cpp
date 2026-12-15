@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "trainer_model.hpp"
+#include "outfit_presets.hpp"
 #include "sandbox_native.hpp"
 #include "sandbox_observation.hpp"
 #include "gameplay_controls_hud.hpp"
@@ -389,6 +390,7 @@ ClothingLeafFunctions clothing_leaf_functions(){
     out.abandon=reinterpret_cast<decltype(out.abandon)>(GetProcAddress(module,"pm_abandon_clothing_leaf"));return out;
 }
 bool identity_apply_available();
+ActionResult start_preset_outfit(std::string_view id);
 void log(std::string text);
 std::uint64_t appearance_qualification_type_current(bool require_selective=false) {
     if(!host||!host->game_build)return 0;
@@ -973,6 +975,7 @@ ActionResult appearance_experiment(const std::string& action) {
     if(action=="mandy.persistrecover")return {persistence&&persistence->recover(GetTickCount64()),persistence?persistence->message():"Appearance cleanup is unavailable"};
     if(action=="mandy.autoreapply"||action=="mandy.watchreset")return keep_look_policy(!keep_selected_look,true);
     if(action.rfind("jason.npc.",0)==0)return npc_action(action);
+    if(action.rfind("outfit.wear.",0)==0)return start_preset_outfit(std::string_view(action).substr(12));
     if(action=="mandy.keepclothes")return start_mandy_preserving_clothes();
     if(action=="mandy.keepclothesstatus")return {true,"Mandy-with-clothes candidate: "+mandy_clothes_message};
     if(action=="mandy.keepclothescancel"){if(mandy_preflight_active){mandy_preflight_cancel=true;mandy_clothes_message="Mandy-with-clothes preparation canceled; draining provider without apply";}else composition_controller->cancel();trainer->set_appearance_busy(appearance_busy());return {true,composition_controller->message()};}
@@ -1052,12 +1055,15 @@ void advance_watch(std::uint64_t) {
     // Only the source-bound desired-selection controller may restore a look.
     appearance_watch.enable(false);
 }
-ActionResult research(const std::string& op,int value) {
+ActionResult research(const std::string& requested,int value) {
     if(!research_id.empty())return {false,"A save-worker request is still pending"};
     const auto request=home/L"research_request.json";
     if(std::filesystem::exists(request))return {false,"Save request file is busy"};
+    const auto colon=requested.find(':');
+    const auto op=requested.substr(0,colon);
     research_id=std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64())+"-"+std::to_string(++sequence);
     json::Value::Object body{{"id",research_id},{"op",op},{"value",value}};
+    if(colon!=std::string::npos)body.emplace("preset",requested.substr(colon+1));
     if(op=="edit_money"||op=="edit_ammo"){
         body.emplace("owner",trainer->number("save.owner")==1?"jason":"lucia");
         if(op=="edit_money"){const char* names[]={"cash","bank","savings"};body.emplace("account",names[static_cast<int>(trainer->number("save.account"))]);}
@@ -1405,6 +1411,48 @@ ActionResult start_clothing_leaf(const CompositionSubject& current,std::uint32_t
     appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;leaf_before=*sourced;wardrobe_flow_job=false;wardrobe_leaf_job=true;wardrobe_plan.reset();
     const auto accepted=clothing_leaf->begin(pointer,key,state,GetTickCount64());if(accepted)wardrobe_intent_epoch=user_intent_epoch;return {accepted||clothing_leaf->active()||clothing_leaf->held(),clothing_leaf->message()};
 }
+struct PresetOutfitRun {const OutfitPreset* preset{};std::size_t next{},worn{},refused{};bool active{};std::vector<std::string> results;};
+PresetOutfitRun preset_outfit;
+std::string outfit_piece_text(const OutfitPiece& piece){char text[32];std::snprintf(text,sizeof(text),"%08x/%08x",piece.key,piece.state);return text;}
+json::Value preset_outfit_status(){
+    json::Value::Array results;for(const auto& line:preset_outfit.results)results.push_back(line);
+    return json::Value::Object{{"preset",preset_outfit.preset?std::string(preset_outfit.preset->id):std::string()},{"active",preset_outfit.active},{"worn",static_cast<double>(preset_outfit.worn)},{"refused",static_cast<double>(preset_outfit.refused)},
+        {"pieces",static_cast<double>(preset_outfit.preset?preset_outfit.preset->pieces.size():0)},{"results",std::move(results)},{"visual_verified",false}};
+}
+// A refused piece is rolled back by the leaf controller; the rest of the costume still goes on.
+void continue_preset_outfit(){
+    while(preset_outfit.active&&preset_outfit.next<preset_outfit.preset->pieces.size()){
+        const auto& piece=preset_outfit.preset->pieces[preset_outfit.next];
+        const auto selected=player_wardrobe_capture();
+        const auto started=selected?start_clothing_leaf(*selected,piece.key,piece.state):ActionResult{false,"Actual selected player appearance is unavailable"};
+        if(started.ok)return;
+        std::string registry="registry unavailable";
+        if(composition_port){const auto part=composition_port->lookup(piece.key,piece.state);const auto& seen=composition_port->lookup_diagnostic();
+            registry=part?"registry kind "+std::to_string(static_cast<int>(part->kind))+" category "+outfit_piece_text({part->category,part->state}):"registry code "+std::to_string(seen.metadata_code)+(seen.metadata_code==0?" with a different state, kind or registration":"");}
+        preset_outfit.results.push_back(outfit_piece_text(piece)+" not started: "+started.message+"; "+registry);log("Costume piece "+preset_outfit.results.back());
+        ++preset_outfit.refused;++preset_outfit.next;
+    }
+    if(!preset_outfit.active)return;
+    preset_outfit.active=false;
+    log(std::string(preset_outfit.preset->name)+": "+std::to_string(preset_outfit.worn)+" of "+std::to_string(preset_outfit.preset->pieces.size())+" pieces worn, "+std::to_string(preset_outfit.refused)+" refused");
+}
+void advance_preset_outfit(){
+    if(!preset_outfit.active||!wardrobe_leaf_job||!clothing_leaf||clothing_leaf->active()||clothing_leaf->held())return;
+    const auto& piece=preset_outfit.preset->pieces[preset_outfit.next];
+    const bool worn=clothing_leaf->verified();if(worn)++preset_outfit.worn;else ++preset_outfit.refused;
+    preset_outfit.results.push_back(outfit_piece_text(piece)+(worn?" worn: ":" refused: ")+clothing_leaf->message());log("Costume piece "+preset_outfit.results.back());
+    ++preset_outfit.next;continue_preset_outfit();
+}
+ActionResult start_preset_outfit(std::string_view id){
+    const auto* preset=find_outfit_preset(id);if(!preset)return {false,"Unknown costume"};
+    if(preset_outfit.active)return {false,"A costume is already being put on"};
+    if(appearance_busy()||trainer->appearance_diagnostic_pending())return {false,"Another appearance operation is pending"};
+    if((current_body_kind()==BodySubjectKind::Male)!=preset->male)return {false,std::string(preset->name)+(preset->male?" is Jason's costume":" is Lucia's costume")+"; choose the other superhero suit"};
+    preset_outfit={preset,0,0,0,true,{}};
+    continue_preset_outfit();
+    trainer->set_appearance_busy(appearance_busy());
+    return {preset_outfit.active||preset_outfit.worn,"Putting on "+std::string(preset->name)+" one piece at a time ("+std::to_string(preset->pieces.size())+" pieces)"};
+}
 ActionResult start_composition(const WardrobeRequest& query,const std::vector<CompositionChoice>* frozen=nullptr){
     if(!composition_ready())return {false,"Complete wardrobe recipes require this process's qualified runtime host"};
     const auto choices_for=[&](std::vector<CompositionChoice>& result,std::string& why){
@@ -1740,6 +1788,7 @@ json::Value status() {
             {"resource_lease_held",preview->lease_held()},{"descriptor_low",std::to_string(preview->descriptor().low)},
             {"descriptor_high",std::to_string(preview->descriptor().high)},
             {"reason","Process qualification required; experimental full outfit, not wardrobe retention or visual proof"}}},
+        {"costume",preset_outfit_status()},
         {"mandy_with_clothes",json::Value::Object{{"candidate_available",composition_port&&composition_port->passive_mandy_qualified()},{"active",mandy_preflight_active||(mandy_clothes_job&&composition_controller->active())},{"message",mandy_clothes_message},{"states_verified",mandy_clothes_verified},{"visual_verified",false},{"resources_held",(mandy_clothes_job||mandy_preflight_active)&&((composition_assets&&composition_assets->held())||composition_controller->lease_held())},{"scope","Active logical Lucia only; fixed Mandy32 core plus exact retained current clothes/unknown/body details; scene coverage unverified"}}},
         {"appearance_persistence",persistence_status()},
         {"appearance_watch",json::Value::Object{{"enabled",appearance_watch.enabled()},{"attempts",static_cast<int>(appearance_watch.attempts())},
@@ -1800,7 +1849,7 @@ void advance_clothing(std::uint64_t now){
         }
     }
     refresh_wardrobe_recovery_readiness();
-    garments->advance(now);const auto previous=wardrobe_runtime_message();composition_controller->advance(now);if(clothing_leaf&&!(wardrobe_flow_job&&targeted_clothing&&targeted_clothing->active()))clothing_leaf->advance(now);if(targeted_clothing)targeted_clothing->advance(now);if(wardrobe_flow)wardrobe_flow->advance(now);if(player_jason_wardrobe)player_jason_wardrobe->advance(now);trainer->set_appearance_busy(appearance_busy());
+    garments->advance(now);const auto previous=wardrobe_runtime_message();composition_controller->advance(now);if(clothing_leaf&&!(wardrobe_flow_job&&targeted_clothing&&targeted_clothing->active()))clothing_leaf->advance(now);if(targeted_clothing)targeted_clothing->advance(now);if(wardrobe_flow)wardrobe_flow->advance(now);if(player_jason_wardrobe)player_jason_wardrobe->advance(now);advance_preset_outfit();trainer->set_appearance_busy(appearance_busy());
     if(mandy_clothes_job&&!mandy_preflight_active){mandy_clothes_message=composition_controller->message();
         const bool recipe_done=!composition_controller->active()&&!composition_controller->lease_held()&&!composition_controller->recovery_pending();
         bool outgoing_done=!replacement_reacquisition||!replacement_reacquisition->held();

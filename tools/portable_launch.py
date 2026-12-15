@@ -94,6 +94,10 @@ def state_root(root,config):
     return external(Path(local)/'ProjectMandy',root)
 
 
+PRIVATE_SETTINGS=('native_bindings','replacement_profile','wardrobe_context','wardrobe_label_input','wardrobe_label_input_sha256','qualification_catalog_manifest','prepared_catalog_manifest','user_models')
+PUBLIC_CATALOG_MODES=(None,'installation','prepared')
+
+
 def preferences(root):
     """Package defaults are read-only; user preferences live with all other state."""
     root=data_root(root);defaults=load(root/'portable-settings.json')
@@ -102,7 +106,16 @@ def preferences(root):
         if path.stat().st_size>1<<20:raise ValueError('Portable preferences exceed the size bound')
         saved=load(path)
         if not isinstance(saved,dict):raise ValueError('Portable preferences must be a JSON object')
-        defaults.update({k:v for k,v in saved.items() if k!='state_root'})
+        saved={k:v for k,v in saved.items() if k!='state_root'}
+        if load(root/'portable-manifest.json').get('schema')=='ProjectMandy.Portable':
+            # Older private and test packages wrote their own prerequisites into
+            # this shared file. A public package never honors them, so they are
+            # left out instead of blocking every launch.
+            stale=[k for k in PRIVATE_SETTINGS if saved.get(k)]
+            if saved.get('catalog_mode')not in PUBLIC_CATALOG_MODES:stale.append('catalog_mode')
+            for key in stale:saved.pop(key,None)
+            if stale:print('Ignoring settings from an older ProjectMandy package: '+', '.join(stale),file=sys.stderr,flush=True)
+        defaults.update(saved)
     return defaults,path
 
 
@@ -173,9 +186,8 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
     config=preferences(root)[0] if config is None else config
     config=dict(config)
     if manifest.get('schema')=='ProjectMandy.Portable':
-        private_settings=('native_bindings','replacement_profile','wardrobe_context','wardrobe_label_input','wardrobe_label_input_sha256','qualification_catalog_manifest','prepared_catalog_manifest','user_models')
-        if any(config.get(key)for key in private_settings):raise ValueError('Public portable prepares its own metadata; private prerequisite overrides are unavailable')
-        if config.get('catalog_mode')not in (None,'installation','prepared'):raise ValueError('Public portable requires installation-driven preparation')
+        if any(config.get(key)for key in PRIVATE_SETTINGS):raise ValueError('Public portable prepares its own metadata; private prerequisite overrides are unavailable')
+        if config.get('catalog_mode')not in PUBLIC_CATALOG_MODES:raise ValueError('Public portable requires installation-driven preparation')
     if game_directory is not None:config['game_directory']=game_directory
     state=state_root(root,config)
     if not config.get('game_directory'):raise ValueError('Choose the installed game folder in ProjectMandy')

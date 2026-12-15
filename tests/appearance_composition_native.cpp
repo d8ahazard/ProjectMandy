@@ -561,5 +561,7 @@ unsigned test_composition_bridge(){
     fault_release=true;verify(pm_release_composition(low(desc),desc.flags)==6,"uncertain release is reported");fault_release=false;
     const auto release_calls=released;verify(pm_release_composition(low(desc),desc.flags)==3&&released==release_calls,"uncertain release is never repeated");
     verify(pm_prepare_composition(ptr,before.data(),2,desired.data(),2,&desc)==5,"uncertain ownership prevents new requests");
+    verify(c::classify_category(0x596dbab8)==2&&c::classify_category(0xd26c92cc)==2&&c::classify_category(0x7505ef42)==2&&c::classify_category(0xcb9390d3)==2,"superhero costume, cape, masks and the unnamed costume piece category are clothing");
+    verify(c::classify_category(0x4e347dc1)==2&&c::classify_category(0x1234abcd)==0,"existing clothing stays clothing and an unlisted category stays unknown");
     return checks;
 }

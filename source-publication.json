@@ -217,9 +217,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 69430,
+      "bytes": 69762,
       "path": "distribution/public-source-files.json",
-      "sha256": "45f58986906169047c14ce97a17fa2fd8852affc0cb0d195629ee5e204299e4e",
+      "sha256": "7ca707be2e40f3c4cbe0a36df581168ff706434a111fbcce706998fdcac064b1",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -637,9 +637,15 @@
       "source": "python/projectmandy_save/discovery.py"
     },
     {
-      "bytes": 23329,
+      "bytes": 7617,
+      "path": "python/projectmandy_save/outfits.py",
+      "sha256": "4af82d4113a72bab38c672a72825b24b842152be7fc6dd5bcb057a5b1429c87d",
+      "source": "python/projectmandy_save/outfits.py"
+    },
+    {
+      "bytes": 24534,
       "path": "python/projectmandy_save/worker.py",
-      "sha256": "d0c7dae328146fba35ff585193a94e6a00734726cb280f7e88c637d75ec595ca",
+      "sha256": "37252ce1930db6b913bfb578ecc8b76675fd682a1381360914f35c7c037a5036",
       "source": "python/projectmandy_save/worker.py"
     },
     {
@@ -745,9 +751,9 @@
       "source": "runtime/LICENSE"
     },
     {
-      "bytes": 57267,
+      "bytes": 57771,
       "path": "runtime/apps/victory/src/launcher.rs",
-      "sha256": "8589f03d8c65ce56d62bb3974eeb129eb780d2108c74b8b6423b3b261c4fc4ea",
+      "sha256": "5991efeab016e36484113acf766bbfaff1540c144f3657f95cfce11b65ef12f9",
       "source": "runtime/apps/victory/src/launcher.rs"
     },
     {
@@ -1009,9 +1015,9 @@
       "source": "src/appearance/appearance_intent.hpp"
     },
     {
-      "bytes": 14819,
+      "bytes": 14895,
       "path": "src/appearance/clothing_leaf.hpp",
-      "sha256": "714688056975066c05dc489be7894b06a48345bd5056f5a21696220b05ecbc4d",
+      "sha256": "738b5da70d1a8bd2eae23e375d6eeae698714c85e3857a159dc8cc39d41de92b",
       "source": "src/appearance/clothing_leaf.hpp"
     },
     {
@@ -1057,9 +1063,9 @@
       "source": "src/appearance/clothing_remove_bridge.hpp"
     },
     {
-      "bytes": 113380,
+      "bytes": 113668,
       "path": "src/appearance/composition_bridge.cpp",
-      "sha256": "58d377915c9937f5541556c7adbfe7efc431abe4b8a260f639c365deba98d8cf",
+      "sha256": "00946a7a10c47bffc5cbbf39295264128fbdc3b8044a6be3192b734aa0bcc7e8",
       "source": "src/appearance/composition_bridge.cpp"
     },
     {
@@ -1351,15 +1357,15 @@
       "source": "src/trainer/catalogue_features.hpp"
     },
     {
-      "bytes": 8524,
+      "bytes": 8575,
       "path": "src/trainer/clothing_leaf_controller.hpp",
-      "sha256": "bbb2eae9c08f81a9106e71b7396595a67e2aba555fce4069da8a55215576127a",
+      "sha256": "98c90ab6ceba9a73eb628bf7640324b01673d3c055bd504c3f12f3589fe90114",
       "source": "src/trainer/clothing_leaf_controller.hpp"
     },
     {
-      "bytes": 3186,
+      "bytes": 3191,
       "path": "src/trainer/clothing_leaf_port.hpp",
-      "sha256": "272fa9e1c603164fdba97ceff7acbbfbc79a88025fd690cbcce48ea249f51f69",
+      "sha256": "e9c35c09ed9de83a290c5db03aac71ad852db2bca27c93286ff54b36f23764b9",
       "source": "src/trainer/clothing_leaf_port.hpp"
     },
     {
@@ -1627,6 +1633,12 @@
       "source": "src/trainer/outfit_descriptor.hpp"
     },
     {
+      "bytes": 1674,
+      "path": "src/trainer/outfit_presets.hpp",
+      "sha256": "108580e2c6103d5a948e2920f569ea6061796c3ef918faf58df2524d3120d836",
+      "source": "src/trainer/outfit_presets.hpp"
+    },
+    {
       "bytes": 8379,
       "path": "src/trainer/outfit_preview.hpp",
       "sha256": "49e52cf4c2084cc1afbec1468e764162c1831fa46ec9f126e9e0cb4497d85a10",
@@ -1693,9 +1705,9 @@
       "source": "src/trainer/player_wardrobe.hpp"
     },
     {
-      "bytes": 433265,
+      "bytes": 437498,
       "path": "src/trainer/plugin.cpp",
-      "sha256": "4eda098a04ddf3cef037ebce5846909f14c49c57b3b96b5fec6b85d415bd0b97",
+      "sha256": "d18a0c668533bc3a2dc9c3d69375ffaf892ccddcb7b7da62730fe30f2725efc9",
       "source": "src/trainer/plugin.cpp"
     },
     {
@@ -1879,9 +1891,9 @@
       "source": "src/trainer/trainer_cheats.hpp"
     },
     {
-      "bytes": 211315,
+      "bytes": 212108,
       "path": "src/trainer/trainer_model.hpp",
-      "sha256": "ca19fd34153675bd45c2b021671f51d1748b2c5c52b7cd93cf620fd731867b2b",
+      "sha256": "184b1e3ec420d3cfc331efd1c81822275a2884c7cbe1cf81acbc5c96eb4d320c",
       "source": "src/trainer/trainer_model.hpp"
     },
     {
@@ -1957,9 +1969,9 @@
       "source": "tests/appearance_active_probe_test.py"
     },
     {
-      "bytes": 15500,
+      "bytes": 15874,
       "path": "tests/appearance_clothing_leaf_tests.cpp",
-      "sha256": "9366b71c792bbed214339c60d4e966756544b6b7ab368147f24f3cc09a895451",
+      "sha256": "8f34c8be932919f3afdaad040ec79319a3785ed677a3b255170d01088cd6e191",
       "source": "tests/appearance_clothing_leaf_tests.cpp"
     },
     {
@@ -1969,9 +1981,9 @@
       "source": "tests/appearance_clothing_remove_tests.cpp"
     },
     {
-      "bytes": 67912,
+      "bytes": 68317,
       "path": "tests/appearance_composition_native.cpp",
-      "sha256": "3263a14f0167b6d6c917e55895141f10ac372f5b038feab5c4c2205685493773",
+      "sha256": "1c6ab69c785c32ac57738fcc11c91968ac3ae4226f76da8c131145f36f297027",
       "source": "tests/appearance_composition_native.cpp"
     },
     {
@@ -2395,9 +2407,9 @@
       "source": "tests/test_pm_larp_backend.py"
     },
     {
-      "bytes": 38421,
+      "bytes": 39547,
       "path": "tests/test_portable.py",
-      "sha256": "62508f4e81fa2d7cb2e6af33c593cbf0a5485fa43d94b8694b3a7d0faec50efb",
+      "sha256": "917319685cc2840348ccf0329c20f12704184a42b5f77716dae13d39aafcc08d",
       "source": "tests/test_portable.py"
     },
     {
@@ -2501,6 +2513,12 @@
       "path": "tests/test_save_discovery.py",
       "sha256": "fb0acca6dd6633e0ec784fceed8d0512ddfd1c436f164da5b3c9f58e6fbd0d69",
       "source": "tests/test_save_discovery.py"
+    },
+    {
+      "bytes": 4614,
+      "path": "tests/test_save_outfits.py",
+      "sha256": "fbeecae7ca29b8a63e97604961f97ef6a7c937ec1ac560b5db7fcec9664febff",
+      "source": "tests/test_save_outfits.py"
     },
     {
       "bytes": 21907,
@@ -2779,9 +2797,9 @@
       "source": "tests/trainer_menu_presentation_tests.cpp"
     },
     {
-      "bytes": 118607,
+      "bytes": 119218,
       "path": "tests/trainer_model_tests.cpp",
-      "sha256": "7ea553f252cae6b3e06a908135494333cee85560a9b4eada15214f0d9ccc554f",
+      "sha256": "87b720e50d1949f4ab46d6400828e77ccde757b796c45206431045fc11bba719",
       "source": "tests/trainer_model_tests.cpp"
     },
     {
@@ -3379,9 +3397,9 @@
       "source": "tools/pm_runtime.py"
     },
     {
-      "bytes": 31662,
+      "bytes": 32362,
       "path": "tools/portable_launch.py",
-      "sha256": "34e44500f0222b886af40e71b3cb176a7ededfe705ed297e8c11f3b0bce92ce1",
+      "sha256": "3dc5a4e89f3b8c754a8b457c8075d7743486108fd9bd886a0a0925eee843c224",
       "source": "tools/portable_launch.py"
     },
     {
@@ -3433,9 +3451,9 @@
       "source": "tools/reload_edit.py"
     },
     {
-      "bytes": 6149,
+      "bytes": 6341,
       "path": "tools/research_broker.py",
-      "sha256": "7d86816626b2098f14a89131dbcaa73552c8f0b756719dd514598de30b9dac0c",
+      "sha256": "842bd6c85fc48f48714c16e5f9eb91300c63c670fc4dde0a2f04118ab7bbeb8a",
       "source": "tools/research_broker.py"
     },
     {
@@ -3581,7 +3599,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "a6539178ea3cdf38aa98e5544ace349254869782",
+  "source_commit": "280011e0738e0f19d4ef3326b2f2660b27bb2cea",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

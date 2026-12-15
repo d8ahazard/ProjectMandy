@@ -121,7 +121,9 @@ void model_tests(){
     check(!t.activate("weapons.give").ok,"unqualified weapon grant refused");check(!t.activate("vehicle.spawn").ok,"unqualified spawn refused");
     check(t.activate("save.snapshot").ok&&request=="snapshot","snapshot transport");t.set_number("save.health",170);t.activate("save.edithealth");check(request=="edit_health"&&value==170,"save health transport");
     t.set_number("save.money",12345);t.activate("save.editmoney");check(request=="edit_money"&&value==12345,"save money transport");
-    t.activate("save.editammo");check(request=="edit_ammo"&&value==100,"save ammo transport");t.activate("save.apply");check(request=="apply_on_reload","reload is distinct explicit operation");
+    t.activate("save.editammo");check(request=="edit_ammo"&&value==100,"save ammo transport");
+    t.activate("save.outfit.costume_party");check(request=="edit_add_outfit:costume_party","saved-outfit preset transport");
+    t.activate("save.outfit.colossus");check(request=="edit_add_outfit:colossus","Lucia saved-outfit preset transport");t.activate("save.apply");check(request=="apply_on_reload","reload is distinct explicit operation");
     check(!t.activate("mandy.apply").ok,"missing appearance adapter refused");check(!t.activate("not.a.feature").ok,"unknown feature refused");
     t.set_summary({"Lucia cash: 19667","Checking: 999885769","Family Savings: 1000000"});
     check(t.activate("save.review").ok&&t.page()=="inspection","inspection submenu opens");
@@ -204,6 +206,8 @@ void npc_wardrobe_gate_tests(){
     check(!t.activate("jason.npc.reset").ok&&forwarded.back()=="jason.npc.reset"&&t.last().find("busy")!=std::string::npos,"backend session refusal remains a refusal without UI-side native work");backend_busy=false;
     t.set_npc_wardrobe_lab(false);t.activate("settings.experimental");check(t.activate("jason.npc.status").ok&&t.activate("jason.npc.exit").ok,"status and exit remain callable after NPC lab permission is revoked");
     check(m.calls.empty()&&!t.model_rebuild_lab(),"NPC UI forwarding never changes player models or grants model-rebuild permission");
+    forwarded.clear();check(!t.activate("outfit.wear.colossus").ok&&forwarded.empty(),"costume rows need experimental consent");
+    t.activate("settings.experimental");check(t.activate("outfit.wear.colossus").ok&&forwarded==std::vector<std::string>{"outfit.wear.colossus"}&&m.calls.empty(),"costume rows forward the exact preset ID to the live clothing backend");
     Mock missing;mandy::Trainer no_backend(missing);no_backend.set_npc_wardrobe_lab(true);no_backend.activate("settings.experimental");check(!no_backend.activate("jason.npc.clear").ok&&missing.calls.empty(),"absent NPC backend is unavailable without guessed native calls");
 }
 void skin_tests(){

@@ -3,7 +3,7 @@
 #include "composition.hpp"
 namespace mandy {
 enum class LeafRecoveryState {Pending,Restored,Refused,Uncertain};
-struct ClothingLeafPreparation {GarmentSubmission result{GarmentSubmission::Refused};OutfitDescriptor descriptor{};bool already_selected{};};
+struct ClothingLeafPreparation {GarmentSubmission result{GarmentSubmission::Refused};OutfitDescriptor descriptor{};bool already_selected{};int code{-1};};
 struct ClothingLeafBackend {
     std::function<bool()> qualified;
     std::function<ClothingLeafPreparation(std::uint64_t,std::uint32_t,std::uint32_t)> prepare;
@@ -26,7 +26,7 @@ public:
         ClothingLeafPreparation result;try{result=api_.prepare(ped,key,state);}catch(...){result.result=GarmentSubmission::Uncertain;}
         if(result.result==GarmentSubmission::Uncertain){held_=uncertain_=active_=true;return unresolved("Native leaf acquisition is uncertain; no repeated acquire or blind release");}
         if(result.already_selected&&result.result==GarmentSubmission::Accepted){finished_=true;stage_="already-selected";message_="Requested clothing state is already selected; no additional native owner acquired";return true;}
-        if(result.result!=GarmentSubmission::Accepted)return fail("Native leaf preparation refused (including unavailable owner budget)");
+        if(result.result!=GarmentSubmission::Accepted)return fail("Native leaf preparation refused (code "+std::to_string(result.code)+"; including unavailable owner budget)");
         descriptor_=result.descriptor;ped_=ped;held_=active_=true;finished_=submitted_=cancel_=false;stable_=ack_=0;
         const auto expected=(static_cast<std::uint64_t>(state)<<32)|key;
         if(descriptor_.low!=expected||descriptor_.high!=0xff0f0401||!api_.owned(descriptor_)){uncertain_=true;return unresolved("Prepared leaf descriptor/ownership contract refused; native lease retained");}

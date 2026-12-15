@@ -9,7 +9,7 @@ std::uint64_t low(l::Descriptor d){return static_cast<std::uint64_t>(d.state)<<3
 struct Fake {
     l::Subject current{},reserved{};bool qualified=true,exclusive=false,recovery_pending=false,ack=false,filter_identity=false,fault_acquire=false,fault_dispose=false;
     unsigned acquires=0,merges=0,disposals=0,reservations=0,finishes=0;int acquire_result=0;l::Definition definition=l::Definition::Exact;
-    const std::array<l::Part,6> registry{{{10,1,100,1},{20,1,200,3},{30,1,300,2},{40,2,400,2},{50,3,300,2},{60,1,999,0}}};
+    const std::array<l::Part,7> registry{{{10,1,100,1},{20,1,200,3},{30,1,300,2},{40,2,400,2},{50,3,300,2},{60,1,999,0},{30,2,300,2}}};
     Fake(){current.ped=0x20000;current.model=0x30000;current.handle=0x60000;current.persona=7;current.selector=8;current.owners=5;current.count=3;current.parts[0]=registry[0];current.parts[1]=registry[1];current.parts[2]=registry[2];sources();}
     void sources(){current.source_count=current.count;for(std::uint32_t i=0;i<current.count;++i){const auto& p=current.parts[i];current.sources[i]={p.key,p.state,p.state,p.category,p.kind==2?0u:777u,0};}}
     l::Backend backend(){return {
@@ -53,8 +53,11 @@ void bridge_tests(){
     check(b.release(low(d),d.flags)==0&&b.verified(low(d),d.flags)==1&&!b.busy(),"target/protected readback remains available for checks after caller release");
     Fake unrelated;l::Bridge keep(unrelated.backend());check(keep.prepare(unrelated.current.ped,40,2,d)==0,"unrelated-clothing fixture prepared");keep.merge(unrelated.current.ped,low(d),d.flags);
     const auto retained=unrelated.current;unrelated.current.parts[2]={50,3,300,2};
-    check(keep.verified(low(d),d.flags)==0&&keep.release(low(d),d.flags)==5,"exact target cannot hide an unrelated garment state change or permit caller cleanup");
+    check(keep.verified(low(d),d.flags)==0&&keep.release(low(d),d.flags)==5,"a different garment replacing an unrelated one is not accepted or released");
     unrelated.current=retained;check(keep.verified(low(d),d.flags)==1,"unchanged unrelated categories permit exact target confirmation");
+    unrelated.current.parts[2]={30,2,300,2};check(keep.verified(low(d),d.flags)==1,"the title re-stating an unrelated garment it keeps is accepted");
+    unrelated.current=retained;unrelated.current.parts[2]=unrelated.current.parts[--unrelated.current.count];
+    check(keep.verified(low(d),d.flags)==1,"the title removing a conflicting unrelated garment is accepted");
     unrelated.current.parts[unrelated.current.count++]={50,3,300,2};
     check(keep.verified(low(d),d.flags)==0,"an unexpected extra garment outside the selected category is not silently accepted");
     unrelated.current=retained;check(keep.release(low(d),d.flags)==0,"restored unrelated clothes permit the original single cleanup");

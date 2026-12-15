@@ -27,7 +27,7 @@ inline ClothingLeafBackend clothing_leaf_backend(ClothingLeafFunctions functions
     std::function<bool()> start_recovery,std::function<LeafRecoveryState()> recovery){
     const auto ready=[functions,qualified](){return qualified&&qualified()&&functions.capability&&functions.prepare&&functions.owned&&functions.definitions&&functions.merge&&functions.verified&&functions.attached&&functions.release&&functions.abandon&&functions.capability()==1;};
     const auto result=[](int code){return code==0?GarmentSubmission::Accepted:code==6?GarmentSubmission::Uncertain:GarmentSubmission::Refused;};
-    return {ready,[functions,ready,result](auto ped,auto key,auto state){if(!ready())return ClothingLeafPreparation{};OutfitDescriptor desc{};const int code=functions.prepare(ped,key,state,&desc);return ClothingLeafPreparation{code==8?GarmentSubmission::Accepted:result(code),code==0?desc:OutfitDescriptor{},code==8};},
+    return {ready,[functions,ready,result](auto ped,auto key,auto state){if(!ready())return ClothingLeafPreparation{};OutfitDescriptor desc{};const int code=functions.prepare(ped,key,state,&desc);return ClothingLeafPreparation{code==8?GarmentSubmission::Accepted:result(code),code==0?desc:OutfitDescriptor{},code==8,code};},
         [functions](OutfitDescriptor desc){return functions.owned(desc.low,desc.high)==1;},
         [functions](OutfitDescriptor desc){return functions.definitions(desc.low,desc.high);},
         [functions,result](auto ped,OutfitDescriptor desc){return result(functions.merge(ped,desc.low,desc.high));},

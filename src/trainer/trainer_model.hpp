@@ -179,6 +179,8 @@ public:
                 {"save.ammo_index","Ammo record index (from inspection)",Kind::Number,{},false,{},0,63,1},
                 {"save.ammo","Saved ammo target",Kind::Number,{},false,{},0,9999,10},
                 {"save.editammo","Stage selected ammo record edit"},
+                {"save.outfit.costume_party","Add Costume Party to Jason's saved outfits"},
+                {"save.outfit.colossus","Add Colossus to Lucia's saved outfits"},
                 {"save.review","Review last save-worker response"},
                 {"save.apply","Apply staged edit ON RELOAD"},
                 {"save.persistence","New game-written save reload issue: unresolved",Kind::Info}}},
@@ -1003,7 +1005,7 @@ public:
             else return result(false,"Unknown wardrobe operation");
             refresh_wardrobe();return result(response.ok,response.message);
         }
-        if(id.starts_with("replacement.")||id=="mandy.persiststatus"||id=="mandy.persistrecover"||id=="mandy.keepclothes"||id=="mandy.keepclothesstatus"||id=="mandy.keepclothescancel"||id=="mandy.preview"||id=="mandy.previewstatus"||id=="mandy.previewcancel"||id=="mandy.autoreapply"||id=="mandy.watchreset"||id=="mandy.identity"||id=="mandy.identitystatus"||id=="mandy.identitycancel"||id=="mandy.bodyon"||id=="mandy.bodyoff"||id=="mandy.bodystatus"||id=="mandy.bodycancel") {
+        if(id.starts_with("replacement.")||id.starts_with("outfit.wear.")||id=="mandy.persiststatus"||id=="mandy.persistrecover"||id=="mandy.keepclothes"||id=="mandy.keepclothesstatus"||id=="mandy.keepclothescancel"||id=="mandy.preview"||id=="mandy.previewstatus"||id=="mandy.previewcancel"||id=="mandy.autoreapply"||id=="mandy.watchreset"||id=="mandy.identity"||id=="mandy.identitystatus"||id=="mandy.identitycancel"||id=="mandy.bodyon"||id=="mandy.bodyoff"||id=="mandy.bodystatus"||id=="mandy.bodycancel") {
             if(id=="mandy.preview"&&(skin_stage_!=SkinStage::Idle||reference_pending_))return result(false,"Another appearance diagnostic is pending");
             return experiment_?accept(experiment_(id)):result(false,"Measured full-outfit experiment is not installed");
         }
@@ -1084,6 +1086,8 @@ public:
             const auto value=static_cast<int>(number(id=="save.editmoney"?"save.money":id=="save.editammo"?"save.ammo":"save.health"));
             return research_?accept(research_(op,value)):result(false,"Save broker not connected");
         }
+        if(id=="save.outfit.costume_party"||id=="save.outfit.colossus")
+            return research_?accept(research_("edit_add_outfit:"+id.substr(std::string_view("save.outfit.").size()),0)):result(false,"Save broker not connected");
         if(id=="save.review"||id=="progress.review"){open_page("inspection",id);return result(true,summary_.empty()?"No save-worker reply yet":"Scroll to review every save-worker summary line");}
         if(id=="diagnostics.capabilities")return result(true,"Available bindings are checked per action; see status manifest");
         Entity ped{};
@@ -1497,7 +1501,7 @@ private:
         group("tools.advanced","Tools / Advanced",{"diagnostics","tools.live_tests","progress","tools.cheats"});
         std::erase_if(pages_["diagnostics"],[](const Row& row){return row.id=="settings.experimental"||row.id=="sandbox.shortcuts";});
         group("saves","Save tools / Experimental",{"save.snapshot","save.inspect","save.review","save.persistence"});pages_["saves"].push_back({"saves.advanced","Edit snapshot / Advanced",Kind::Page});
-        group("saves.advanced","Save edits / Advanced",{"save.health","save.edithealth","save.owner","save.account","save.money","save.editmoney","save.ammo_index","save.ammo","save.editammo","save.apply"});
+        group("saves.advanced","Save edits / Advanced",{"save.health","save.edithealth","save.owner","save.account","save.money","save.editmoney","save.ammo_index","save.ammo","save.editammo","save.outfit.costume_party","save.outfit.colossus","save.apply"});
         group("weapons.controls","Ammo & equipment",{"weapons.unlimitedammo","weapons.clip","weapons.ammo","weapons.setammo","weapons.identify","weapons.details"});
         pages_["weapons.controls"].insert(pages_["weapons.controls"].begin(),{"weapons.unlimitedammo","Unlimited ammo",Kind::Toggle,{},true});
         pages_["weapons.controls"].push_back({"weapons.advanced","Advanced",Kind::Page});
@@ -1595,6 +1599,9 @@ private:
         main.push_back({"wardrobe.clear.menu","Clear clothing",Kind::Page});
         main.push_back({"replacement.restoreoutfit","Restore original outfit",Kind::Action,{},true});
         main.push_back({"wardrobe.reset","Undo clothing change",Kind::Action,{},true});
+        main.push_back({"wardrobe.costumes","Costumes",Kind::Page});
+        pages_["wardrobe.costumes"]={{"outfit.wear.colossus","Superhero suit: Colossus (Lucia / Mandy)",Kind::Action,{},true},
+            {"outfit.wear.costume_party","Superhero suit: Costume Party (Jason)",Kind::Action,{},true}};
         pages_["wardrobe.clear.menu"]={{"wardrobe.clear","All clothing",Kind::Action,{},true}};
         wardrobe_titles_.clear();
         for(const auto& c:wardrobe_.categories())if(c.kind==WardrobeKind::Clothing){

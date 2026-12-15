@@ -496,6 +496,12 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
             if id==IMPORT_SAVE{save_sources::open(hwnd);return 0;}
             if id==CREATOR_TOOLS{creator_tools::open(hwnd);return 0;}
             if id==PLAY||id==WARM{
+                if portable_root().is_some()&&portable_game(text(hwnd,GAME)).trim().is_empty()&&!state(hwnd).is_some_and(|s|s.busy){
+                    // A fresh or reset install has no folder yet: ask instead of failing.
+                    browse_game_folder(hwnd);
+                    if text(hwnd,GAME).trim().is_empty(){status(hwnd,"Choose the installed game folder (the one with game_scarlett_master.exe) to Preload or Launch.");return 0;}
+                    mark_dirty(hwnd);
+                }
                 KillTimer(hwnd,AUTOSAVE_TIMER);if state(hwnd).is_some_and(|s|s.dirty){save_changes(hwnd);if state(hwnd).is_some_and(|s|s.dirty){return 0;}}
                 if let Err(e)=panels::validate(hwnd){status(hwnd,&e.to_string());return 0;}
                 if save_sources::importing(){status(hwnd,"A save import is still copying. Launch after it finishes.");return 0;}

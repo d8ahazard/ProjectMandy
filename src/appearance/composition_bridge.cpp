@@ -200,10 +200,14 @@ constexpr std::uint32_t joaat(const char* text){
     std::uint32_t value=0;for(;*text;++text){value+=static_cast<unsigned char>(*text);value+=value<<10;value^=value>>6;}
     value+=value<<3;value^=value>>11;return value+(value<<15);
 }
-constexpr const char* clothing_names[]{"pants","bras","shorts","shirts","shades","tanktops","skirts","tshirts","socks","hats","undies","sweatshirts","shoes","watches","jackets","piercings","braceletleft","bracelets","dress","necklaces","boots","rings","hoodies","basebottoms","armortorso","gloves"};
+constexpr const char* clothing_names[]{"pants","bras","shorts","shirts","shades","tanktops","skirts","tshirts","socks","hats","undies","sweatshirts","shoes","watches","jackets","piercings","braceletleft","bracelets","dress","necklaces","boots","rings","hoodies","basebottoms","armortorso","gloves","costume","cape","masks"};
+// Registered category of garment bb95c020 in the game's superhero costume
+// (Lucia's Colossus, Jason's Costume Party); its source name is not resolved.
+constexpr std::uint32_t costume_piece_category=0xcb9390d3;
 constexpr const char* identity_names[]{"haircolor","browscolor","eyes","hair","fingernails","heads","chesthaircolor","beard","makeupeyeshadow","makeuplipstick","chesthair","toenails","bodyhair","teeth","makeupblush","eyecaps"};
 std::uint32_t kind(std::uint32_t category) noexcept {
     if(category==joaat("bodynipples")||category==joaat("bodygenitals"))return 3;
+    if(category==costume_piece_category)return 2;
     for(const auto* name:clothing_names)if(category==joaat(name))return 2;
     for(const auto* name:identity_names)if(category==joaat(name))return 1;
     return 0;

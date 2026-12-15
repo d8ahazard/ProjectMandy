@@ -352,6 +352,10 @@
       "path": "python/projectmandy_save/discovery.py"
     },
     {
+      "source": "python/projectmandy_save/outfits.py",
+      "path": "python/projectmandy_save/outfits.py"
+    },
+    {
       "source": "python/projectmandy_save/worker.py",
       "path": "python/projectmandy_save/worker.py"
     },
@@ -896,6 +900,10 @@
       "path": "src/trainer/outfit_descriptor.hpp"
     },
     {
+      "source": "src/trainer/outfit_presets.hpp",
+      "path": "src/trainer/outfit_presets.hpp"
+    },
+    {
       "source": "src/trainer/outfit_preview.hpp",
       "path": "src/trainer/outfit_preview.hpp"
     },
@@ -1386,6 +1394,10 @@
     {
       "source": "tests/test_save_codec.py",
       "path": "tests/test_save_codec.py"
+    },
+    {
+      "source": "tests/test_save_outfits.py",
+      "path": "tests/test_save_outfits.py"
     },
     {
       "source": "tests/test_save_discovery.py",

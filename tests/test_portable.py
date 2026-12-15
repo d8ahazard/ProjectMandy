@@ -383,6 +383,19 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(config['game_directory'],str(self.game))
         self.assertEqual(path,self.root/'state/portable-settings.json')
 
+    def test_older_package_settings_do_not_block_a_public_launch(self):
+        self.assemble_public();stale=launcher.preferences(self.bundle/'Data')[1]
+        launcher.write(stale,{'game_directory':str(self.game),'replacement_profile':'D:/old/Data/payload/profile.json',
+                              'prepared_catalog_manifest':'D:/old/manifest.json','catalog_mode':'legacy','frame_rate':60})
+        errors=io.StringIO()
+        with contextlib.redirect_stderr(errors):config=launcher.preferences(self.bundle/'Data')[0]
+        self.assertIn('replacement_profile, prepared_catalog_manifest, catalog_mode',errors.getvalue())
+        for key in ('replacement_profile','prepared_catalog_manifest'):self.assertFalse(config.get(key),key)
+        self.assertIn(config.get('catalog_mode'),launcher.PUBLIC_CATALOG_MODES)
+        self.assertEqual((config['frame_rate'],config['game_directory']),(60,str(self.game)),'ordinary preferences are kept')
+        packaged=dict(config,replacement_profile='inside-package.json')
+        with self.assertRaisesRegex(ValueError,'private prerequisite'):launcher.prepare(self.bundle,packaged)
+
     def test_empty_game_json_has_actionable_error_and_no_launch(self):
         self.assemble();config=dict(self.config,game_directory='');launcher.write(self.bundle/'Data/portable-settings.json',config)
         output=io.StringIO()

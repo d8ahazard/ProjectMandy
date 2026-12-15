@@ -72,6 +72,8 @@ def main():
                     worker_request.update(op=op,output_dir=str(private_path(edit_dir)),value=int(request['value']),owner=request.get('owner','lucia'))
                     if op=='edit_money':worker_request['account']=request.get('account','cash')
                     else:worker_request['ammo_index']=int(request.get('ammo_index',0))
+                elif op == 'edit_add_outfit':
+                    worker_request.update(op=op, output_dir=str(private_path(edit_dir)), preset=str(request.get('preset', '')))
                 elif op not in ('snapshot', 'inspect'):
                     raise ValueError('Unsupported research operation')
                 worker = Path(__file__).with_name('save_worker.py')
@@ -88,7 +90,7 @@ def main():
                 for key in ('summary', 'display', 'health', 'cash', 'bank'):
                     if key in details:
                         summary.append(str(key)+': '+str(details[key])[:100])
-                if op in ('edit_health','edit_money','edit_ammo'):
+                if op in ('edit_health','edit_money','edit_ammo','edit_add_outfit'):
                     last_edit = edit_dir
                     summary = ['Edit staged in a separate copy.', 'Use Apply staged edit ON RELOAD to test it.'] + list(details.get('summary_lines',[]))
                 write_json(response, {'id': request_id, 'ok': True, 'result': {'summary': summary, 'worker': details}, 'error': None})

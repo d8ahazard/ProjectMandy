@@ -47,16 +47,16 @@ inline bool protected_parts_equal(const Subject& before,const Subject& current){
     for(std::uint32_t i=0;i<current.count;++i)if(current.parts[i].kind!=2&&!contains(before,current.parts[i]))return false;
     return true;
 }
-inline bool unrelated_clothing_equal(const Subject& before,const Subject& current,std::uint32_t category){
+// The title's own merge removes or re-states conflicting garments (a dress
+// drops trousers, a jacket re-tucks a top); it never introduces another one.
+inline bool unrelated_clothing_compatible(const Subject& before,const Subject& current,std::uint32_t category){
     if(!category||before.count>128||current.count>128)return false;
-    const auto retained=[category](const Subject& source,const Subject& target){
-        for(std::uint32_t i=0;i<source.count;++i){const auto& part=source.parts[i];
-            if(part.kind!=2||part.category==category)continue;
-            bool found=false;for(std::uint32_t j=0;j<target.count;++j)found|=target.parts[j]==part;
-            if(!found)return false;
-        }return true;
-    };
-    return retained(before,current)&&retained(current,before);
+    for(std::uint32_t i=0;i<current.count;++i){const auto& part=current.parts[i];
+        if(part.kind!=2||part.category==category)continue;
+        bool found=false;
+        for(std::uint32_t j=0;j<before.count;++j){const auto& old=before.parts[j];found|=old.kind==2&&old.key==part.key&&old.category==part.category;}
+        if(!found)return false;
+    }return true;
 }
 inline bool resolution_mismatches_only(const Subject& before,const Subject& current){
     if(before.count>128||current.count>128||before.ped!=current.ped||before.handle!=current.handle||
@@ -168,7 +168,7 @@ public:
             if(actual!=part)return UINT32_MAX;
             target|=part==target_part;
         }
-        if(!protected_parts_preserved(api_,before,current)||!unrelated_clothing_equal(before,current,target_part.category))return 0;
+        if(!protected_parts_preserved(api_,before,current)||!unrelated_clothing_compatible(before,current,target_part.category))return 0;
         return target?1u:0u;
     }
     std::uint32_t attached(std::uint64_t low,std::uint32_t high){

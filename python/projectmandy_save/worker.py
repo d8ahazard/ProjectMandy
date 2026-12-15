@@ -12,7 +12,7 @@ import sys
 import time
 import uuid
 
-from . import codec
+from . import codec, outfits
 from projectmandy_paths import save_engine
 
 ENGINE_COMMIT = '90f54dbe63e001d80c5243e0eadd094b9c9e881d'
@@ -284,16 +284,37 @@ def edit(save, output_dir, edits):
         # an owner is general; writing a reordered layout is not yet supported.
         if owners.get(0, {}).get('character') != 'lucia' or owners.get(1, {}).get('character') != 'jason':
             raise codec.SaveError('Owner layout differs from the verified external writer; no changes made')
+    _check_output(save, output_dir)
+    _, savedit, root = engine()
+    body, changes = savedit.apply(save.document.raw, edits)
+    notices = [root / 'story-workbench' / name for name in ('LICENSE', 'NOTICE', 'CREDITS.md')]
+    return _stage(save, output_dir, body, changes, {'adapter': 'Twiggy4K Story Workbench', 'commit': ENGINE_COMMIT}, notices)
+
+
+def add_outfit(save, preset, output_dir):
+    _check_output(save, output_dir)
+    body, change = outfits.add_preset(save.document, preset)
+    result = _stage(save, output_dir, body, [change], {'adapter': 'Project Mandy saved-outfit writer',
+                    'research': 'Save Garage by NotHGM (GPL-3.0) layout notes and outfit identifiers'}, [])
+    who = change['character'].title()
+    result['summary_lines'] = ([f"{change['name']} is already one of {who}'s saved outfits"] if change['already_present'] else
+                               [f"{change['name']} added to {who}'s saved outfits (slot {change['slot']})"]) + result['summary_lines'][1:]
+    return result
+
+
+def _check_output(save, output_dir):
     target = Path(output_dir).resolve()
     if target.exists() or target == REPO or REPO in target.parents:
         raise codec.SaveError('Output must be a NEW directory outside the repository')
     if target == save.path.parent or save.path.parent in target.parents:
         raise codec.SaveError('Output may not be inside the original save folder')
+
+
+def _stage(save, output_dir, body, changes, engine_info, notices):
+    target = Path(output_dir).resolve()
     before_hash = codec.digest(codec.stable_read(save.path))
     if before_hash != codec.digest(save.raw):
         raise codec.SaveError('Input changed since inspection')
-    _, savedit, root = engine()
-    body, changes = savedit.apply(save.document.raw, edits)
     data, metadata, manifest = codec.rebuild_plain(save, body)
     target.parent.mkdir(parents=True, exist_ok=True)
     stage = target.parent / ('.' + target.name + '.part-' + uuid.uuid4().hex)
@@ -314,12 +335,12 @@ def edit(save, output_dir, edits):
             raise codec.SaveError('Original changed while editing; no output promoted')
         receipt = {'schema': 1, 'input': str(save.path), 'input_sha256': before_hash, 'output_sha256': codec.digest(data),
                    'body_sha256': codec.digest(body), 'changes': changes, 'original_unchanged': True,
-                   'engine': {'adapter': 'Twiggy4K Story Workbench', 'commit': ENGINE_COMMIT},
+                   'engine': engine_info,
                    'runtime_qualified': False, 'requires_reload_validation': True,
                    'notes': 'Plain ASAV output requires the matching runtime plain-save profile; never overwrite a live save.'}
         (stage / 'edit-manifest.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
-        for name in ('LICENSE', 'NOTICE', 'CREDITS.md'):
-            shutil.copy2(root / 'story-workbench' / name, stage / ('ENGINE-' + name))
+        for notice in notices:
+            shutil.copy2(notice, stage / ('ENGINE-' + notice.name))
         # Defender/indexers can briefly retain freshly closed output handles.
         # Promotion never replaces a destination and retries only our own stage.
         for attempt in range(5):
@@ -413,8 +434,8 @@ def dispatch(request):
     ident, op = request.get('id'), request.get('op')
     try:
         if op == 'capabilities':
-            result = {'operations': ['capabilities', 'inspect', 'catalog', 'compare', 'edit', 'money_request', 'edit_money', 'edit_ammo', 'edit_refill_ammo'],
-                      'edit_categories': sorted(ALLOWED_EDITS), 'engine_commit': ENGINE_COMMIT,
+            result = {'operations': ['capabilities', 'inspect', 'catalog', 'compare', 'edit', 'money_request', 'edit_money', 'edit_ammo', 'edit_refill_ammo', 'edit_add_outfit'],
+                      'edit_categories': sorted(ALLOWED_EDITS), 'outfit_presets': sorted(outfits.PRESETS), 'engine_commit': ENGINE_COMMIT,
                       'runtime_qualified': False, 'encrypted_asav_supported': False,
                       'summary_lines': ['Inspect / compare / staged editing', 'Private plain ASAV-v2 or JSAV-v3 inputs']}
         elif op in ('inspect', 'catalog'):
@@ -432,6 +453,8 @@ def dispatch(request):
                                   request.get('ammo_index'), request.get('value'), request['output_dir'])
         elif op == 'edit_refill_ammo':
             result = refill_ammo(codec.read_save(request['input']), request.get('character', request.get('owner', 'lucia')), request['output_dir'])
+        elif op == 'edit_add_outfit':
+            result = add_outfit(codec.read_save(request['input']), request.get('preset'), request['output_dir'])
         else:
             raise codec.SaveError('Unknown operation')
         return {'id': ident, 'ok': True, 'op': op, 'result': result, 'error': None}
