@@ -92,6 +92,10 @@
       "path": "assets/projectmandy-banner.png"
     },
     {
+      "source": "assets/projectmandy-icon.png",
+      "path": "assets/projectmandy-icon.png"
+    },
+    {
       "source": "assets/screenshots/australian-shepherd.png",
       "path": "assets/screenshots/australian-shepherd.png"
     },

@@ -19,7 +19,7 @@ MARKER = 'source-publication.json'
 MAX_FILE = 1024 * 1024
 MAX_TOTAL = 24 * 1024 * 1024
 # Explicitly reviewed AI-generated branding, never arbitrary binary payloads.
-BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'b517b7d52709df654bfcbbf710d89f79caa5b6f1b1128202013cde8a3a9860c9','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b'}
+BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'b517b7d52709df654bfcbbf710d89f79caa5b6f1b1128202013cde8a3a9860c9','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b','assets/projectmandy-icon.png':'efd1faec343d23912b20c7e3dbf4569509337d3b56cdb1403291c9c2f64895ce'}
 # Approved README gallery captures; pinned so no other capture can be exported.
 SCREENSHOT_ASSETS = {'assets/screenshots/'+name:h for name,h in {
     'australian-shepherd.png':'0ae1c12f366576e9fea66c5e5c1bae48fca47e5b1353c2796972f9a2dea2be8b',

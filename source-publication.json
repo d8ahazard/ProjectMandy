@@ -133,6 +133,12 @@
       "source": "assets/projectmandy-banner.png"
     },
     {
+      "bytes": 20507,
+      "path": "assets/projectmandy-icon.png",
+      "sha256": "efd1faec343d23912b20c7e3dbf4569509337d3b56cdb1403291c9c2f64895ce",
+      "source": "assets/projectmandy-icon.png"
+    },
+    {
       "bytes": 1848632,
       "path": "assets/screenshots/australian-shepherd.png",
       "sha256": "0ae1c12f366576e9fea66c5e5c1bae48fca47e5b1353c2796972f9a2dea2be8b",
@@ -211,9 +217,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 69324,
+      "bytes": 69430,
       "path": "distribution/public-source-files.json",
-      "sha256": "4809d902261cf8c9dbaf95a4aee0bc13f080c49011e7109a28b75877e0be20df",
+      "sha256": "45f58986906169047c14ce97a17fa2fd8852affc0cb0d195629ee5e204299e4e",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -3403,9 +3409,9 @@
       "source": "tools/prop_activation_qualification.py"
     },
     {
-      "bytes": 19526,
+      "bytes": 19624,
       "path": "tools/public_source.py",
-      "sha256": "f873227f1f91f0556aa01416496f6416ff97f1af6f1f9e6286e488d6496221ca",
+      "sha256": "5dd0cf102b68d305e402385fa9bac96c36a290d41bd91c630744dbe800b7cf0b",
       "source": "tools/public_source.py"
     },
     {
@@ -3575,7 +3581,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "774383c4cdb26e62276a8e7e0eaa8614d681e653",
+  "source_commit": "a6539178ea3cdf38aa98e5544ace349254869782",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }
