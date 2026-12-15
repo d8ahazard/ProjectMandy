@@ -26,4 +26,24 @@ The installation reader and existing supervised preparation pipeline build the l
 
 Translated-only shader mode is supported without an empty replacement directory. It is explicitly unqualified for performance/fidelity parity with a tested replacement pack. A pack may be included only with its own reviewed license and matching-source provenance. Compatible shader/pipeline caches are generated locally and are never bundled.
 
+## MSI installer
+
+`tools/build_msi.py` wraps an already assembled portable in a per-user Windows Installer package. It installs exactly the portable payload (`ProjectMandy.exe` and `Data/`) and nothing else:
+
+```powershell
+python tools/build_msi.py --portable <assembled Portable folder> --output <out>/ProjectMandy-<version>.msi
+```
+
+The script first runs `portable_launch.verify` on the folder, requires exactly `ProjectMandy.exe` and `Data/` at the top level, generates the payload fragment into the work folder (never into source), runs `wix build` (WiX Toolset 5.0.2 with the UI and Util extensions), then runs `wix msi validate`. ICE errors fail the build. The expected warnings are ICE61 (same-version upgrades are allowed), ICE69 (shortcuts reference the executable's component in the same feature) and ICE91 (per-user file locations). A receipt `<msi>.receipt.json` records the portable manifest and per-file hashes, the package source and generated fragment hashes, the Git commit, WiX version, ICE summary and the MSI's SHA256.
+
+Install behavior:
+
+- Per-user scope: `%LOCALAPPDATA%\Programs\ProjectMandy`, no administrator prompt. Start-menu shortcut, optional desktop shortcut (checkbox; `INSTALLDESKTOPSHORTCUT=""` skips it on the command line), Apps & Features entry with the reviewed launcher icon, and an optional "Launch ProjectMandy" checkbox on the final page.
+- Upgrades: the UpgradeCode in `distribution/msi/ProjectMandy.wxs` is permanent. A newer MSI removes the previous version and installs the new payload in its place, so files dropped from a release are removed. Reinstalling the same version also works. Installing an older MSI over a newer one is refused with a message.
+- Each file is its own component. Component GUIDs are UUIDv5 values of the lower-cased relative path in the UpgradeCode namespace, so a path keeps its identity across releases. Because the files live in the user profile, each component's key path is an HKCU value under `Software\ProjectMandy\Installer` (ICE38); those values are removed on uninstall.
+- User data is never touched. Saves, settings, prepared metadata and caches remain in `%LOCALAPPDATA%\ProjectMandy` (or `PROJECTMANDY_DATA_DIR` / `state_root`), which the MSI neither authors nor removes. Install, upgrade and uninstall leave it intact. An extracted portable ZIP uses the same folder, so moving from the ZIP to the MSI (or back) keeps saves and settings. The MSI does not find or remove an existing ZIP extraction; delete that folder yourself when you no longer want it.
+- The installed folder is treated like the portable package: the launcher and helper only write into the state root. A legacy relative `state_root` such as `state` would point inside the install folder and is rejected by `portable_launch`, so keep the release default (empty) or use an absolute path.
+
+Version mapping: Windows Installer compares only `major.minor.build`, and build is at most 65535. The portable `product_version` `vMAJOR.MINOR.PATCH-rREV` maps to `MAJOR.MINOR.(PATCH*100+REV)`: `v1.3.1-r4` is `1.3.104`, `v1.3.1-r5` is `1.3.105` and `v1.4.0` is `1.4.0`. Revisions above 99, or a patch above 654, are refused rather than wrapped. The original label is kept in the package description and the Apps & Features comment.
+
 CPU package checks establish layout, hashes, isolation and helper behavior. Root-level clean-state prewarm/launch and gameplay checks remain required before announcing a tested release.

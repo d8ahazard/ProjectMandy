@@ -20,6 +20,8 @@ CATALOG_READER_SOURCES = frozenset('tools/catalog_reader/'+name for name in (
     'src/main.rs','src/meta7a.rs','src/pso.rs','src/resource.rs',
     'src/rpf9/crypto.rs','src/rpf9/entry.rs','src/rpf9/header.rs','src/rpf9/reader.rs'))
 COMMUNITY_DOCS = {'marketing/STRATEGY.md', 'marketing/COMMUNITY_IDEAS.md'}
+# Installer authoring only; the payload fragment is generated outside source.
+MSI_SOURCES = frozenset({'distribution/msi/ProjectMandy.wxs'})
 SOURCE_SUFFIXES = {'.py', '.cpp', '.hpp', '.h'}
 FORBIDDEN_PARTS = {'.git', 'private', 'vendor', 'deps', 'build', 'dist', 'runs',
                    'profiles', 'natives', 'screenshots', 'captures', '__pycache__'}
@@ -65,7 +67,7 @@ def boundary_allowed(name):
     if name == REVIEW_MANIFEST:
         return True
     if name in BUNDLED_MAPPING_FILES:return True
-    if name in ROOT_FILES or name in DOC_JSON or name in ORIGINAL_ART or name in COMMUNITY_DOCS or name in CATALOG_READER_SOURCES:
+    if name in ROOT_FILES or name in DOC_JSON or name in ORIGINAL_ART or name in COMMUNITY_DOCS or name in CATALOG_READER_SOURCES or name in MSI_SOURCES:
         return True
     if path.parts[0] in {'src', 'tests', 'python', 'tools'}:
         return path.suffix in SOURCE_SUFFIXES or path.name in {'README.txt', 'README.md', 'CMakeLists.txt'}

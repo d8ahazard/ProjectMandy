@@ -19,7 +19,7 @@ class PortableTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.source=self.root/'source';self.source.mkdir()
-        environment=patch.dict(os.environ,{'LOCALAPPDATA':str(self.root/'LocalAppData'),'PROJECTMANDY_DATA_DIR':''})
+        environment=patch.dict(os.environ,{'LOCALAPPDATA':str(self.root/'LocalAppData'),'PROJECTMANDY_DATA_DIR':'','PROJECTMANDY_SAVE_PICKUP':'0'})
         environment.start();self.addCleanup(environment.stop)
         for name in builder.HELPERS+builder.PYTHON_PACKAGES+builder.CREATOR_DOCUMENTS+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
             p=self.source/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('# invented fixture\n')

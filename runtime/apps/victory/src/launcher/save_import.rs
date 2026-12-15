@@ -9,17 +9,18 @@ enum Reply {Discovery(Result<(Settings,serde_json::Value)>),Imported(Result<serd
 unsafe fn state(hwnd:HWND)->Option<&'static mut ImportState>{unsafe{(GetWindowLongPtrW(hwnd,GWLP_USERDATA)as *mut ImportState).as_mut()}}
 fn send(hwnd:usize,reply:Reply){let data=Box::into_raw(Box::new(reply));unsafe{if PostMessageW(hwnd as HWND,REPLY,0,data as isize)==0{drop(Box::from_raw(data));}}}
 fn message(hwnd:HWND,value:&str){unsafe{SetWindowTextW(GetDlgItem(hwnd,DETAIL),wide(value).as_ptr());}}
-fn json_command(mut cmd:Command)->Result<serde_json::Value>{
+fn json_command(cmd:Command)->Result<serde_json::Value>{json_reply(cmd,"SaveGarage helper",90)}
+pub(super) fn json_reply(mut cmd:Command,name:&str,seconds:u64)->Result<serde_json::Value>{
     cmd.creation_flags(0x08000000).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child=cmd.spawn().context("Starting the SaveGarage helper")?;
-    let pipe=child.stdout.take().context("SaveGarage reply pipe missing")?;
+    let mut child=cmd.spawn().with_context(||format!("Starting the {name}"))?;
+    let pipe=child.stdout.take().with_context(||format!("{name} reply pipe missing"))?;
     let output=std::thread::spawn(move||{let mut bytes=Vec::new();pipe.take((2<<20)+1).read_to_end(&mut bytes).map(|_|bytes)});
-    let until=std::time::Instant::now()+std::time::Duration::from_secs(90);
-    let code=loop{if let Some(code)=child.try_wait()?{break code;}if std::time::Instant::now()>=until{let _=child.kill();let _=child.wait();anyhow::bail!("SaveGarage helper exceeded its90-second deadline; inspect the staging report before retrying an import");}std::thread::sleep(std::time::Duration::from_millis(30));};
-    let bytes=output.join().map_err(|_|anyhow::anyhow!("SaveGarage reply reader failed"))??;
-    anyhow::ensure!(bytes.len()<=2<<20,"SaveGarage helper reply exceeded2MiB");
-    let value:serde_json::Value=serde_json::from_slice(&bytes).context("SaveGarage helper did not return valid JSON")?;
-    anyhow::ensure!(code.success()&&value["ok"].as_bool()==Some(true),"{}",value["error"].as_str().or_else(||value["message"].as_str()).unwrap_or("SaveGarage helper refused this operation"));Ok(value)
+    let until=std::time::Instant::now()+std::time::Duration::from_secs(seconds);
+    let code=loop{if let Some(code)=child.try_wait()?{break code;}if std::time::Instant::now()>=until{let _=child.kill();let _=child.wait();anyhow::bail!("{name} exceeded its {seconds}-second deadline; inspect any receipt or backup before retrying an import");}std::thread::sleep(std::time::Duration::from_millis(30));};
+    let bytes=output.join().map_err(|_|anyhow::anyhow!("{name} reply reader failed"))??;
+    anyhow::ensure!(bytes.len()<=2<<20,"{name} reply exceeded 2 MiB");
+    let value:serde_json::Value=serde_json::from_slice(&bytes).with_context(||format!("{name} did not return valid JSON"))?;
+    anyhow::ensure!(code.success()&&value["ok"].as_bool()==Some(true),"{}",value["error"].as_str().or_else(||value["message"].as_str()).unwrap_or("The helper refused this operation"));Ok(value)
 }
 fn command(s:&Settings)->Result<Command>{
     let helper=if let Some(root)=portable_root(){root.join("tools/savegarage_import.py")}else{Path::new(&s.helper).parent().context("Launch helper folder missing")?.join("savegarage_import.py")};

@@ -157,7 +157,17 @@ def copy_checked(source,destination,expected):
     else:shutil.copy2(source,destination)
 
 
-def prepare(root,config=None,*,game_directory=None,emit_notice=True):
+def save_pickup(data,state,game,config):
+    """Copy the newest LARP/VODKA/earlier-ProjectMandy saves only into an empty profile."""
+    try:
+        from save_sources import auto_pickup
+        return auto_pickup(data,state,game=game,enabled=config.get('auto_import_saves',True) is not False and config.get('disposable_data') is not True)
+    except Exception as exc:  # Save pickup is a convenience; it never blocks launching.
+        print('Save pickup notice: '+str(exc),file=sys.stderr,flush=True)
+        return {'action':'error','error':str(exc)}
+
+
+def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves=False):
     """No process inspection, mutation or launch. No old authority is copied."""
     root=data_root(root);manifest=verify(root)
     config=preferences(root)[0] if config is None else config
@@ -184,6 +194,7 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True):
     for target in (state,cache,data):
         if target==game or game in target.parents or target in game.parents:raise ValueError('Writable state overlaps game installation')
     state.mkdir(parents=True,exist_ok=True);cache.mkdir(parents=True,exist_ok=True);data.mkdir(parents=True,exist_ok=True)
+    pickup=save_pickup(data,state,game,config) if pickup_saves else {'action':'not-requested'}
     policy=resolve_shader_policy(manifest)
     shader_root=state/'portable-dependencies'/manifest['shader_fingerprint'] if policy=='replacement-pack' else None
     shader_files=[]
@@ -332,7 +343,7 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True):
     setup={'schema':'ProjectMandy.PortableSetup','version':1,'settings_file_present':has_settings,
            'full_graphics_choices':'ready for existing native settings file' if has_settings else 'pending native first initialization',
            'limitation':None if has_settings else 'The backend can edit full graphics choices only after the runtime creates its own settings.ini; no account/profile directory ID is invented. Core environment-backed choices still apply. Reopen the launcher after first initialization before relying on all graphics controls.'}
-    setup['shader_policy']=policy;setup['warnings']=shader_policy_warnings(policy)
+    setup['shader_policy']=policy;setup['warnings']=shader_policy_warnings(policy);setup['save_pickup']=pickup
     setup['native_bindings_policy']=binding_policy
     if binding_receipt is not None:
         setup['native_binding_preparation']={key:binding_receipt[key] for key in ('sha256','bytes','contracts_hash','contract_count','coverage','reused','appearance_ready','unsupported_required_contracts','gameplay_qualification','metadata_sha256','source_url','license','license_path','attribution_path','denied_count','local_validated_count') if key in binding_receipt}
@@ -404,7 +415,7 @@ def main(argv=None):
             verify(args.root);result={'verified':True}
         else:
             root=data_root(args.root);config,settings_path=preferences(root)
-            spec=prepare(root,config,game_directory=args.game_directory,emit_notice=not args.json)
+            spec=prepare(root,config,game_directory=args.game_directory,emit_notice=not args.json,pickup_saves=True)
             if args.game_directory is not None:
                 config['game_directory']=str(Path(args.game_directory).expanduser().resolve());write(settings_path,config)
             result=spec

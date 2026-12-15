@@ -32,7 +32,7 @@ pub(super) fn controls(hwnd:HWND){unsafe{
     add(hwnd,"BUTTON","Prepare pipelines before play (same game window)",PRELOAD,0,0,400,28,WS_TABSTOP|BS_AUTOCHECKBOX as u32);SendMessageW(GetDlgItem(hwnd,PRELOAD),BM_SETCHECK,usize::from(s.preload),0);
     add(hwnd,"STATIC","Changes save automatically and apply on the next launch.",156,0,0,400,35,0);
     for(id,label)in[(SAVE,"Save"),(WARM,"Preload"),(PLAY,"Launch")]{add(hwnd,"BUTTON",label,id,0,0,120,36,WS_TABSTOP|if id==PLAY{BS_DEFPUSHBUTTON as u32}else{0});}
-    add(hwnd,"BUTTON","Import SaveGarage save...",IMPORT_SAVE,0,0,300,34,WS_TABSTOP);
+    add(hwnd,"BUTTON","Import saves / SaveGarage...",IMPORT_SAVE,0,0,300,34,WS_TABSTOP);
     add(hwnd,"BUTTON","Creator tools...",CREATOR_TOOLS,0,0,300,36,WS_TABSTOP);
     add(hwnd,"STATIC","Settings loaded",STATUS,0,0,300,55,0);
     let progress=add(hwnd,"msctls_progress32","Preparation progress",PREPARATION_BAR,0,0,300,12,PBS_SMOOTH);

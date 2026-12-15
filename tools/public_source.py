@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import zipfile
-from package_source import SECRET_PATTERNS, PackageError,BUNDLED_MAPPING_FILES,BUNDLED_MAPPING_LIMIT,validate_bundled_mapping
+from package_source import SECRET_PATTERNS, PackageError,BUNDLED_MAPPING_FILES,BUNDLED_MAPPING_LIMIT,MSI_SOURCES,validate_bundled_mapping
 
 REVIEW = 'distribution/public-source-files.json'
 MARKER = 'source-publication.json'
@@ -37,18 +37,18 @@ SITE_FILES = {'site/index.html','site/styles.css','site/app.js','site/build.py',
 DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md','docs/PLAYER_MODEL_TRANSFORM.md','docs/PED_MODEL_CATALOG.md','docs/PORTABLE.md',
         'docs/NATIVE_BINDING_PREPARATION.md','docs/TRANSLATED_SHADER_POLICY.md','docs/PUBLIC_PORTABLE_PACKAGE.md',
         'docs/NAMED_PLAYER_MODELS.md','docs/SANDBOX_OBSERVATION.md','docs/LIVE_TEST_TOOLS.md','docs/TELEKINESIS_TARGETING.md','docs/ANIMAL_BROWSER_REVIEW.md',
-        'docs/LOCAL_MODEL_QUALIFICATION.md','docs/TRAINER_MENU_ORGANIZATION.md','docs/SAVE_CONTAINER_SIZE_CONTRACT.md',
+        'docs/LOCAL_MODEL_QUALIFICATION.md','docs/TRAINER_MENU_ORGANIZATION.md','docs/SAVE_CONTAINER_SIZE_CONTRACT.md','docs/SAVE_IMPORT.md',
         'docs/SCHEDULED_PLAYER_HANDOFF.md','docs/AIR_DASH.md','docs/AIR_STEERING.md','docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md','docs/FORCE_BLAST.md','docs/SANDBOX_CONTROLS.md','docs/TELEKINESIS.md','docs/VEHICLE_HOP_AND_VITALS.md'}
 UI_NAMES = {'launcher.rs'} | {'launcher/'+name for name in (
     'artwork.rs','artwork_layout.rs','control_paint.rs','graphics_catalog.rs','hardware.rs','inspection.rs','log_panel.rs',
-    'preparation_progress.rs','creator_tools.rs','presets.rs','save_import.rs','profile_bridge.py','saved_config.rs','settings_choices.rs',
+    'preparation_progress.rs','creator_tools.rs','presets.rs','save_import.rs','save_sources.rs','profile_bridge.py','saved_config.rs','settings_choices.rs',
     'settings_model.rs','tab_strip.rs','ui_panels.rs','window_layout.rs','test_profile_bridge.py')}
 RUNTIME_FILES = {'runtime/apps/victory/src/'+name for name in UI_NAMES} | {
     'runtime/Cargo.toml','runtime/LICENSE','runtime/.victory-root','runtime/victory.example.toml',
     'runtime/crates/victory-core/Cargo.toml'}
 READER_NOTICES = {'tools/catalog_reader/LICENSE.forge9','tools/catalog_reader/LICENSE.sixng','tools/catalog_reader/NOTICE.md'}
 SPECIAL = {REVIEW,'distribution/public-runtime.Cargo.toml','distribution/public.gitattributes','tools/larp_settings_catalog.json','assets/project-mandy-mark.svg',
-           'marketing/scripts/README.md','marketing/scripts/demo_session.py','marketing/scripts/caption_capture.py','assets/BRANDING.md'} | set(BRANDING_ASSETS)
+           'marketing/scripts/README.md','marketing/scripts/demo_session.py','marketing/scripts/caption_capture.py','assets/BRANDING.md'} | set(BRANDING_ASSETS) | MSI_SOURCES
 CREATOR_FILES = {
     'docs/sdk/LIVE_ADAPTER.md',
     'docs/sdk/CREATOR_QUICKSTART.md',

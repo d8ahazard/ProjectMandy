@@ -3,6 +3,12 @@
 Read the [feature matrix](FEATURE_STATUS.md) before treating a menu entry as
 proof that a particular model, item or scene works.
 
+- **Preload with existing saves:** after the pipelines finish, the game waits at
+  its player-selection prompt until you press Enter (or A), and the screen can
+  stay black behind the progress panel. Catalog preparation needs the game past
+  that prompt; after about three minutes it fails with "Native catalog
+  installation is still pending". Close the game window and Preload again, then
+  press Enter when the pipelines finish.
 - **Models:** generic animals/NPCs use actor creation and control handoff. Some
   registered bodies lack components needed by normal behavior and can crash
   when created. Known failures are blocked by local metadata before spawning

@@ -49,9 +49,9 @@
       "source": "NOTICE.txt"
     },
     {
-      "bytes": 19377,
+      "bytes": 21215,
       "path": "README.md",
-      "sha256": "dc596e8d07c8fad15822c3d943603398df8f721ebc27fb78f91c11bb1042c9a6",
+      "sha256": "4309fd4c636052f6637d7cd67a1c8d9347cede75448351a5bc3c6d21d3bb7e95",
       "source": "README.md"
     },
     {
@@ -199,15 +199,21 @@
       "source": "data/catalogs/vehicles.json"
     },
     {
+      "bytes": 8878,
+      "path": "distribution/msi/ProjectMandy.wxs",
+      "sha256": "3d492900d0b20d983255562b819ff6c162f44cdb1b41c2614f8ad241b1c3189a",
+      "source": "distribution/msi/ProjectMandy.wxs"
+    },
+    {
       "bytes": 727,
       "path": "distribution/public-runtime.Cargo.toml",
       "sha256": "660b52935b96da3a35698afe796bb7693c1f0481785cc17fa610650488ada654",
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 68698,
+      "bytes": 69324,
       "path": "distribution/public-source-files.json",
-      "sha256": "d14e822f72f81f748468fa17573f888d3b23009b0a7e761a27cb66f8eaacde86",
+      "sha256": "4809d902261cf8c9dbaf95a4aee0bc13f080c49011e7109a28b75877e0be20df",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -253,9 +259,9 @@
       "source": "docs/GETTING_STARTED.md"
     },
     {
-      "bytes": 5485,
+      "bytes": 5917,
       "path": "docs/KNOWN_ISSUES.md",
-      "sha256": "e268c3feddb402d049543f0ddf906c08eb5d6b802b02c989253146fcf2f44b18",
+      "sha256": "1a10c4f07964211e0138574a87bd155de4dd73f881b04ae102dbc357da902508",
       "source": "docs/KNOWN_ISSUES.md"
     },
     {
@@ -301,9 +307,9 @@
       "source": "docs/PORTABLE.md"
     },
     {
-      "bytes": 4087,
+      "bytes": 7360,
       "path": "docs/PUBLIC_PORTABLE_PACKAGE.md",
-      "sha256": "9eb23b0a688397103d688f0adeab05d3af0308cd5e1dcfabf25a99f7bcee7519",
+      "sha256": "3a3da3d89db405119e0e0a0e7c33bddb99d7efae06becccb23dbb33da92d0cab",
       "source": "docs/PUBLIC_PORTABLE_PACKAGE.md"
     },
     {
@@ -323,6 +329,12 @@
       "path": "docs/SAVE_CONTAINER_SIZE_CONTRACT.md",
       "sha256": "25db5b628c5fd8eb48c57db2707dfc42adb7380ec9a5a1514d045844c1229535",
       "source": "docs/SAVE_CONTAINER_SIZE_CONTRACT.md"
+    },
+    {
+      "bytes": 9757,
+      "path": "docs/SAVE_IMPORT.md",
+      "sha256": "cbeb36f171377672cd8c57654ab4740d55f4ff41b5f3c006a08289f19df41051",
+      "source": "docs/SAVE_IMPORT.md"
     },
     {
       "bytes": 3853,
@@ -427,9 +439,9 @@
       "source": "launcher/rust-toolchain.toml"
     },
     {
-      "bytes": 11268,
+      "bytes": 11302,
       "path": "launcher/src/control.rs",
-      "sha256": "13a848bd8f642a0fecbbcf0867137cb36d9d430135e55e581aebcf9f1a10be15",
+      "sha256": "16d84b76e685900f0de0be0df00ec425b1433e2d5db811ce4f5e78449174b1f1",
       "source": "launcher/src/control.rs"
     },
     {
@@ -727,9 +739,9 @@
       "source": "runtime/LICENSE"
     },
     {
-      "bytes": 56909,
+      "bytes": 57267,
       "path": "runtime/apps/victory/src/launcher.rs",
-      "sha256": "db3a01d3be887eabe6310c38c51be91e2a0de9cc311c027937e1bb321afcbdd8",
+      "sha256": "8589f03d8c65ce56d62bb3974eeb129eb780d2108c74b8b6423b3b261c4fc4ea",
       "source": "runtime/apps/victory/src/launcher.rs"
     },
     {
@@ -799,10 +811,16 @@
       "source": "runtime/apps/victory/src/launcher/profile_bridge.py"
     },
     {
-      "bytes": 14938,
+      "bytes": 15072,
       "path": "runtime/apps/victory/src/launcher/save_import.rs",
-      "sha256": "48fc16a036e595c0f47e0e42275bb7641da179840b9142c8c8306694efdb62c0",
+      "sha256": "3c59bdcdbf4ffbe727fe576eec092173d55d4ebb433b6bcb3801356e5ee05f1e",
       "source": "runtime/apps/victory/src/launcher/save_import.rs"
+    },
+    {
+      "bytes": 15851,
+      "path": "runtime/apps/victory/src/launcher/save_sources.rs",
+      "sha256": "8f86843b5d1cc2c739da627621fa35a297846d2c3115dc437fe04ee13bdc72b5",
+      "source": "runtime/apps/victory/src/launcher/save_sources.rs"
     },
     {
       "bytes": 2706,
@@ -835,9 +853,9 @@
       "source": "runtime/apps/victory/src/launcher/test_profile_bridge.py"
     },
     {
-      "bytes": 22716,
+      "bytes": 22719,
       "path": "runtime/apps/victory/src/launcher/ui_panels.rs",
-      "sha256": "259ae77b2d2606d8802d54185993f75f1823efdc28b275e48c74a3e07295b7ee",
+      "sha256": "8a7b17b797c3280e910c454fc757fedc6022a192a50f27e1f1e069913f20b860",
       "source": "runtime/apps/victory/src/launcher/ui_panels.rs"
     },
     {
@@ -2113,6 +2131,12 @@
       "source": "tests/test_benchmark_reference.py"
     },
     {
+      "bytes": 7880,
+      "path": "tests/test_build_msi.py",
+      "sha256": "c9b7530a239168c942d0c773d140644c851bac67f32cb44abe00fad374399b61",
+      "source": "tests/test_build_msi.py"
+    },
+    {
       "bytes": 3291,
       "path": "tests/test_bundled_catalogs.py",
       "sha256": "a691e8d4bf59e83b8556b67684c6cd8126ba525960e56d322c80d70340f7a32d",
@@ -2365,9 +2389,9 @@
       "source": "tests/test_pm_larp_backend.py"
     },
     {
-      "bytes": 38390,
+      "bytes": 38421,
       "path": "tests/test_portable.py",
-      "sha256": "160dbac5002f53bd73544c845efdf6d5148272777f77c855f7ece98557026365",
+      "sha256": "62508f4e81fa2d7cb2e6af33c593cbf0a5485fa43d94b8694b3a7d0faec50efb",
       "source": "tests/test_portable.py"
     },
     {
@@ -3013,15 +3037,21 @@
       "source": "tools/build_launcher.py"
     },
     {
+      "bytes": 12555,
+      "path": "tools/build_msi.py",
+      "sha256": "bb15633ccaf182a0cbd97dab4816bc5e7d3e974db997a244de12a22c0408bed7",
+      "source": "tools/build_msi.py"
+    },
+    {
       "bytes": 1583,
       "path": "tools/build_ped_model_browser.py",
       "sha256": "f78d57a14c271752b0a8529c2ed12fea79f6d5b395ef4fd34ec60073908c200b",
       "source": "tools/build_ped_model_browser.py"
     },
     {
-      "bytes": 29503,
+      "bytes": 29516,
       "path": "tools/build_portable.py",
-      "sha256": "eef0c7af5a14c1922e95595d8b5ae4ca3cc9b137992f9d8c677165d3227a3cac",
+      "sha256": "6a5be71aeb54ed05eac0fe6fee5c14c35fe88a969875979132e9e937a1cc4605",
       "source": "tools/build_portable.py"
     },
     {
@@ -3229,9 +3259,9 @@
       "source": "tools/larp_settings_catalog.json"
     },
     {
-      "bytes": 3797,
+      "bytes": 3829,
       "path": "tools/launcher_control.py",
-      "sha256": "df52f6a481b03b4bfc19929498d5137802cc6b27db521824701bcff776bb9e21",
+      "sha256": "b7f8f0d332a661b9fd0dc50199690391308faf1a5438d29836c76e375f213702",
       "source": "tools/launcher_control.py"
     },
     {
@@ -3277,9 +3307,9 @@
       "source": "tools/nearby_doors_qualification.py"
     },
     {
-      "bytes": 14309,
+      "bytes": 14473,
       "path": "tools/package_source.py",
-      "sha256": "27b16cedaabdf726fcdef61cc3f2b76aa9157c21b4f1c85321c94bcd8c9a4925",
+      "sha256": "3e701c2cb4b5ad6d9613abeeddc43f10daceb0cd005f5c1aaf227f203485fb55",
       "source": "tools/package_source.py"
     },
     {
@@ -3343,9 +3373,9 @@
       "source": "tools/pm_runtime.py"
     },
     {
-      "bytes": 30946,
+      "bytes": 31662,
       "path": "tools/portable_launch.py",
-      "sha256": "149e603bd6b202914d1d681362f83dc8588be0b55ae8e5b6160f1687e34e5be5",
+      "sha256": "34e44500f0222b886af40e71b3cb176a7ededfe705ed297e8c11f3b0bce92ce1",
       "source": "tools/portable_launch.py"
     },
     {
@@ -3373,9 +3403,9 @@
       "source": "tools/prop_activation_qualification.py"
     },
     {
-      "bytes": 19460,
+      "bytes": 19526,
       "path": "tools/public_source.py",
-      "sha256": "69e27a486c0d17d317389035e87c09d83e05c5ab8160cfbe9533b2aca89bfaf3",
+      "sha256": "f873227f1f91f0556aa01416496f6416ff97f1af6f1f9e6286e488d6496221ca",
       "source": "tools/public_source.py"
     },
     {
@@ -3413,6 +3443,12 @@
       "path": "tools/sandbox_qualification.py",
       "sha256": "ce2f693e02fe955015a17c4398ed8ccf193ec2d03ff03ef02a77e7eb23d67284",
       "source": "tools/sandbox_qualification.py"
+    },
+    {
+      "bytes": 36545,
+      "path": "tools/save_sources.py",
+      "sha256": "90c1aa4b462992fca6ea593a6954ca158cb554955e403a1a533ef47852bc24b2",
+      "source": "tools/save_sources.py"
     },
     {
       "bytes": 1102,
@@ -3539,7 +3575,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "b68bca07b6ee64239d52b426b93db1e309ebea7d",
+  "source_commit": "774383c4cdb26e62276a8e7e0eaa8614d681e653",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

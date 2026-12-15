@@ -1,14 +1,14 @@
 ![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.3.1-r4
+# ProjectMandy 1.3.1-r5
 
 **Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
 
-[Download the portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.1-r4) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+[Download the installer or portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.1-r5) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
-1. Extract the portable ZIP. Keep **ProjectMandy.exe** beside **Data**.
+1. Run the MSI installer (installs for your account only, no administrator prompt; newer MSIs update it in place), or extract the portable ZIP and keep **ProjectMandy.exe** beside **Data**. Both share the same saves and settings in `%LOCALAPPDATA%\ProjectMandy`.
 2. Open ProjectMandy.exe and choose your own supported game installation.
 3. Pick the recommended settings and click **Launch**. **Preload** also prepares and keeps the same game window open.
 
@@ -16,11 +16,15 @@ No CMD launcher or separate Python installation is needed. Public builds use the
 
 The in-game loading sequence is **Pipelines → Catalog preparation → Gameplay**. Catalog preparation has its own progress display. Normal gameplay and trainer shortcuts remain held until the trainer has installed its catalogs and the launcher has verified their counts. The same game window continues into play.
 
+**If you already have saves, press Enter (or A) when the pipelines finish.** The game then waits at its player-selection prompt, and the screen can stay black behind the progress panel. Catalog preparation needs the game past that prompt and gives up after about three minutes; if it reports "Native catalog installation is still pending", close the game window and Preload again.
+
 This revision integrates canonical LarpCity source through `938a268f90de2f83dafaa3cb91e18d6462a20c63`, including NVIDIA shader corrections, descriptor/upload fixes and input repairs. Changed shader translations require correct new cache entries. Compatible content-addressed pipeline blobs are retained; caches are not cleared on each launch. Performance depends on hardware, settings and scene, with no promised native FPS.
 
 This build also carries four standalone host changes ported from [VODKA](https://github.com/skuza-oss/vodka) (GPL-3.0-or-later): the audio decoder thread registers for Windows "Pro Audio" scheduling (`LARP_AUDIO_MMCSS=0` turns it off), game threads flush denormal floats to zero as the console does (`LARP_DENORMALS=keep` turns it off), NVIDIA's mapped shader-cache files are trimmed from the working set (`LARP_DRIVER_CACHE_TRIM=0` turns it off), and the release backend is built with full link-time optimization. Their effect on frame time, audio and memory has not yet been measured here.
 
-Release 1.3.1-r4 adds standalone ports of [VODKA v0.7.3](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3) stability and performance fixes on the same LARP base:
+Release 1.3.1-r5 adds a per-user **MSI installer** that updates an existing install in place and keeps settings and saves, and **automatic save pickup**: on the first Preload or Launch with an empty profile, the newest saves from another LARP-family setup are copied in with a backup and receipt (see **Existing saves** below). The backend and trainer are unchanged from r4.
+
+Release 1.3.1-r4 added standalone ports of [VODKA v0.7.3](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3) stability and performance fixes on the same LARP base:
 
 - **Audio:** Opus decoding and reverb run on their own threads (`LARP_AUDIO_ASYNC=0` reverts). Shared XMA context updates are atomic, so concurrent refills are no longer lost. Large audio allocations no longer stall the mixer. Decoded blocks stay inside their ring.
 - **CPU:** subrender workers scale with the CPU threads the game may use (`LARP_SUBRENDER_WORKERS=8` restores the old default). A task-queue callback can no longer deadlock waiting to terminate its own queue.
@@ -74,6 +78,7 @@ All screenshots are captured in game with ProjectMandy; no game assets are inclu
 - **Neo flight:** with powers on, double press Space/A in the air (tap to jump, tap twice) and you fly. The stick flies along the camera, and ordinary camera tilt keeps you level; look well up or down to climb or dive. Sprint boosts, hold Space/A to rise, crouch to sink, and with no input you hover in place. Double press again, or sink to the ground, to land. Speed is under F4 → Movement & powers. Flight moves you only inside the game script's own update, where position changes are safe.
 - **Super jump:** hold Space/A after takeoff to keep climbing (about 20 m in a three-second hold), let go to coast. You stay invincible and upright until you land, and a fast fall is slowed just above the ground. With Neo flight on, Space/A in the air is used for flight instead of air dash. **High jump** (on by default) gains height by moving you up while you climb; the game's script host occasionally abandons one of those moves, the climb then stops, and rarely the game can crash a few seconds later. Turn High jump off for a safe jump of about 2.5 m.
 - **Travel:** map-waypoint and coordinate travel, remembered places and cleanup of owned freeze/focus state. Reticle teleport reaches farther (up to 16 km, streaming the destination in stages) and keeps you invincible until you have landed, without changing other cheats.
+- **Existing saves:** saves from LARP, VODKA, Darner, VIctory/FoxHound and earlier ProjectMandy setups are found automatically. If ProjectMandy has no saves yet, the newest complete profile is copied in (with a backup and receipt) when you first Preload or Launch; **Import saves / SaveGarage...** lets you pick another. Sources are never changed. See [save import](docs/SAVE_IMPORT.md).
 - **SaveGarage:** discover and import supported decoded exports with staging and backups. Your saves stay local; general story-progress editing and Xbox cloud access are not promised.
 
 F4 opens/closes the standalone menu. F2 equips/holsters the powers kit: grab/drop, pull, throw/push, Force Slam, reticle travel and qualified movement controls. O grabs/drops, U throws/pushes, N pulls, Page Up/Down adjusts distance, and F11 travels to the reticle. Native controls use the active keyboard/controller mapping; see [the complete binding table](docs/SANDBOX_CONTROLS.md). F2 restores pre-existing jump/dash settings on exit. One shared action model backs menu, hotkeys and typed automation.
@@ -114,6 +119,8 @@ Use the current contextual hints for controller bindings and model-specific acti
 Preload prepares shader/pipeline caches and installation metadata as separate reported stages. Catalog preparation reports the current archive and actual available counts, with an elapsed-time heartbeat when a total is unknown. Ordinary setup uses metadata-first preparation and the supervised registry helper; complete deep archive traversal is reserved for explicit audits. Deferred/unresolved coverage is reported rather than labeled complete. Launch reuses valid results; menu opening does not scan archives. First-time compilation can be lengthy, and newly encountered pipelines may still require compilation. Preserve compatible caches rather than clearing them after every run.
 
 **Logs:** the launcher's right panel shows a live log under **Logs**, with errors marked `ERROR`. It starts with a short system check (Windows version, GPU, portable `Data` files, writable user folder, game folder). **Copy logs** puts the full report on the clipboard so it can be pasted into an email or issue. **Export logs…** saves it as a text file, including the newest game session's log files. **Open log folder** opens the folder where logs are kept. If the launcher cannot start at all, it shows an error dialog and writes `launcher-startup-error.log` to `%LOCALAPPDATA%\ProjectMandy` (or beside the exe). Check a report for personal paths before sharing it publicly.
+
+**My saves are missing:** ProjectMandy keeps its own profile under its storage folder. On the first Preload/Launch with an empty profile it copies the newest saves it finds from other LARP-family setups; the log line starting `Save pickup:` says which. If it picked the wrong one, or you already had ProjectMandy saves, use **Import saves / SaveGarage...** (or Browse folder... for a `7952987A` folder it did not find). Every import backs up the saves it replaces under `save-backups`.
 
 If setup fails, use the launcher's reported log/error and [known issues](docs/KNOWN_ISSUES.md). Missing local definitions, unsupported executable identities and unresolved item mappings need their actual dependency resolved. Do not download somebody else's private binding tables or overwrite saves to bypass an error. Native and measured frame-generation output are distinct; requested 2× generation is not a measured FPS claim.
 

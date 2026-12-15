@@ -17,6 +17,7 @@ mod choices;
 #[path = "launcher/saved_config.rs"]mod saved_config;
 #[path = "launcher/preparation_progress.rs"]mod preparation_progress;
 #[path = "launcher/save_import.rs"]mod save_import;
+#[path = "launcher/save_sources.rs"]mod save_sources;
 #[path = "launcher/creator_tools.rs"]mod creator_tools;
 #[path = "launcher/log_panel.rs"]mod log_panel;
 #[cfg(feature="launcher-control")]
@@ -480,7 +481,7 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
             let state=Box::into_raw(Box::new(State{message:"Settings loaded".into(),busy:false,page:0,backend_seen:usize::MAX,font,field_brush,art,options:settings_model::Options::default(),catalog_indices:Vec::new(),catalog_selected:None,catalog_updating:false,hardware:hardware::Hardware::detect(),dirty:false,updating_controls:true,last_saved_graphics:BTreeMap::new(),preparation:preparation_progress::Progress::default(),clock:std::time::Instant::now()}));SetWindowLongPtrW(hwnd,GWLP_USERDATA,state as isize);controls(hwnd);refresh_preparation(hwnd);
             for line in log_panel::diagnostics(hwnd).lines().filter(|l|!l.starts_with("Errors recorded")){log_panel::push(line);}log_panel::refresh(hwnd);0}
         #[cfg(feature="launcher-control")]
-        CONTROL=>{let envelope=Box::from_raw(l as *mut crate::control::Envelope);let answer=dispatch_control(hwnd,&envelope.request);let _=envelope.reply.send(answer);0}
+        CONTROL=>{let envelope=Box::from_raw(l as *mut crate::control::Envelope);if envelope.request.get("action").and_then(|v|v.as_str()).is_some_and(|a|a.starts_with("saves.")){save_sources::control(hwnd,*envelope);return 0;}let answer=dispatch_control(hwnd,&envelope.request);let _=envelope.reply.send(answer);0}
         WM_DRAWITEM=>{if control_paint::draw(hwnd,l){1}else{DefWindowProcW(hwnd,msg,w,l)}}
         WM_MEASUREITEM=>{if control_paint::measure(hwnd,l){1}else{DefWindowProcW(hwnd,msg,w,l)}}
         WM_NOTIFY=>{if panels::notify(hwnd,l){0}else{DefWindowProcW(hwnd,msg,w,l)}}
@@ -492,11 +493,12 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
             if ((w>>16)as u32==CBN_SELCHANGE&&[CONSOLE,CHARACTER,INPUT,PROMPTS].contains(&id))||((w>>16)as u32==BN_CLICKED as u32&&id==PRELOAD)||((w>>16)as u32==EN_CHANGE&&[GAME,PROFILE,HELPER,PYTHON,STREAM_MB,CARD_MB,RAM_MB].contains(&id)){mark_dirty(hwnd);}
             if (GAME+200..=HELPER+200).contains(&id)||id==CHARACTER_PROFILE+200{browse(hwnd,id-200);return 0;}
             if id==SAVE{save_changes(hwnd);return 0;}
-            if id==IMPORT_SAVE{save_import::open(hwnd);return 0;}
+            if id==IMPORT_SAVE{save_sources::open(hwnd);return 0;}
             if id==CREATOR_TOOLS{creator_tools::open(hwnd);return 0;}
             if id==PLAY||id==WARM{
                 KillTimer(hwnd,AUTOSAVE_TIMER);if state(hwnd).is_some_and(|s|s.dirty){save_changes(hwnd);if state(hwnd).is_some_and(|s|s.dirty){return 0;}}
                 if let Err(e)=panels::validate(hwnd){status(hwnd,&e.to_string());return 0;}
+                if save_sources::importing(){status(hwnd,"A save import is still copying. Launch after it finishes.");return 0;}
                 if let Some(state)=state(hwnd){if state.busy{return 0;}state.busy=true;state.preparation.begin(state.clock.elapsed().as_millis().min(u128::from(u64::MAX))as u64);}
                 for id in [PLAY,WARM,SAVE]{EnableWindow(GetDlgItem(hwnd,id),0);}
                 backend_controls(hwnd);
@@ -545,7 +547,7 @@ pub(crate) fn run()->Result<()> {
     #[cfg(feature="launcher-control")]
     crate::control::start(hwnd as usize).map_err(anyhow::Error::msg)?;
     let mut msg=MSG::default();loop{let result=GetMessageW(&mut msg,std::ptr::null_mut(),0,0);if result==0{break;}anyhow::ensure!(result!=-1,"Launcher message loop failed");
-        if !save_import::route(&msg)&&!creator_tools::route(&msg)&&IsDialogMessageW(hwnd,&msg)==0{TranslateMessage(&msg);DispatchMessageW(&msg);}}
+        if !save_import::route(&msg)&&!save_sources::route(&msg)&&!creator_tools::route(&msg)&&IsDialogMessageW(hwnd,&msg)==0{TranslateMessage(&msg);DispatchMessageW(&msg);}}
     Ok(())
 }}
 

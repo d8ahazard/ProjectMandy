@@ -136,6 +136,10 @@
       "path": "distribution/public.gitattributes"
     },
     {
+      "source": "distribution/msi/ProjectMandy.wxs",
+      "path": "distribution/msi/ProjectMandy.wxs"
+    },
+    {
       "source": "docs/AIR_DASH.md",
       "path": "docs/AIR_DASH.md"
     },
@@ -162,6 +166,10 @@
     {
       "source": "docs/KNOWN_ISSUES.md",
       "path": "docs/KNOWN_ISSUES.md"
+    },
+    {
+      "source": "docs/SAVE_IMPORT.md",
+      "path": "docs/SAVE_IMPORT.md"
     },
     {
       "source": "docs/LIVE_TEST_TOOLS.md",
@@ -422,6 +430,10 @@
     {
       "source": "runtime/apps/victory/src/launcher/save_import.rs",
       "path": "runtime/apps/victory/src/launcher/save_import.rs"
+    },
+    {
+      "source": "runtime/apps/victory/src/launcher/save_sources.rs",
+      "path": "runtime/apps/victory/src/launcher/save_sources.rs"
     },
     {
       "source": "runtime/apps/victory/src/launcher/saved_config.rs",
@@ -1160,6 +1172,10 @@
       "path": "tests/test_benchmark_reference.py"
     },
     {
+      "source": "tests/test_build_msi.py",
+      "path": "tests/test_build_msi.py"
+    },
+    {
       "source": "tests/test_cached_qualification_catalog.py",
       "path": "tests/test_cached_qualification_catalog.py"
     },
@@ -1708,6 +1724,10 @@
       "path": "tools/build_launcher.py"
     },
     {
+      "source": "tools/build_msi.py",
+      "path": "tools/build_msi.py"
+    },
+    {
       "source": "tools/build_ped_model_browser.py",
       "path": "tools/build_ped_model_browser.py"
     },
@@ -1938,6 +1958,10 @@
     {
       "source": "tools/savegarage_import.py",
       "path": "tools/savegarage_import.py"
+    },
+    {
+      "source": "tools/save_sources.py",
+      "path": "tools/save_sources.py"
     },
     {
       "source": "tools/setup_save_engine.py",

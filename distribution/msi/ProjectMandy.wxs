@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Per-user ProjectMandy installer. Build with tools/build_msi.py, which verifies
+  the portable, generates the payload fragment (PortablePayload) and supplies:
+    ProductVersion  numeric MSI version (major.minor.patch*100+revision)
+    ProductLabel    portable product_version, e.g. v1.3.1-r4
+    PortableDir     verified portable folder (ProjectMandy.exe beside Data)
+    IconFile        reviewed launcher icon
+
+  User data lives in %LOCALAPPDATA%\ProjectMandy and is never authored here.
+  The UpgradeCode must never change: it is what lets a newer MSI replace an
+  older install in place.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="ProjectMandy"
+           Manufacturer="ProjectMandy"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="{6F1D3C52-8B4A-4E7B-9C1F-3A5D2E8B7C41}"
+           Scope="perUser"
+           Compressed="yes"
+           Language="1033">
+    <SummaryInformation Description="ProjectMandy $(var.ProductLabel)" Manufacturer="ProjectMandy" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallValidate"
+                  DowngradeErrorMessage="A newer version of ProjectMandy is already installed. Uninstall it first if you really want this older version; your saves and settings in %LOCALAPPDATA%\ProjectMandy are kept either way." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" MaximumUncompressedMediaSize="2000" />
+
+    <Icon Id="ProductIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <Property Id="ARPCOMMENTS" Value="ProjectMandy $(var.ProductLabel). Saves and settings stay in %LOCALAPPDATA%\ProjectMandy." />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <Property Id="PROJECTMANDYLABEL" Value="$(var.ProductLabel)" />
+    <!-- Checkbox semantics: any value installs the desktop shortcut; pass INSTALLDESKTOPSHORTCUT="" to skip it. -->
+    <Property Id="INSTALLDESKTOPSHORTCUT" Value="1" Secure="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="ProjectMandy" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="{0B6C7E2A-2F5E-4D4B-8F2C-6E1A9D3B5C70}">
+      <Shortcut Id="StartMenuProjectMandy" Name="ProjectMandy" Description="ProjectMandy launcher"
+                Target="[#ProjectMandyExe]" WorkingDirectory="INSTALLFOLDER" Icon="ProductIcon" />
+      <RegistryValue Root="HKCU" Key="Software\ProjectMandy\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="{4E2B8D1C-7A3F-4C6E-9B5D-2F8A1C7E3D96}" Condition="INSTALLDESKTOPSHORTCUT">
+      <Shortcut Id="DesktopProjectMandy" Name="ProjectMandy" Description="ProjectMandy launcher"
+                Target="[#ProjectMandyExe]" WorkingDirectory="INSTALLFOLDER" Icon="ProductIcon" />
+      <RegistryValue Root="HKCU" Key="Software\ProjectMandy\Installer" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="InstallFolderCleanup" Directory="INSTALLFOLDER" Guid="{9D4A6F3E-1B7C-4E28-A5D9-7C3E2B8F1A64}">
+      <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      <!-- Windows Installer removes Programs only when it is empty; other applications' folders keep it. -->
+      <RemoveFolder Id="RemoveLocalProgramsIfEmpty" Directory="LocalProgramsFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\ProjectMandy\Installer" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="ProjectMandy" AllowAbsent="no">
+      <ComponentGroupRef Id="PortablePayload" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="InstallFolderCleanup" />
+    </Feature>
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch ProjectMandy" />
+    <Property Id="WixShellExecTarget" Value="[#ProjectMandyExe]" />
+    <CustomAction Id="LaunchProjectMandy" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixShellExec" Impersonate="yes" />
+
+    <UI Id="ProjectMandyUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="!(loc.Advanced_Font_FaceName)" Size="!(loc.Advanced_Font_Normal_Size)" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="!(loc.Advanced_Font_FaceName)" Size="!(loc.Advanced_Font_Bigger_Size)" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="!(loc.Advanced_Font_FaceName)" Size="!(loc.Advanced_Font_Title_Size)" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="Minimal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="WelcomeDlg" />
+
+      <Dialog Id="ShortcutOptionsDlg" Width="370" Height="270" Title="!(loc.WelcomeDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Install options" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="ProjectMandy installs for your Windows account only." />
+        <Control Id="Location" Type="Text" X="20" Y="60" Width="330" Height="30" NoPrefix="yes" Text="Application folder: [INSTALLFOLDER]" />
+        <Control Id="UserData" Type="Text" X="20" Y="95" Width="330" Height="40" NoPrefix="yes" Text="Saves, settings and caches stay in %LOCALAPPDATA%\ProjectMandy. Installing, upgrading or uninstalling never changes them, and an extracted portable ZIP shares the same data." />
+        <Control Id="DesktopCheckBox" Type="CheckBox" X="20" Y="145" Width="330" Height="17" Property="INSTALLDESKTOPSHORTCUT" CheckBoxValue="1" Text="Create a desktop shortcut" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ShortcutOptionsDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+      <Publish Dialog="ShortcutOptionsDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="ShortcutOptionsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ShortcutOptionsDlg" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="Installed AND PATCH" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchProjectMandy" Order="1" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Package>
+</Wix>

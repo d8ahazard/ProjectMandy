@@ -5,7 +5,7 @@ from pathlib import Path
 from pm_runtime import identity, read_json
 
 LIMIT = 65536
-ACTIONS = ('status','settings.get','settings.set','preload.start','launch.start','cancel','logs','close','ui.inspect','ui.page','ui.capture','preset.apply')
+ACTIONS = ('status','settings.get','settings.set','preload.start','launch.start','cancel','logs','close','ui.inspect','ui.page','ui.capture','preset.apply','saves.discover','saves.import')
 
 def call(session, action, parameters=None, request_id=None, timeout=6.0):
     receipt = read_json(session)

@@ -6,7 +6,7 @@ use std::{collections::{HashMap, VecDeque}, ffi::c_void, fs, io::{Read, Write}, 
 pub struct Envelope { pub request: Value, pub reply: SyncSender<Value> }
 const MESSAGE: u32 = 0x8000 + 40;
 const LIMIT: usize = 65536;
-const ACTIONS: &[&str] = &["status", "settings.get", "settings.set", "preload.start", "launch.start", "cancel", "logs", "close", "ui.inspect", "ui.page", "ui.capture", "preset.apply"];
+const ACTIONS: &[&str] = &["status", "settings.get", "settings.set", "preload.start", "launch.start", "cancel", "logs", "close", "ui.inspect", "ui.page", "ui.capture", "preset.apply", "saves.discover", "saves.import"];
 fn read_only(action: &str) -> bool { matches!(action, "status" | "settings.get" | "logs" | "ui.inspect") }
 #[repr(C)] struct FileTime { lo: u32, hi: u32 }
 #[link(name="kernel32")]
