@@ -23,18 +23,15 @@ def cached_generation_available(profile):
     This reads archive directories and a tiny generation stamp, never parses
     the catalog, creates an index or invokes the metadata/runtime builders.
     """
-    from installation_catalog import archive_inventory,mapping_identity,MAPPER_VERSION,_digest,PRIVATE
+    from installation_catalog import archive_inventory,catalog_key,find_catalog,MAPPER_VERSION,PRIVATE
     if profile.get('_catalog_preparation')is not None:return True
     if profile.get('qualification_catalog_manifest')is not None or profile.get('prepared_catalog_manifest')is not None:return True
     mode=profile.get('catalog_mode','installation')
     if mode not in('installation','qualification','prepared'):return False
     stamp=dict(mapper_version=MAPPER_VERSION,source=archive_inventory(profile.get('game')or profile.get('game_dir')),
-        locale=profile.get('catalog_locale','en-US'),reader_sha256=profile.get('installation_catalog_reader',{}).get('sha256'),
-        mapping_source=mapping_identity(),catalog_mode=mode)
-    folder=private_path(profile.get('catalog_directory',PRIVATE/'catalog-index'))/mode/_digest(stamp)
-    path=folder/'generation.private.json';index=folder/'catalog.private.json'
-    if path.is_symlink()or index.is_symlink():raise ValueError('Cached catalog generation cannot be linked')
-    return (path.is_file()and index.is_file()and path.stat().st_size<=1<<20 and read_json(path)==stamp)
+        locale=profile.get('catalog_locale','en-US'),catalog_mode=mode)
+    root=private_path(profile.get('catalog_directory',PRIVATE/'catalog-index'))/mode
+    return find_catalog(profile,root,catalog_key(stamp))[0]is not None
 
 
 def _owned(receipt,jobdir,nonce,alive=None):

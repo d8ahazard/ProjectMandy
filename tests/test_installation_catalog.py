@@ -286,6 +286,104 @@ class InstallationCatalogTests(unittest.TestCase):
             self.assertTrue((failed_job/'prepared.json').is_file())
             self.assertEqual(json.loads((failed_job/'failure.private.json').read_text())['state'],'blocked')
 
+    def _fixture(self, td):
+        home=Path(td);game=home/'game';game.mkdir();(game/'game_scarlett_master.exe').write_bytes(b'Invented executable')
+        header=bytearray(64);header[:4]=b'9FPR';struct.pack_into('<I',header,4,64);(game/'invented.rpf').write_bytes(header)
+        return home,game
+
+    def _deferred(self):
+        calls=[]
+        def scan(tool,request,output):
+            calls.append('reader');(output/'payload.meta').write_bytes(b'invented scan payload')
+            (output/'request.private.json').write_text(json.dumps(request))
+            (output/'archive-inventory.private.json').write_text('[]')
+            (output/'catalog.private.json').write_text(json.dumps(dict(status='runtime_required',archive_inventory_complete=True,
+                generation=request['generation'],title_sha256=request['installation']['title_sha256'],locale=request['locale'])))
+        def runtime(spec,job,nonce):calls.append('runtime');return dict(state='exported')
+        def finalize(request,output,snapshot):
+            calls.append('finalize');self.assertEqual(read(output/'catalog.private.json')['generation'],request['generation'])
+            self.assertTrue((output/'payload.meta').is_file())
+            (output/'catalog.private.json').write_text(json.dumps(report(request['installation']['title_sha256'],request['generation'])))
+        read=lambda path:json.loads(Path(path).read_text())
+        return calls,scan,runtime,finalize
+
+    def test_catalog_survives_code_and_write_time_changes(self):
+        import os
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home,game=self._fixture(td);calls,scan,runtime,finalize=self._deferred()
+            profile=dict(game=str(game),catalog_directory=str(home/'catalog'),installation_catalog_reader=dict(sha256='reader-v1'))
+            first=prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            profile['installation_catalog_reader']=dict(sha256='reader-v2')
+            os.utime(game/'invented.rpf',ns=(1,1))
+            with mock.patch('installation_catalog.mapping_identity',return_value={'tools/changed.py':'new'}):
+                second=prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            self.assertTrue(second['reused']);self.assertEqual(second['generation'],first['generation'])
+            self.assertEqual(calls,['reader','runtime','finalize'])
+
+    def test_failed_mapping_keeps_scan_and_retry_skips_reader(self):
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home,game=self._fixture(td);calls,scan,runtime,finalize=self._deferred()
+            profile=dict(game=str(game),catalog_directory=str(home/'catalog'))
+            def broken(request,output,snapshot):raise ImportError('invented missing module')
+            with self.assertRaisesRegex(CatalogPreparationError,'invented missing module')as caught:
+                prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=broken)
+            self.assertTrue(json.loads(Path(caught.exception.report).read_text())['archive_scan_retained'])
+            self.assertFalse(list((home/'catalog/installation').glob('.pending-*')))
+            result=prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            self.assertTrue(result['ready']);self.assertEqual(calls,['reader','runtime','runtime','finalize'])
+            self.assertFalse(list((home/'catalog/installation').glob('scan-*')))
+
+    def test_abandoned_pending_scan_from_older_build_is_adopted(self):
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home,game=self._fixture(td);calls,scan,runtime,finalize=self._deferred()
+            root=home/'catalog/installation';legacy=root/'.pending-0123';legacy.mkdir(parents=True)
+            scan(None,dict(generation='old-generation',locale='en-US',installation=archive_inventory(game)),legacy)
+            calls.clear()
+            result=prepare_installation(dict(game=str(game),catalog_directory=str(home/'catalog')),
+                runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            self.assertTrue(result['ready']);self.assertEqual(calls,['runtime','finalize']);self.assertFalse(legacy.exists())
+
+    def test_old_format_generation_folder_is_reused(self):
+        from installation_catalog import _digest,MAPPER_VERSION
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home,game=self._fixture(td);snapshot=archive_inventory(game)
+            stamp=dict(mapper_version=MAPPER_VERSION,source=snapshot,locale='en-US',reader_sha256='old',
+                mapping_source={'tools/old.py':'old'},catalog_mode='installation')
+            folder=home/'catalog/installation'/_digest(stamp);folder.mkdir(parents=True)
+            (folder/'generation.private.json').write_text(json.dumps(stamp))
+            (folder/'catalog.private.json').write_text(json.dumps(report(snapshot['title_sha256'],folder.name)))
+            reader=mock.Mock()
+            result=prepare_installation(dict(game=str(game),catalog_directory=str(home/'catalog')),runner=reader)
+            reader.assert_not_called();self.assertTrue(result['reused']);self.assertEqual(result['generation'],folder.name)
+
+    def test_other_storage_folder_catalog_is_copied_through_registry(self):
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home,game=self._fixture(td);calls,scan,runtime,finalize=self._deferred()
+            registry=str(home/'registry.json')
+            first=prepare_installation(dict(game=str(game),catalog_directory=str(home/'first'),catalog_registry=registry),
+                runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            second=prepare_installation(dict(game=str(game),catalog_directory=str(home/'second'),catalog_registry=registry),
+                runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            self.assertTrue(second['reused']);self.assertEqual(calls,['reader','runtime','finalize'])
+            self.assertTrue(Path(first['index_file']).is_file())
+            imported=Path(second['index_file']).parent
+            self.assertEqual(imported.parents[1],home/'second');self.assertFalse((imported/'payload.meta').exists())
+            with mock.patch('installation_catalog.MAPPER_VERSION',99):
+                prepare_installation(dict(game=str(game),catalog_directory=str(home/'second'),catalog_registry=registry),
+                    runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            self.assertEqual(calls,['reader','runtime','finalize','runtime','finalize'])
+
+    def test_mapper_version_bump_reuses_published_scan(self):
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            home,game=self._fixture(td);calls,scan,runtime,finalize=self._deferred()
+            profile=dict(game=str(game),catalog_directory=str(home/'catalog'))
+            first=prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            with mock.patch('installation_catalog.MAPPER_VERSION',99):
+                second=prepare_installation(profile,runner=scan,runtime_prepare=runtime,finalizer=finalize)
+            self.assertNotEqual(first['generation'],second['generation'])
+            self.assertEqual(calls,['reader','runtime','finalize','runtime','finalize'])
+            self.assertTrue(Path(first['index_file']).is_file())
+
     def test_concurrent_requests_join_one_preparation(self):
         (PRIVATE/'temp').mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=PRIVATE/'temp') as td:

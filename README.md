@@ -22,6 +22,8 @@ This revision integrates canonical LarpCity source through `938a268f90de2f83dafa
 
 This build also carries four standalone host changes ported from [VODKA](https://github.com/skuza-oss/vodka) (GPL-3.0-or-later): the audio decoder thread registers for Windows "Pro Audio" scheduling (`LARP_AUDIO_MMCSS=0` turns it off), game threads flush denormal floats to zero as the console does (`LARP_DENORMALS=keep` turns it off), NVIDIA's mapped shader-cache files are trimmed from the working set (`LARP_DRIVER_CACHE_TRIM=0` turns it off), and the release backend is built with full link-time optimization. Their effect on frame time, audio and memory has not yet been measured here.
 
+Release 1.3.1-r8 fixes catalog preparation, which failed after its archive scan in r6 and r7 because one Python module was missing from the package. A catalog is now built once per game version and reused by every install and storage folder: code updates no longer trigger a rescan, a failed attempt keeps its completed scan for the next try, and catalogs prepared by an earlier ProjectMandy folder on the same PC are copied instead of rebuilt. The backend, trainer and launcher are unchanged from r7.
+
 Release 1.3.1-r7 adds standalone ports of [VODKA v0.7.4–v0.7.6](https://github.com/skuza-oss/vodka/releases/tag/v0.7.6) fixes on the same LARP base:
 
 - **GPU host:** card-side constant copies use scoped buffer barriers, the fix behind VODKA's missing falling-rain streaks. FidelityFX is no longer called on a removed device. Released resources retire their staged descriptor views at once. Alt+Enter is disabled on every DXGI factory, and exclusive fullscreen is left again if DXGI takes it. Idle command allocators can be retired with `LARP_ALLOCATOR_RESETS`.

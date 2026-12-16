@@ -49,9 +49,9 @@
       "source": "NOTICE.txt"
     },
     {
-      "bytes": 22762,
+      "bytes": 23265,
       "path": "README.md",
-      "sha256": "3a8fa380ad7f4a53607f23ea8622aaebdb958448b5f577686cb963b861bd0425",
+      "sha256": "4b4ae10931cd580b081a49b5f8a5ca50783c729781d6dd7e70d3aec5365145d7",
       "source": "README.md"
     },
     {
@@ -217,9 +217,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 69762,
+      "bytes": 69886,
       "path": "distribution/public-source-files.json",
-      "sha256": "7ca707be2e40f3c4cbe0a36df581168ff706434a111fbcce706998fdcac064b1",
+      "sha256": "e07ae19b3d73d9e754b5be3f67ca786f2f98069f382b61f392623dca603217a0",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -2245,9 +2245,9 @@
       "source": "tests/test_input_profile.py"
     },
     {
-      "bytes": 22701,
+      "bytes": 30161,
       "path": "tests/test_installation_catalog.py",
-      "sha256": "df6d7947b9fbdb2fbcc19fcd544067d878b75e2f50816f98dd63866066ba08ff",
+      "sha256": "9a4d520c24d3e199acf57ebc33a51bce1ada8e9903aa2d910e2a4aa7a60129f5",
       "source": "tests/test_installation_catalog.py"
     },
     {
@@ -2413,9 +2413,9 @@
       "source": "tests/test_portable.py"
     },
     {
-      "bytes": 5768,
+      "bytes": 5818,
       "path": "tests/test_portable_catalog_paths.py",
-      "sha256": "75eb2b5dcc9faeaf301f9578bf084eed9618449a3a017fe5b88100d4b6708781",
+      "sha256": "a652705bb3b0357689e0e44ac2902bdb4c798e8ab2fdfc2f348995dbe33fe21d",
       "source": "tests/test_portable_catalog_paths.py"
     },
     {
@@ -2423,6 +2423,12 @@
       "path": "tests/test_portable_defaults.py",
       "sha256": "8735d9287ec978e64ae938c4be07ee33f7b44885c5e1a145083a6dfa49fee434",
       "source": "tests/test_portable_defaults.py"
+    },
+    {
+      "bytes": 1753,
+      "path": "tests/test_portable_import_closure.py",
+      "sha256": "9d7039a586fec0988190f42fe5450b13bb322736b4d5d7e19ef9b42ad5a129f7",
+      "source": "tests/test_portable_import_closure.py"
     },
     {
       "bytes": 5598,
@@ -3073,9 +3079,9 @@
       "source": "tools/build_ped_model_browser.py"
     },
     {
-      "bytes": 29516,
+      "bytes": 29949,
       "path": "tools/build_portable.py",
-      "sha256": "6a5be71aeb54ed05eac0fe6fee5c14c35fe88a969875979132e9e937a1cc4605",
+      "sha256": "1e4b847a6c09347c467a1e59da903c3902b4156bb03dbcb4309ac6cca99cd9ab",
       "source": "tools/build_portable.py"
     },
     {
@@ -3103,9 +3109,9 @@
       "source": "tools/candidate_pair_qualification.py"
     },
     {
-      "bytes": 11083,
+      "bytes": 10729,
       "path": "tools/catalog_handoff.py",
-      "sha256": "7121e6241b0f1fb352bc9d9124bf1ae32f12458bcfb796cb3d231161fee0ac3f",
+      "sha256": "e69fad29a6f2f274056c7c86898818502e604f82185abbc795d4dab7a3d633d7",
       "source": "tools/catalog_handoff.py"
     },
     {
@@ -3247,9 +3253,9 @@
       "source": "tools/input_profile.py"
     },
     {
-      "bytes": 24492,
+      "bytes": 33708,
       "path": "tools/installation_catalog.py",
-      "sha256": "046373da6a7df9f0ad99b64e74417c4e837f19de95e6fc7f9803e515fe4af17e",
+      "sha256": "218d4c2345baff46e6a375bb42aa80c60be9e4b56f0b79734b23ce04ed49b37d",
       "source": "tools/installation_catalog.py"
     },
     {
@@ -3397,9 +3403,9 @@
       "source": "tools/pm_runtime.py"
     },
     {
-      "bytes": 32362,
+      "bytes": 32483,
       "path": "tools/portable_launch.py",
-      "sha256": "3dc5a4e89f3b8c754a8b457c8075d7743486108fd9bd886a0a0925eee843c224",
+      "sha256": "dc80a642226a489eca525d94f6702bf4d787f663cea675e8ecd2001d712fa783",
       "source": "tools/portable_launch.py"
     },
     {
@@ -3415,9 +3421,9 @@
       "source": "tools/power_crime_qualification.py"
     },
     {
-      "bytes": 24387,
+      "bytes": 24508,
       "path": "tools/project_mandy.py",
-      "sha256": "3489c4c00c9e31d2eaa5aeaf800fdb30754937c5df0736a3e29b5ddf33f94458",
+      "sha256": "734d06ac720c7bfaab703904df34d76167d53078ac9c6358a7b68bca96c5889f",
       "source": "tools/project_mandy.py"
     },
     {
@@ -3599,7 +3605,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "904f0c007e1babce7ab5d3b9269e651d01984308",
+  "source_commit": "db1d04c2766d65b4e22e6968f1a3eaa663159195",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

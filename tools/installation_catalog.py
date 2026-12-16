@@ -71,6 +71,141 @@ def mapping_identity():
     return {path.relative_to(REPO).as_posix():sha256(path)for path in sorted(paths)if path.is_file()}
 
 
+# A catalog is built once per game content. Code and reader hashes are recorded
+# in each stamp but never invalidate it: bump MAPPER_VERSION when published
+# catalogs must be re-mapped, and SCAN_FORMAT when reader output changes shape.
+SCAN_FORMAT = 1
+REGISTRY_LIMIT = 64
+
+
+def content_identity(source):
+    """Executable and archive-directory content; file ids and write times are not content."""
+    source = source if isinstance(source, dict) else {}
+    return {'title_sha256': source.get('title_sha256'), 'title_bytes': source.get('title_bytes'),
+        'archives': [{key: row.get(key) for key in ('path', 'bytes', 'directory_bytes', 'directory_sha256')}
+            for row in source.get('archives', []) if isinstance(row, dict)]}
+
+
+def catalog_key(stamp):
+    return _digest({'mapper_version': stamp.get('mapper_version'), 'locale': stamp.get('locale'),
+        'catalog_mode': stamp.get('catalog_mode', 'installation'), 'source': content_identity(stamp.get('source'))})
+
+
+def scan_key(source, locale, mode):
+    return _digest({'scan_format': SCAN_FORMAT, 'locale': locale, 'catalog_mode': mode, 'source': content_identity(source)})
+
+
+def _small_json(path, limit=1 << 20):
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
+            return None
+        value = read_json(path)
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def default_registry():
+    """One per Windows user, outside every storage folder, so each install finds the others' catalogs."""
+    return Path(os.environ.get('LOCALAPPDATA') or Path.home())/'ProjectMandy'/'catalog-registry.json'
+
+
+def _registry(profile):
+    value = profile.get('catalog_registry')
+    return Path(value) if isinstance(value, str) and value else None
+
+
+def registry_entries(profile):
+    path = _registry(profile)
+    value = _small_json(path) if path else None
+    rows = value.get('catalogs') if value else None
+    return [row for row in rows if isinstance(row, dict) and isinstance(row.get('folder'), str)] if isinstance(rows, list) else []
+
+
+def register_catalog(profile, folder, stamp):
+    """Best effort: a machine-wide pointer lets other storage folders reuse this catalog."""
+    path = _registry(profile)
+    if path is None:
+        return
+    folder = Path(folder).resolve()
+    row = dict(folder=str(folder), catalog_key=catalog_key(stamp), catalog_mode=stamp.get('catalog_mode'),
+        scan_key=scan_key(stamp.get('source'), stamp.get('locale'), stamp.get('catalog_mode')))
+    rows = [entry for entry in registry_entries(profile) if entry.get('folder') != row['folder']]
+    rows = [row]+[entry for entry in rows if Path(entry['folder']).is_dir()]
+    try:
+        write_json(path, dict(schema='ProjectMandy.CatalogRegistry', version=1, catalogs=rows[:REGISTRY_LIMIT]))
+    except OSError:
+        pass
+
+
+def _published(folder):
+    """A published generation's stamp, or None; the catalog itself is validated by the caller."""
+    if folder.name.startswith(('.', 'failed-', 'scan-')) or folder.is_symlink() or not folder.is_dir():
+        return None
+    stamp = _small_json(folder/'generation.private.json')
+    index = folder/'catalog.private.json'
+    return stamp if stamp and index.is_file() and not index.is_symlink() else None
+
+
+def find_catalog(profile, root, key):
+    """Local generations first (any stamp format), then catalogs other storage folders registered."""
+    try:
+        local = sorted(root.iterdir()) if root.is_dir() else []
+    except OSError:
+        local = []
+    for folder in local:
+        stamp = _published(folder)
+        if stamp and catalog_key(stamp) == key:
+            return folder, False
+    for row in registry_entries(profile):
+        folder = Path(row['folder'])
+        if row.get('catalog_key') != key or folder.parent == root:
+            continue
+        stamp = _published(folder)
+        if stamp and catalog_key(stamp) == key:
+            return folder, True
+    return None, False
+
+
+def _scan_marker(folder):
+    marker = _small_json(folder/'scan.private.json')
+    if not marker or marker.get('schema') != 'ProjectMandy.CatalogScan' or not (folder/'reader-catalog.private.json').is_file():
+        return None
+    return marker
+
+
+def _legacy_scan(folder, key, locale, mode):
+    """Adopt a completed reader scan that an older build abandoned before mapping."""
+    request = _small_json(folder/'request.private.json', 1 << 20)
+    scanned = _small_json(folder/'catalog.private.json', 16 << 20)
+    if not request or not scanned or not (folder/'archive-inventory.private.json').is_file():
+        return False
+    return (scanned.get('status') == 'runtime_required' and request.get('locale') == locale
+        and scan_key(request.get('installation'), locale, mode) == key and scanned.get('generation') == request.get('generation'))
+
+
+def find_scan(profile, root, key, locale, mode):
+    """Return (folder, movable): a completed reader scan for this content, if any exists."""
+    retained = root/('scan-'+key)
+    if _scan_marker(retained):
+        return retained, True
+    try:
+        local = sorted(root.iterdir()) if root.is_dir() else []
+    except OSError:
+        local = []
+    for folder in local:
+        if folder.name.startswith('.pending-') and folder.is_dir() and not folder.is_symlink():
+            if _legacy_scan(folder, key, locale, mode):
+                return folder, True
+    candidates = [folder for folder in local if _published(folder)]
+    candidates += [Path(row['folder']) for row in registry_entries(profile) if row.get('scan_key') == key]
+    for folder in candidates:
+        marker = _scan_marker(folder) if _published(folder) else None
+        if marker and marker.get('scan_key') == key:
+            return folder, False
+    return None, False
+
+
 @contextmanager
 def preparation_lock(path, *, timeout=1800):
     """Join the existing job; only the lock owner may build a generation."""
@@ -299,25 +434,46 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
     reader = profile.get('installation_catalog_reader', {})
     stamp = {'mapper_version': MAPPER_VERSION, 'source': snapshot, 'locale': locale,
              'reader_sha256': reader.get('sha256'),'mapping_source':mapping_identity(),'catalog_mode':mode}
-    generation = _digest(stamp); folder = root/generation; index = folder/'catalog.private.json'
+    generation = catalog_key(stamp); folder = root/generation; index = folder/'catalog.private.json'
+    content_scan = scan_key(snapshot, locale, mode)
     expected = dict(title_sha256=snapshot['title_sha256'], locale=locale, generation=generation,
         allow_unresolved=partial,expected_archives=snapshot['archives'])
-    def receipt(report,reused):
+    def receipt(report,reused,published=folder):
         return dict(state=mode if partial else 'ready',ready=not partial,trainer_ready=not partial,
-            projection_ready=True,catalog_mode=mode,generation=generation,index_file=str(index),domains=report['domains'],
-            coverage_complete=not partial,reused=reused,game_identity=dict(title_sha256=snapshot['title_sha256'],bytes=snapshot['title_bytes']))
+            projection_ready=True,catalog_mode=mode,generation=published.name,index_file=str(published/'catalog.private.json'),
+            domains=report['domains'],coverage_complete=not partial,reused=reused,
+            game_identity=dict(title_sha256=snapshot['title_sha256'],bytes=snapshot['title_bytes']))
     with preparation_lock(root/'prepare'):
-        if index.exists():
-            report = _read_report(index, **expected)
-            return receipt(report,True)
-        pending = root/('.pending-'+uuid.uuid4().hex); pending.mkdir()
+        found, foreign = find_catalog(profile, root, generation)
+        if found is not None and foreign:
+            try:
+                report = _read_report(found/'catalog.private.json', **dict(expected, generation=found.name))
+            except CatalogPreparationError:
+                found = None
+            else:
+                if emit: emit('LARP_PROGRESS Copying the catalog already prepared in another ProjectMandy storage folder.', flush=True)
+                found = _import_catalog(found, root)
+        if found is not None:
+            report = _read_report(found/'catalog.private.json', **dict(expected, generation=found.name))
+            register_catalog(profile, found, _small_json(found/'generation.private.json') or stamp)
+            return receipt(report,True,found)
+        pending = root/('.pending-'+uuid.uuid4().hex)
         job = None
         request = dict(schema='ProjectMandy.CatalogPreparationRequest', version=1,
             game_directory=str(game), locale=locale, generation=generation, installation=snapshot,
             output_scope='Read-only metadata; no gameplay or user input; no reusable process authority')
         if emit: emit('LARP_PROGRESS Preparing installed clothing, weapons and vehicles before gameplay.', flush=True)
         try:
-            runner(reader, request, pending)
+            scan, movable = find_scan(profile, root, content_scan, locale, mode)
+            if scan is None:
+                pending.mkdir()
+                runner(reader, request, pending)
+                shutil.copyfile(pending/'catalog.private.json', pending/'reader-catalog.private.json')
+            else:
+                if emit: emit('LARP_PROGRESS Reusing the completed archive scan; only the mapping step runs again.', flush=True)
+                _reuse_scan(scan, movable, pending, request)
+            write_json(pending/'scan.private.json', dict(schema='ProjectMandy.CatalogScan', version=1,
+                scan_key=content_scan, scan_format=SCAN_FORMAT, reader_sha256=reader.get('sha256')))
             scanned=read_json(pending/'catalog.private.json')
             if scanned.get('status')!='ready':
                 if scanned.get('archive_inventory_complete') is not True and not runtime_handoff_ready(scanned,mode,snapshot['archives']):
@@ -366,11 +522,18 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
                 raise CatalogPreparationError('Installation changed during catalog preparation')
             write_json(pending/'generation.private.json', stamp)
             pending.rename(folder)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            failed = root/('failed-'+uuid.uuid4().hex)
-            pending.rename(failed)
+        except Exception as error:
+            retained = root/('scan-'+content_scan)
+            scanned = (pending/'reader-catalog.private.json').is_file() and not retained.exists()
+            failed = retained if scanned else root/('failed-'+uuid.uuid4().hex)
+            if pending.exists():
+                pending.rename(failed)
+            if scanned:
+                write_json(failed/'scan.private.json', dict(schema='ProjectMandy.CatalogScan', version=1,
+                    scan_key=content_scan, scan_format=SCAN_FORMAT, reader_sha256=reader.get('sha256')))
             write_json(failed/'failure.private.json', {'state': 'blocked', 'generation': generation,
                 'reason': str(error), 'previous_generations_preserved': True,
+                'archive_scan_retained': scanned,
                 'preparation_runtime_requested':job is not None,
                 'midgame_discovery_fallback': False})
             if job is not None:
@@ -378,4 +541,34 @@ def prepare_installation(profile, *, directory=None, emit=None, runner=run_reade
                     'reason':str(error),'failed_index_report':str(failed/'failure.private.json'),
                     'process_ownership':'launch supervisor; no termination or restart performed here'})
             raise CatalogPreparationError(str(error), failed/'failure.private.json') from error
+    register_catalog(profile, folder, stamp)
     return receipt(report,False)
+
+
+def _import_catalog(source, root):
+    """Copy only the published ledger and stamp; the source folder stays registered as the scan for re-mapping."""
+    target = root/source.name
+    if target.exists():
+        raise CatalogPreparationError('A different catalog already occupies generation '+source.name)
+    staging = root/('.import-'+uuid.uuid4().hex); staging.mkdir()
+    for name in ('catalog.private.json', 'generation.private.json'):
+        shutil.copyfile(source/name, staging/name)
+    staging.rename(target)
+    return target
+
+
+def _reuse_scan(scan, movable, pending, request):
+    """Restore the reader's own output and bind it to this request; the content key already matched."""
+    if movable:
+        scan.rename(pending)
+        if not (pending/'reader-catalog.private.json').is_file():
+            shutil.copyfile(pending/'catalog.private.json', pending/'reader-catalog.private.json')
+    else:
+        excluded = shutil.ignore_patterns('catalog.private.json', 'generation.private.json', 'scan.private.json', 'failure.private.json')
+        shutil.copytree(scan, pending, symlinks=False, ignore=excluded)
+    for name in ('failure.private.json', 'generation.private.json'):
+        (pending/name).unlink(missing_ok=True)
+    scanned = read_json(pending/'reader-catalog.private.json')
+    scanned['generation'] = request['generation']
+    write_json(pending/'catalog.private.json', scanned)
+    write_json(pending/'request.private.json', request)

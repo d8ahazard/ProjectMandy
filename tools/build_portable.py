@@ -42,6 +42,13 @@ CREATOR_DOCUMENTS = ('docs/sdk/LIVE_ADAPTER.md',) + ('docs/sdk/CREATOR_QUICKSTAR
 PAYLOAD_RELATIVE={'core':'addon/shvi_core.dll','host_dll':'addon/ProjectMandyHost.dll','trainer':'shvi/plugins/project_mandy.asi'}
 
 
+def python_package_files(source):
+    """A listed package ships whole: a missing sibling module only fails at import time on a user's machine."""
+    packages={Path(name).parts[1] for name in PYTHON_PACKAGES if len(Path(name).parts)>2}
+    found={path.relative_to(source).as_posix() for package in packages for path in (Path(source)/'python'/package).glob('*.py')}
+    return tuple(sorted(set(PYTHON_PACKAGES)|found))
+
+
 def copy(source,destination,sha=None):
     source=Path(source);destination=Path(destination)
     if source.is_symlink() or not source.is_file():raise ValueError('Regular input required: '+str(source))
@@ -239,7 +246,7 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
     assets=app/'launcher-assets'
     for name in ('launcher-background.png','launcher-icon.ico','stencil-portrait.png','vehicle-poster.png'):
         if (assets/name).is_file():copy(assets/name,output/'app/launcher-assets'/name)
-    for name in HELPERS+PYTHON_PACKAGES+CREATOR_DOCUMENTS+BUNDLED_MAPPINGS+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
+    for name in HELPERS+python_package_files(source)+CREATOR_DOCUMENTS+BUNDLED_MAPPINGS+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
         if name in BUNDLED_MAPPING_FILES:validate_bundled_mapping(source,name,(source/name).read_bytes())
         copy(source/name,output/name)
     for p,rel in python_files(python_home):copy(p,output/'python-runtime'/rel)

@@ -227,6 +227,8 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
                    cache=str(cache),baseline_cache=str(state/'preserved-baseline-unused'),data=str(data),
                    shader_policy=policy,shader_pack=str(shader_root) if shader_root else None,shader_files=shader_files,catalog_directory=str(state/'catalog-index'),settings_policy='user')
     profile.update(manage_addon_home=True,addon_home_state_root=str(state))
+    from installation_catalog import default_registry
+    profile.setdefault('catalog_registry',str(default_registry()))
     if manifest['version']==2:profile.update(allow_owned_home_migration=True,initialize_graphics_from_manifest=True)
     # Optional local metadata remains external; never copy a recovered catalog.
     for key in ('wardrobe_context','wardrobe_label_input','wardrobe_label_input_sha256'):

@@ -286,6 +286,8 @@ def launch(args):
     write_json(run/'replacement-profile-receipt.json',replacement_profile_receipt)
     env.update(native)
     from catalog_preparation import prepare as prepare_catalogs_shared,start as start_catalog_service
+    from installation_catalog import default_registry
+    profile.setdefault('catalog_registry',str(default_registry()))
     catalog_prepared=prepare_catalogs_shared(profile,directory=PRIVATE/'catalog-index')
     wardrobe_context=read_json(catalog_prepared['context_file']);wardrobe_labels=catalog_prepared.get('labels')
     write_json(run/'wardrobe-context.json',wardrobe_context)

@@ -2398,6 +2398,10 @@
     {
       "source": "tools/catalog_reader/.cargo/config.toml",
       "path": "tools/catalog_reader/.cargo/config.toml"
+    },
+    {
+      "source": "tests/test_portable_import_closure.py",
+      "path": "tests/test_portable_import_closure.py"
     }
   ]
 }

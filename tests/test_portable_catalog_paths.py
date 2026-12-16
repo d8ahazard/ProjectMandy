@@ -10,7 +10,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from build_portable import PYTHON_PACKAGES
+from build_portable import python_package_files
+PYTHON_PACKAGES = python_package_files(ROOT)
 
 
 class PortableCatalogPaths(unittest.TestCase):
