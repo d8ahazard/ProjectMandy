@@ -22,6 +22,16 @@ This revision integrates canonical LarpCity source through `938a268f90de2f83dafa
 
 This build also carries four standalone host changes ported from [VODKA](https://github.com/skuza-oss/vodka) (GPL-3.0-or-later): the audio decoder thread registers for Windows "Pro Audio" scheduling (`LARP_AUDIO_MMCSS=0` turns it off), game threads flush denormal floats to zero as the console does (`LARP_DENORMALS=keep` turns it off), NVIDIA's mapped shader-cache files are trimmed from the working set (`LARP_DRIVER_CACHE_TRIM=0` turns it off), and the release backend is built with full link-time optimization. Their effect on frame time, audio and memory has not yet been measured here.
 
+Release 1.3.1-r7 adds standalone ports of [VODKA v0.7.4–v0.7.6](https://github.com/skuza-oss/vodka/releases/tag/v0.7.6) fixes on the same LARP base:
+
+- **GPU host:** card-side constant copies use scoped buffer barriers, the fix behind VODKA's missing falling-rain streaks. FidelityFX is no longer called on a removed device. Released resources retire their staged descriptor views at once. Alt+Enter is disabled on every DXGI factory, and exclusive fullscreen is left again if DXGI takes it. Idle command allocators can be retired with `LARP_ALLOCATOR_RESETS`.
+- **Audio:** audio workers opt out of Windows power throttling and the DSP pool follows physical cores (VODKA's 8C/16T crackle fix). `LARP_AUDIO_CORES=fast|primary` binds audio threads; `LARP_AUDIO_MMCSS=1` registers all audio threads, `0` none.
+- **Streaming:** sharded memory and DirectStorage indexes, and a DirectStorage read refused for lack of system resources (error 1450) is retried once.
+- **Rain Fix (opt-in):** `LARP_RAIN_FIX=1` makes free-roam rainy weather actually rain, based on KetcappDev's Larp Universal Rain Fix (MIT).
+- **Crash reports:** written to `crashes.log` before stderr and without the heap, so a full launcher pipe or broken heap no longer loses them.
+
+Release 1.3.1-r6 added superhero suits on the trainer's **Wardrobe / Costumes** page (experimental), including a female-cut Colossus suit.
+
 Release 1.3.1-r5 adds a per-user **MSI installer** that updates an existing install in place and keeps settings and saves, and **automatic save pickup**: on the first Preload or Launch with an empty profile, the newest saves from another LARP-family setup are copied in with a backup and receipt (see **Existing saves** below). The backend and trainer are unchanged from r4.
 
 Release 1.3.1-r4 added standalone ports of [VODKA v0.7.3](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3) stability and performance fixes on the same LARP base:
@@ -60,6 +70,9 @@ All screenshots are captured in game with ProjectMandy; no game assets are inclu
 
 ![Mandy on a rooftop above a canal](assets/screenshots/mandy-rooftop-canal.png)
 *Rooftop above the canal after a flight and landing.*
+
+![Lucia in the Colossus superhero suit](assets/screenshots/colossus-suit.png)
+*The Colossus superhero suit, put on from the trainer's Wardrobe / Costumes page.*
 
 ## Requirements
 

@@ -69,6 +69,21 @@ mip reads (from iPixzl) and a fence wait that no longer starts device creation.
 VODKA changes not listed are not imported. Exact paths, exclusions and checks
 are in runtime/docs/patches/vodka-073-*-20261214.json.
 
+Release 1.3.1-r7 adds standalone ports of VODKA v0.7.4-v0.7.6 fixes (tag
+v0.7.6), likewise adapted rather than imported wholesale: scoped card-copy
+barriers and rain guards, immediate staged-view retirement (BUZZARDGTA),
+optional command allocator retirement (DevilRange), GPU memory guards
+(Vikitore11, HombaGay420), FidelityFX device-loss guards and small community
+fixes (HombaGay420, fantastic-candy), Alt+Enter fullscreen hardening and memory
+telemetry from Beer-by-Foxhound (readmet3xt-lab, GPL-3.0-or-later), audio
+placement and power-throttling changes (VODKA #416), sharded XMem and
+DirectStorage indexes (fantastic-candy, hodenbaer), a DirectStorage resource
+retry (Elijah-J), the opt-in Rain Fix (kGierek, based on KetcappDev's MIT
+Larp Universal Rain Fix; its notice is in runtime/engines/larp/NOTICE.md),
+SGD5 decoder reuse (fantastic-candy), spatial audio logging (hodenbaer), the
+high-address allocation hint fix (60un) and heap-free crash reports. Exact
+paths, exclusions and checks are in runtime/docs/patches/vodka076-*-20261215.json.
+
 The narrow LARP runtime adapters exported under adapters/larp are original
 ProjectMandy GPL-3.0-or-later startup/input-boundary modules. Their canonical
 source paths and hashes are recorded in the source export receipt. They do not

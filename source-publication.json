@@ -43,15 +43,15 @@
       "source": "LICENSE"
     },
     {
-      "bytes": 7280,
+      "bytes": 8334,
       "path": "NOTICE.txt",
-      "sha256": "83b490eba7c4621d157915f86727b91dc96f52c81c35b0ffd9d69b9de92b6fe5",
+      "sha256": "5062d862ecbe7f2870463a9f224a009a10c0bbc2667f7245deea827a8bcee4c6",
       "source": "NOTICE.txt"
     },
     {
-      "bytes": 21215,
+      "bytes": 22762,
       "path": "README.md",
-      "sha256": "4309fd4c636052f6637d7cd67a1c8d9347cede75448351a5bc3c6d21d3bb7e95",
+      "sha256": "3a8fa380ad7f4a53607f23ea8622aaebdb958448b5f577686cb963b861bd0425",
       "source": "README.md"
     },
     {
@@ -3599,7 +3599,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "280011e0738e0f19d4ef3326b2f2660b27bb2cea",
+  "source_commit": "904f0c007e1babce7ab5d3b9269e651d01984308",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }
