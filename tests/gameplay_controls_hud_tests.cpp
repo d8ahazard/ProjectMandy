@@ -161,7 +161,8 @@ int main(){try{
  auto bindings=KeyboardBindings::defaults();std::string why;check(bindings.get(KeyboardAction::Dash)==static_cast<std::uint32_t>('Y')&&bindings.get(KeyboardAction::Grab)==static_cast<std::uint32_t>('O'));
  check(!bindings.rebind("sandbox.key.dash",'F',why)&&why.find("stays with the game")!=std::string::npos);
  check(bindings.rebind("sandbox.key.dash",'O',why)==false);
- check(bindings.rebind("sandbox.key.dash",0x77,why)&&bindings.get(KeyboardAction::Dash)==0x77&&bindings.caption("sandbox.key.dash")=="F8");
+ for(auto vk:{0x73,0x77,0x79,0xdb,0xdd,0xbf})check(!bindings.rebind("sandbox.key.dash",vk,why));
+ check(bindings.rebind("sandbox.key.dash",0xbc,why)&&bindings.get(KeyboardAction::Dash)==0xbc&&bindings.caption("sandbox.key.dash")==",");
  const auto animal_actions=pick({F::AnimalCombat,F::AnimalCharge});check(animal_actions.size()==2);
  check(animal_actions[0].action==hash("INPUT_MELEE_ATTACK")&&animal_actions[0].label.key==0x71e0000b);
  check(animal_actions[1].action==hash("INPUT_FRONTEND_RB")&&animal_actions[1].additional_actions[0]==hash("INPUT_FRONTEND_CANCEL")&&animal_actions[1].label.key==0x71e0000a&&animal_actions[1].label.process==1);

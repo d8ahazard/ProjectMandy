@@ -28,14 +28,32 @@ public:
         if(!e||!blocked().empty()||!native_->available("DOES_ENTITY_EXIST")||!native_->available("GET_ENTITY_COORDS"))return {true,{}};
         if(!(native_->call("DOES_ENTITY_EXIST",{e.lo,e.hi})[0]&255))return {true,{}};
         const auto position=slot_value<Vec3>(native_->call("GET_ENTITY_COORDS",{e.lo,e.hi,1}));
-        return {true,sandbox_position(position)?std::optional<Vec3>{position}:std::nullopt};
+        const float reach=native_->available("GET_ENTITY_MODEL")?extent(native_->call("GET_ENTITY_MODEL",{e.lo,e.hi})[0]):0.f;
+        return {true,sandbox_position(position)?std::optional<Vec3>{position}:std::nullopt,reach};
     }
     std::optional<SandboxSubject> inspect(Entity e)override{return sandbox_.inspect(e);}
+    float extent(std::uint64_t model)override {
+        if(!native_||!model||!native_->available("GET_MODEL_DIMENSIONS"))return 0;
+        if(const auto known=extents_.find(model);known!=extents_.end())return known->second;
+        // The result writes aligned 16-byte vectors; each has its own canaries.
+        struct alignas(16) Vector {float v[4]{};std::uint64_t guard[2]{0x718293a4b5c6d7e8ull,0x1928374655aabbccull};};
+        Vector low,high;float value=0;
+        try{
+            native_->call("GET_MODEL_DIMENSIONS",{model,reinterpret_cast<std::uintptr_t>(low.v),reinterpret_cast<std::uintptr_t>(high.v)});
+            const auto intact=[](const Vector& x){return x.guard[0]==0x718293a4b5c6d7e8ull&&x.guard[1]==0x1928374655aabbccull;};
+            if(intact(low)&&intact(high)){
+                const float dx=(high.v[0]-low.v[0])*.5f,dy=(high.v[1]-low.v[1])*.5f,dz=(high.v[2]-low.v[2])*.5f,radius=std::sqrt(dx*dx+dy*dy+dz*dz);
+                if(std::isfinite(radius)&&radius>0)value=std::min(radius,40.f);
+            }
+        }catch(...){value=0;}
+        if(extents_.size()>=4096)extents_.clear();
+        extents_.emplace(model,value);return value;
+    }
     bool permitted(const SandboxSubject& s)override{return sandbox_.blast_permitted(s);}
     std::string reason()const override{return sandbox_.target_reason();}
     PhysicsPreparationResult prepare(const SandboxSubject& s,std::uint64_t now,std::uint64_t correlation)override{return sandbox_.prepare_blast(s,now,correlation);}
     SandboxSubmission submit(const SandboxSubject& s,Vec3 v)override{const auto result=sandbox_.submit_blast_velocity(s,v);if(result==SandboxSubmission::Submitted&&contact_)contact_->submit(s.entity,s.model,s.process);return result;}
     SandboxSubmission submit_slam(const SandboxSubject& s,Vec3 v)override{const auto result=sandbox_.submit_slam_velocity(s,v);if(result==SandboxSubmission::Submitted&&contact_)contact_->submit(s.entity,s.model,s.process);return result;}
-private:PowerContact* contact_{};NativeSandboxPort& sandbox_;const HostApi* api_;NativePort* native_;
+private:PowerContact* contact_{};NativeSandboxPort& sandbox_;const HostApi* api_;NativePort* native_;std::unordered_map<std::uint64_t,float> extents_;
 };
 }

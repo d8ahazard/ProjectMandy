@@ -30,7 +30,7 @@ impl Bootstrap {
             ("PROJECTMANDY_BACKEND", OsString::from("larp")),
             (
                 "PROJECTMANDY_RUNTIME",
-                data.join("app/bin/larp.exe").into_os_string(),
+                data.join("app/bin/ProjectMandy.exe").into_os_string(),
             ),
             (
                 "PROJECTMANDY_LAUNCH_HELPER",
@@ -128,7 +128,7 @@ fn storage_root(data: &Path, local: Option<&Path>, explicit: Option<&Path>, save
 mod tests {
     use super::*;
     fn exe(folder: &str) -> PathBuf {
-        std::env::temp_dir().join(folder).join("ProjectMandy.exe")
+        std::env::temp_dir().join(folder).join("ProjectMandy_Launcher.exe")
     }
     fn state() -> PathBuf { std::env::temp_dir().join("Shared ProjectMandy user data") }
     fn value(plan: &Bootstrap, name: &str) -> PathBuf {
@@ -148,7 +148,7 @@ mod tests {
         .unwrap();
         assert_eq!(plan.data, app.parent().unwrap().join("Data"));
         for (name, relative) in [
-            ("PROJECTMANDY_RUNTIME", "app/bin/larp.exe"),
+            ("PROJECTMANDY_RUNTIME", "app/bin/ProjectMandy.exe"),
             ("PROJECTMANDY_LAUNCH_HELPER", "tools/pm_larp_backend.py"),
             ("PROJECTMANDY_PYTHON", "python-runtime/python.exe"),
             ("PROJECTMANDY_LAUNCHER_ASSET_DIR", "app/launcher-assets"),

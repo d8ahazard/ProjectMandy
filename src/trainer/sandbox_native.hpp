@@ -175,6 +175,9 @@ public:
         if(subject.collision_disabled&&!can_prepare_prop(subject))return "This entity's collision is already disabled and qualified prop activation is unavailable";
         return {};
     }
+    bool entity_gone(Entity entity)override {
+        return base_ready()&&entity&&has({"DOES_ENTITY_EXIST"})&&!(port_.call("DOES_ENTITY_EXIST",{entity.lo,entity.hi})[0]&255);
+    }
     void release_state(const SandboxSubject& subject)override {
         if(freeze_owner_&&same_freeze_subject(subject))freeze_owner_.reset();
     }

@@ -77,7 +77,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         stack.enter_context(mock.patch.object(handoff,'ProgressPublisher'))
         stack.enter_context(mock.patch.object(handoff,'staged_counts',return_value=dict(wardrobe=7,models=3,weapons=2,vehicles=4,armor=0)))
         stack.enter_context(mock.patch.object(handoff,'wait_installed',side_effect=lambda *_,**__:self.events.append('installed')))
-        stack.enter_context(mock.patch.object(handoff,'release_installed',side_effect=lambda *_,**__:self.events.append('released')))
+        stack.enter_context(mock.patch.object(handoff,'release_staged',side_effect=lambda *_,**__:self.events.append('released')))
         stack.enter_context(mock.patch.object(handoff,'authorize_install_only',side_effect=lambda *_,**__:self.events.append('install-only')))
         self.snapshot=stack.enter_context(mock.patch.object(metadata,'read_only_prepare',side_effect=lambda *_,**__:self.events.append('snapshot') or {}))
         stack.enter_context(mock.patch.object(metadata,'wait_prepared',side_effect=lambda *_:self.events.append('acknowledged')))
@@ -93,7 +93,7 @@ class SingleProcessLaunchTests(unittest.TestCase):
         selected=starts[0][2]
         self.assertEqual(selected['data'],profile['data']);self.assertFalse(selected['auto_start'])
         self.assertEqual([e for e in self.events if isinstance(e,str)],
-            ['pipeline-ready','qualify','prepare','snapshot','acknowledged','finalize','stage','service','continue','installed','released'])
+            ['pipeline-ready','qualify','prepare','snapshot','acknowledged','finalize','stage','service','continue','released','installed'])
         self.assertEqual(self.events.count('qualify'),1)
         self.assertEqual(self.snapshot.call_args.kwargs['catalog_mode'],'installation')
         self.assertTrue(result['single_process']);self.assertEqual(len(result['receipts']),1)
@@ -149,16 +149,17 @@ class SingleProcessLaunchTests(unittest.TestCase):
         self.assertFalse(any('"stage":"launch","state":"ready"' in m for m in self.messages))
         for name in ('terminate','kill','wait'):getattr(self.child,name).assert_not_called()
 
-    def test_pending_native_install_never_releases_or_restarts(self):
+    def test_pending_native_install_keeps_gameplay_released_and_never_restarts(self):
         profile=self.fixture();self.patches();self.cache_probe.return_value=True
-        with mock.patch.object(handoff,'wait_installed',side_effect=TimeoutError('installation still pending')),\
-                mock.patch.object(handoff,'release_installed')as release:
-            with self.assertRaisesRegex(TimeoutError,'pending'):
-                backend.session(profile,self.root/'pending',starter=self.start,
-                    catalog_preparer=lambda selected,**_:(selected,{'mode':'installation'}),emit=lambda *_,**__:None)
-        release.assert_not_called();self.assertEqual(self.events.count('install-only'),1)
+        with mock.patch.object(handoff,'wait_installed',side_effect=TimeoutError('installation still pending')):
+            backend.session(profile,self.root/'pending',starter=self.start,
+                catalog_preparer=lambda selected,**_:(selected,{'mode':'installation'}),emit=lambda *_,**__:None)
+        self.assertEqual(self.events.count('install-only'),1);self.assertEqual(self.events.count('released'),1)
+        self.assertEqual(self.receipt['catalog_installation']['state'],'failed')
+        self.assertIn('pending',self.receipt['catalog_installation']['reason'])
         self.assertEqual(len([event for event in self.events if isinstance(event,tuple)]),1)
         self.assertNotIn('snapshot',self.events)
+        for name in ('terminate','kill','wait'):getattr(self.child,name).assert_not_called()
 
     def test_corrupt_warm_generation_cannot_fall_back_to_runtime_discovery(self):
         profile=self.fixture();self.patches();self.cache_probe.return_value=True

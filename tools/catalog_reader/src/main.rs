@@ -11,6 +11,7 @@ const FAMILY_MAGIC: [[u8; 4]; 7] = [
     [0x50,0x4f,0x86,0x5e], [0x44,0xab,0x24,0x6f], [0xfb,0x4b,0xf4,0x3f], [0xaa,0x38,0xaa,0x57]];
 // Format identities, not item keys or recovered catalog data.
 const CATALOG_SCHEMAS:&[u32]=&[0xf795e8ba,0xbc92474a,0xd9660a3b,0xe59aa857,0xeb66d086];
+const VEHICLE_SCHEMAS:&[u32]=&[0xe59aa857,0xd9660a3b];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ScanPolicy { Full, MetadataFirst }
@@ -150,13 +151,20 @@ fn walk_entries(archive:&Archive<'_>,crypto:&CryptoContext,root:&str,path:&str,d
                             let res=resource::Resource{sys:raw.clone(),gfx:Vec::new(),gfx_base:0};
                             meta7a::Meta::parse(&res).and_then(|m|{
                                 text_bank=m.blocks.iter().any(|&(kind,_,_)|kind==0xa8478889);
-                                CATALOG_SCHEMAS.iter().any(|h|m.structs.contains_key(h)).then(||json!({"root":m.root_block().and_then(|(h,o)|m.object(h,o,0)),"schema":m.schema()}))
+                                // Definitions can sit in blocks the root never references.
+                                CATALOG_SCHEMAS.iter().any(|h|m.structs.contains_key(h)).then(||{
+                                    let objects=VEHICLE_SCHEMAS.iter().filter_map(|&h|{
+                                        let rows:Vec<Value>=m.objects(h).into_iter().take(4096).filter_map(|o|m.object(h,o,0)).collect();
+                                        (!rows.is_empty()).then(||(format!("{h:08x}"),Value::Array(rows)))
+                                    }).collect::<serde_json::Map<_,_>>();
+                                    json!({"root":m.root_block().and_then(|(h,o)|m.object(h,o,0)),"schema":m.schema(),"objects":objects})
+                                })
                             })
                         }else{None};
                         row["metadata_examined"]=true.into();row["catalog_family"]=decoded.is_some().into();
                         if decoded.is_some()||text_bank||["rbf","xml"].contains(&kind){fs::write(output.join(&name),&raw)?;row["payload"]=name.clone().into();}
                         if let Some(mut decoded)=decoded{
-                            if decoded.get("root").is_some_and(|v|!v.is_null()){if let Some(object)=decoded.as_object_mut(){object.remove("objects");}}
+                            if kind=="psin"&&decoded.get("root").is_some_and(|v|!v.is_null()){if let Some(object)=decoded.as_object_mut(){object.remove("objects");}}
                             let typed=format!("{name}.json");fs::write(output.join(&typed),serde_json::to_vec(&decoded)?)?;row["typed"]=typed.into();
                         }}
                     Err(error)=>{blockers.push(format!("{root}:{id}: {error}"));row["error"]=error.to_string().into();}

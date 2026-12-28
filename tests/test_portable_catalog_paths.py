@@ -25,7 +25,7 @@ class PortableCatalogPaths(unittest.TestCase):
             target = self.data / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)
-        (self.data.parent / 'ProjectMandy.exe').write_bytes(b'invented frontend')
+        (self.data.parent / 'ProjectMandy_Launcher.exe').write_bytes(b'invented frontend')
         self.manifest = self.data / 'portable-manifest.json'
         self.manifest.write_text(json.dumps({'schema': 'ProjectMandy.PrivatePortable', 'version': 2}))
         state = self.root / 'LocalAppData' / 'ProjectMandy'
@@ -124,7 +124,7 @@ else:
             self.assert_rejected()
 
     def test_top_level_application_required(self):
-        (self.data.parent / 'ProjectMandy.exe').unlink()
+        (self.data.parent / 'ProjectMandy_Launcher.exe').unlink()
         self.assert_rejected()
 
 

@@ -49,6 +49,34 @@ class LicensedPreparation(unittest.TestCase):
         self.assertEqual(table['natives']['INVENTED_NATIVE']['confidence'],'invented-not-live-verified')
         again,calls=self.prepare(fetch=AssertionError('network should not be needed'))
         self.assertTrue(again['reused']);self.assertTrue(again['metadata_cache_reused']);self.assertEqual(calls,0)
+    def test_unavailable_origin_uses_exact_pinned_files_and_cache(self):
+        raw=json.dumps(self.table).encode()
+        calls=[]
+        def mirror(request,timeout):
+            url=request.full_url
+            calls.append(url)
+            if url.startswith(binding.LICENSED_BASE):
+                raise urllib.error.HTTPError(url,404,'missing',{},None)
+            self.assertTrue(url.startswith(binding.LICENSED_MIRRORS[0]))
+            return Response(url,self.license if url.endswith('/LICENSE') else raw)
+        first,_=self.prepare(fetch=mirror)
+        self.assertTrue(first['appearance_ready'])
+        self.assertEqual(calls,[u for source in (binding.LICENSED_TABLE_URL,binding.LICENSED_LICENSE_URL)
+                                for u in (source,source.replace(binding.LICENSED_BASE,binding.LICENSED_MIRRORS[0]))])
+        self.assertTrue(self.prepare(fetch=AssertionError('unexpected fetch'))[0]['metadata_cache_reused'])
+
+    def test_mirror_cannot_redirect_or_supply_changed_data(self):
+        for redirect,reason in [(True,'redirected'),(False,'checksum')]:
+            calls=[]
+            def bad(request,timeout):
+                url=request.full_url
+                calls.append(url)
+                if url.startswith(binding.LICENSED_BASE):
+                    raise urllib.error.HTTPError(url,404,'missing',{},None)
+                return Response('https://example.invalid/' if redirect else url,b'changed')
+            with self.assertRaisesRegex(ValueError,reason):self.prepare(fetch=bad)
+            self.assertEqual(len(calls),2)
+
     def test_http_error_does_not_publish_session_table(self):
         with self.assertRaisesRegex(ValueError,'download failed'):
             self.prepare(fetch=urllib.error.HTTPError(binding.LICENSED_TABLE_URL,503,'offline',{},None))

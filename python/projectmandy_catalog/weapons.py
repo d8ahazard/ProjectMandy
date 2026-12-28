@@ -20,8 +20,8 @@ def joaat(text):
 GROUPS = {joaat('group_'+name): label for name, label in (
     ('pistol','Pistols'), ('revolver','Revolvers'), ('smg','SMGs'), ('rifle','Rifles'),
     ('mg','Machine guns'), ('shotgun','Shotguns'), ('sniper','Sniper rifles'),
-    ('heavy','Launchers & heavy'), ('melee','Melee'), ('thrown','Throwables'),
-    ('petrolcan','Special'), ('fireextinguisher','Special'))}
+    ('heavy','Machine guns'), ('launcher','Launchers'), ('melee','Melee'), ('thrown','Explosives'),
+    ('stungun','Stun guns'), ('petrolcan','Special'), ('fireextinguisher','Special'))}
 
 
 def collect(document, source):
@@ -70,8 +70,11 @@ def resolve(records, labels):
             for part_set in part_sets:
                 for record in by_key[part_set]:
                     if record['node'].get('_struct')!='5ad6772f': continue
-                    for slot in record['node'].get('d566f590',[]):
-                        if slot.get('5cceffc2')!=joaat('root'): continue
+                    slots=record['node'].get('d566f590',[])
+                    # Melee part sets name their only base slot `frame` instead of `root`.
+                    base=joaat('root') if any(slot.get('5cceffc2')==joaat('root') for slot in slots) else joaat('frame')
+                    for slot in slots:
+                        if slot.get('5cceffc2')!=base: continue
                         for option in slot.get('c87176c1',[]):
                             if option.get('86c3d806') is not None: continue
                             for model in by_key[option.get('cac8083d')]:

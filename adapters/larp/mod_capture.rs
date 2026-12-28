@@ -66,7 +66,6 @@ pub(super) fn mode() -> Capture {
 
 #[cfg(not(windows))]
 pub(super) fn mode() -> Capture { Capture::Released }
-pub(super) fn active() -> bool { mode() != Capture::Released }
 
 #[cfg(test)]
 mod tests {
@@ -106,7 +105,7 @@ mod tests {
             fn GetCurrentProcessId() -> u32;
             fn GetTickCount64() -> u64;
         }
-        assert!(!super::active());
+        assert!(!(super::mode() != super::Capture::Released));
         // SAFETY: test publisher names this test process only and owns its view.
         unsafe {
             let name: Vec<u16> = format!("Local\\ProjectMandy.InputCapture.v1.{}", GetCurrentProcessId())
@@ -117,11 +116,11 @@ mod tests {
             assert!(!view.is_null());
             let deadline = &*(view as *const AtomicU64);
             deadline.store(GetTickCount64() + 1000, Ordering::Release);
-            assert!(super::active());
+            assert!((super::mode() != super::Capture::Released));
             deadline.store(GetTickCount64() + 6000, Ordering::Release);
-            assert!(!super::active());
+            assert!(!(super::mode() != super::Capture::Released));
             deadline.store(0, Ordering::Release);
-            assert!(!super::active());
+            assert!(!(super::mode() != super::Capture::Released));
             assert_ne!(UnmapViewOfFile(view), 0);
             assert_ne!(CloseHandle(handle), 0);
         }

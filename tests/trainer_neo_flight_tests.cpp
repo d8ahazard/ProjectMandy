@@ -1,4 +1,5 @@
 #include "../src/trainer/neo_flight.hpp"
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -17,6 +18,9 @@ struct Port:NeoFlightPort {
     SuperJumpSubmission gravity(Entity actor,bool on)override{check(actor.lo==1&&actor.hi==2,"gravity binds the flying actor");gravity_writes.push_back(on);return gravity_answer;}
     SuperJumpSubmission drive(const SuperJumpState& s,Vec3 v)override{check(super_jump_same(s,state),"drive binds the flying actor");drives.push_back(v);return answer;}
     bool owner_tick()override{return owner;}
+    unsigned holds{},poses{};
+    void hold_locomotion()override{++holds;}
+    void pose(Entity actor)override{check(actor.lo==1&&actor.hi==2,"pose binds the flying actor");++poses;}
     SuperJumpSubmission place(Entity actor,Vec3 to)override{check(actor.lo==1&&actor.hi==2,"placement binds the flying actor");places.push_back(to);if(follow&&place_answer==SuperJumpSubmission::Submitted)at=to;return place_answer;}
 };
 void fly(NeoFlightController& c,std::uint64_t& t,std::uint64_t until,NeoFlightInput input,Port& p,bool owner_every_other=true){
@@ -59,11 +63,23 @@ void owner_safety(){
     check(!p.drives.empty(),"velocity is still written between owner callbacks");
     p.follow=false;fly(c,t,4000,{1,0,false,false,false},p);
     check(c.flying(),"a blocked player keeps flying");
+    check(c.note().find("blocked")!=std::string::npos,"the flight report counts blocked steps");
     const auto& g=p.places.back();check(std::hypot(g.x-p.at.x,g.y-p.at.y,g.z-p.at.z)<=NeoFlightController::max_lag+1,"the goal never runs far ahead of a blocked player");
     p.follow=true;p.place_answer=SuperJumpSubmission::Unknown;p.owner=true;c.advance(t+=10,true,{});
     check(!c.flying()&&p.gravity_writes.back(),"an uncertain placement stops flight and restores gravity");
     p.place_answer=SuperJumpSubmission::NotSubmitted;c.press(t+=1000,true);c.press(t+=50,true);p.owner=true;c.advance(t+=10,true,{});
     check(c.flying(),"a refused placement is not fatal");
+}
+void body_state(){
+    Port p;NeoFlightController c(p);c.set_enabled(true);
+    c.press(0,true);c.press(100,true);check(c.flying()&&p.poses==1,"takeoff sets the flight pose once");
+    std::uint64_t t=110;fly(c,t,2110,{1,0,false,false,false},p);
+    check(p.holds>=200&&p.poses==1,"the game's own locomotion is held on every callback while flying");
+    const auto offs=std::count(p.gravity_writes.begin(),p.gravity_writes.end(),false);check(offs>=4&&offs<=6,"gravity stays off by restating it twice a second");
+    p.state.ragdoll=true;c.advance(t+=30,true,{});check(!c.flying()&&p.gravity_writes.back(),"a knocked-down player ends flight at once and gets gravity back");
+    const auto holds=p.holds;c.advance(t+=30,true,{});check(p.holds==holds,"locomotion is released once flight ends");
+    p.state.ragdoll=false;c.press(t+=1000,true);c.press(t+=50,true);p.gravity_answer=SuperJumpSubmission::Unknown;fly(c,t,t+600,{},p);
+    check(!c.flying(),"an uncertain gravity restatement ends flight");
 }
 void takeoff_and_landing(){
     Port p;p.above=.3f;NeoFlightController c(p);c.set_enabled(true);
@@ -86,9 +102,26 @@ void takeoff_and_landing(){
     p.throws=false;p.gravity_answer=SuperJumpSubmission::NotSubmitted;c.press(t+=1000,true);check(!c.press(t+=50,true)&&!c.flying(),"refused gravity write does not fly");
     p.gravity_answer=SuperJumpSubmission::Submitted;c.press(t+=1000,true);c.press(t+=50,true);c.set_enabled(false);check(!c.flying()&&p.gravity_writes.back(),"turning flight off lands");
 }
+void carried(){
+    Port p;NeoFlightController c(p);
+    check(c.carry(0,{3,0,20})&&c.carrying()&&c.flying(),"a carry starts the mover even with flight switched off");
+    std::uint64_t t=10;fly(c,t,1500,{0,-1,false,true,false},p);
+    check(p.drives.back().z>19&&p.drives.back().x>2.9f&&std::abs(p.drives.back().y)<.1f,"a carry holds its own velocity and ignores the stick");
+    check(p.at.z>30+20&&!p.places.empty(),"owner placements carry the player up");
+    check(!c.carry(t,{0,0,-4})||c.carrying(),"a carry can be retargeted");
+    c.end_carry("jump released");check(!c.flying()&&p.gravity_writes.back()&&c.note().find("jump released")!=std::string::npos,"ending a carry lands the player with gravity back");
+    c.set_enabled(true);c.press(t+=1000,true);c.press(t+=50,true);check(c.flying()&&!c.carrying()&&!c.carry(t,{0,0,20}),"a carry never takes over the player's own flight");
+    c.press(t+=1000,true);c.press(t+=50,true);check(!c.flying(),"flight ends");
+    check(c.carry(t+=100,{0,0,20}),"carry again");c.press(t+=1000,true);check(c.press(t+=50,true)&&c.flying()&&!c.carrying(),"a double press during a carry takes over as normal flight");
+    c.press(t+=1000,true);c.press(t+=50,true);
+    p.above=6;check(c.carry(t+=100,{0,0,-4})&&c.carrying(),"a landing carry starts above the ground");
+    fly(c,t,t+800,{},p);check(c.carrying()&&p.drives.back().z<-2,"the landing carry descends at walking pace");
+    p.above=1;fly(c,t,t+100,{},p);check(!c.flying()&&p.gravity_writes.back(),"the landing carry hands back near the ground");
+    c.set_enabled(false);check(c.carry(t+=100,{0,0,20}),"carry while off");c.set_enabled(true);c.set_enabled(false);check(c.carrying(),"switching flight off does not drop a carry");
+}
 }
 int main(){
-    try{double_press();steering();owner_safety();takeoff_and_landing();}
+    try{double_press();steering();owner_safety();body_state();takeoff_and_landing();carried();}
     catch(const std::exception& e){std::cerr<<"FAILED: "<<e.what()<<"\n";return 1;}
     std::cout<<checks<<" Neo flight checks passed\n";return 0;
 }

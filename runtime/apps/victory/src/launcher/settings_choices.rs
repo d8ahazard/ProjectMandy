@@ -5,22 +5,22 @@ pub(super) const CONSOLES:&[&str]=&["Series X (default)", "Series S (lower memor
 // Preserve existing saved indices; append new choices.
 pub(super) const RESOLUTIONS:&[&str]=&["Game default","1920x1080","2560x1440","3840x2160","1280x720","1664x936","3440x1440","5120x1440"];
 pub(super) const UPSCALERS:&[&str]=&["Automatic","Off (game scaler)","DLAA (native anti-aliasing)","Quality","Balanced","Performance","Ultra quality","Ultra performance"];
-pub(super) const GENERATION:&[&str]=&["Automatic","Off","2x","3x","4x","5x","6x"];
+pub(super) const GENERATION:&[&str]=&["Automatic","Off","2x","3x","4x"];
 pub(super) const CHARACTERS:&[&str]=&["Unchanged","Lucia (original)","Mandy","Vicki (experimental)"];
 pub(super) const INPUTS:&[&str]=&["Automatic","Auto","Mouse & keyboard","Controller"];
 pub(super) const PROMPTS:&[&str]=&["Automatic","Auto","Keyboard keys","Xbox buttons","PlayStation buttons"];
 pub(super) const FRAME_RATES:&[&str]=&["Game default","30","40","60"];
-pub(super) const GENERATORS:&[&str]=&["Automatic","NVIDIA DLSS","AMD FSR","MVFG","DittoSR"];
+pub(super) const GENERATORS:&[&str]=&["Automatic","NVIDIA DLSS","AMD FSR","Intel XeSS"];
 pub(super) const KEYS:&[&str]=&["console","resolution","dlss","framegen","input","prompts","frame_rate","frame_generator"];
 const VALUES:&[&[&str]]=&[
     &["","series-s","series-x"],
     &["","1920x1080","2560x1440","3840x2160","1280x720","1664x936","3440x1440","5120x1440"],
     &["","off","dlaa","quality","balanced","performance","ultra_quality","ultra_performance"],
-    &["","off","2x","3x","4x","5x","6x"],
+    &["","off","2x","3x","4x"],
     &["","auto","mnk","pad"],
     &["","auto","keys","xbox","playstation"],
     &["","30","40","60"],
-    &["","dlss","fsr","mvfg","ditto"],
+    &["","dlss","fsr","xess"],
 ];
 pub(super) fn typed(picks:[usize;8])->Result<BTreeMap<&'static str,&'static str>,String>{
     let mut out=BTreeMap::new();
@@ -56,7 +56,7 @@ pub(super) fn json(values:&BTreeMap<String,String>)->String{
         assert_eq!(v["dlss"],"dlaa");assert_eq!(v["framegen"],"2x");assert_eq!(v["input"],"mnk");
         assert_eq!(v["prompts"],"keys");assert_eq!(v["frame_rate"],"60");assert_eq!(v["frame_generator"],"dlss");
     }
-    #[test]fn high_multipliers_and_bad_indices_are_explicit(){assert_eq!(typed([0,0,0,6,0,0,0,0]).unwrap()["framegen"],"6x");assert!(typed([3,0,0,0,0,0,0,0]).is_err());}
+    #[test]fn high_multipliers_and_bad_indices_are_explicit(){assert!(typed([0,0,0,6,0,0,0,0]).is_err());assert!(typed([3,0,0,0,0,0,0,0]).is_err());}
     #[test]fn labels_and_values_stay_aligned(){
         for (labels,values) in [CONSOLES,RESOLUTIONS,UPSCALERS,GENERATION,INPUTS,PROMPTS,FRAME_RATES,GENERATORS].iter().zip(VALUES){assert_eq!(labels.len(),values.len());}
         assert_eq!(index("input","mnk"),Some(2));assert_eq!(index("dlss","dlaa"),Some(2));

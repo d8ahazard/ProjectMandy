@@ -25,8 +25,9 @@ beside the game folder, `data` folders beside any `larp.exe`, `vodka.exe` or
 `darner.exe` (including packaged `Larp\bin\larp.exe` with `Larp\data`), and
 earlier ProjectMandy storage: `%LOCALAPPDATA%\ProjectMandy`, `PROJECTMANDY_DATA_DIR`,
 configured `state_root`/`data_directory`, data folders recorded by earlier
-sessions, and old portable packages (`ProjectMandy.exe` with `Data\state` or a
-configured `state_root`). Executables are searched in Desktop, Downloads,
+sessions, and other portable packages (`ProjectMandy_Launcher.exe`, the earlier
+top-level `ProjectMandy.exe`, or the runtime `Data\app\bin\ProjectMandy.exe`,
+with `Data\state` or a configured `state_root`). Executables are searched in Desktop, Downloads,
 Documents, Games, Program Files, beside the game folder and on fixed drives two
 or three folders deep, for at most a few seconds. Links and junctions are not
 followed. A nested `7952987A\7952987A` is listed as its own profile. Only

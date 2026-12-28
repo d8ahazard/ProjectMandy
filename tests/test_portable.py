@@ -74,7 +74,7 @@ class PortableTests(unittest.TestCase):
         return {'components':[{'name':'invented-distribution','license':'invented-test-license','redistributable':True,
             'notice':{'path':str(notice),'sha256':launcher.digest(notice)},
             'source':{'url':'https://example.invalid/source/1234567','revision':'1234567'},
-            'payloads':['app/bin','identity','payload','python-runtime','ProjectMandy.exe']}]}
+            'payloads':['app/bin','identity','payload','python-runtime','ProjectMandy_Launcher.exe']}]}
 
     def assemble_public(self,review=None,**kwargs):
         import types
@@ -85,7 +85,7 @@ class PortableTests(unittest.TestCase):
 
     def test_public_package_is_one_app_data_with_notices_and_no_private_inputs(self):
         manifest=self.assemble_public()
-        self.assertEqual(set(p.name for p in self.bundle.iterdir()),{'ProjectMandy.exe','Data'})
+        self.assertEqual(set(p.name for p in self.bundle.iterdir()),{'ProjectMandy_Launcher.exe','Data'})
         self.assertEqual(manifest['schema'],'ProjectMandy.Portable');self.assertEqual(manifest['release_version'],'v1.3.0')
         self.assertEqual(manifest['native_bindings_policy'],'licensed-scripthook-db-v1')
         self.assertEqual(manifest['private_inputs'],{});self.assertFalse((self.bundle/'Data/setup').exists())
@@ -105,7 +105,7 @@ class PortableTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'metadata-only schema'):self.assemble()
 
     def test_public_package_requires_reviewed_binary_coverage(self):
-        review=self.public_inputs();review['components'][0]['payloads']=['ProjectMandy.exe']
+        review=self.public_inputs();review['components'][0]['payloads']=['ProjectMandy_Launcher.exe']
         with self.assertRaisesRegex(ValueError,'lacks reviewed license/source coverage'):self.assemble_public(review)
 
     def test_product_revision_is_separate_from_backend_and_validated_before_copy(self):
@@ -217,7 +217,7 @@ class PortableTests(unittest.TestCase):
         self.assertNotEqual(first['runtime_sha256'],second['runtime_sha256'])
         self.assertEqual(launcher.load(after['profile'])['cache'],str(cache))
         self.assertEqual(marker.read_bytes(),b'invented cached entry')
-        (self.bundle/'Data/app/bin/larp.exe').write_bytes(b'tampered runtime')
+        (self.bundle/'Data/app/bin/ProjectMandy.exe').write_bytes(b'tampered runtime')
         with self.assertRaises(ValueError):launcher.verify(self.bundle)
 
     def test_translated_policy_cannot_relabel_a_bundled_pack(self):
@@ -240,7 +240,7 @@ class PortableTests(unittest.TestCase):
         moved=self.root/'another extracted folder';self.bundle.rename(moved)
         spec=launcher.prepare(moved)
         generated=launcher.load(spec['profile'])
-        self.assertEqual(Path(generated['engine']['path']),moved/'Data/app/bin/larp.exe')
+        self.assertEqual(Path(generated['engine']['path']),moved/'Data/app/bin/ProjectMandy.exe')
         self.assertEqual(Path(generated['data']),self.root/'state/game-data')
         self.assertEqual(Path(spec['environment']['PYTHONPYCACHEPREFIX']),self.root/'state/python-bytecode')
         self.assertEqual(Path(generated['projectmandy_addon']['home']).parent.parent,Path(spec['profile']).parent)
@@ -248,7 +248,7 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(launcher.load(moved/'Data/portable-settings.json')['game_directory'],str(self.game))
 
     def test_modified_binary_refused(self):
-        self.assemble();(self.bundle/'Data/app/bin/larp.exe').write_bytes(b'changed')
+        self.assemble();(self.bundle/'Data/app/bin/ProjectMandy.exe').write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError,'payload changed'):launcher.prepare(self.bundle)
 
     def test_installation_reader_is_portable_and_no_index_is_bundled(self):
@@ -351,7 +351,7 @@ class PortableTests(unittest.TestCase):
     def test_new_defaults_one_app_and_shared_local_app_data(self):
         result=builder.assemble(source=self.source,profile=self.profile_path,frontend=self.front,python_home=self.runtime,
             output=self.bundle,assembly_commit='synthetic',config_overrides=self.config)
-        self.assertEqual({p.name for p in self.bundle.iterdir()},{'ProjectMandy.exe','Data'})
+        self.assertEqual({p.name for p in self.bundle.iterdir()},{'ProjectMandy_Launcher.exe','Data'})
         self.assertEqual(result['version'],2)
         config=launcher.load(self.bundle/'Data/portable-settings.json')
         self.assertEqual(config['game_directory'],'');self.assertEqual(config['state_root'],'')
@@ -363,7 +363,7 @@ class PortableTests(unittest.TestCase):
         spec=launcher.prepare(moved/'Data',game_directory=str(self.game),emit_notice=False)
         profile=launcher.load(spec['profile']);state=self.root/'LocalAppData/ProjectMandy'
         self.assertEqual(Path(profile['data']),state/'game-data')
-        self.assertEqual(Path(spec['frontend']),moved/'ProjectMandy.exe')
+        self.assertEqual(Path(spec['frontend']),moved/'ProjectMandy_Launcher.exe')
         self.assertTrue(profile['allow_owned_home_migration'])
         self.assertIn(str(state),profile['cache']);self.assertEqual(launcher.verify(moved),launcher.verify(moved/'Data'))
         launcher.verify(moved) # New mutable files must not invalidate payload verification.
@@ -437,8 +437,34 @@ class PortableTests(unittest.TestCase):
             builder.assemble(source=self.source,profile=self.profile_path,frontend=self.front,python_home=self.runtime,
                 output=self.bundle,assembly_commit='synthetic',private_inputs={'native_bindings':str(wrong)})
         other=self.root/'other';self.bundle=other;self.assemble()
-        (self.bundle/'ProjectMandy.exe').write_bytes(b'changed')
+        (self.bundle/'ProjectMandy_Launcher.exe').write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError,'frontend'):launcher.verify(self.bundle)
+
+    def test_frontend_and_runtime_names_are_distinct_full_paths(self):
+        self.assemble();data=self.bundle/'Data'
+        self.assertTrue((self.bundle/'ProjectMandy_Launcher.exe').is_file())
+        self.assertEqual((data/'app/bin/ProjectMandy.exe').read_bytes(),b'invented executable')
+        self.assertFalse((self.bundle/'ProjectMandy.exe').exists());self.assertFalse((data/'app/bin/larp.exe').exists())
+        path=data/'portable-manifest.json';manifest=launcher.load(path)
+        self.assertEqual(manifest['frontend']['path'],'ProjectMandy_Launcher.exe')
+        for name in ('app/bin/ProjectMandy.exe','Data/app/bin/ProjectMandy.exe','ProjectMandy.exe'):
+            launcher.write(path,dict(manifest,frontend=dict(manifest['frontend'],path=name)))
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,'frontend'):launcher.verify(self.bundle)
+
+    def test_pre_rename_package_still_verifies_and_launches(self):
+        self.assemble();data=self.bundle/'Data'
+        (self.bundle/'ProjectMandy_Launcher.exe').rename(self.bundle/'ProjectMandy.exe')
+        (data/'app/bin/ProjectMandy.exe').rename(data/'app/bin/larp.exe')
+        path=data/'portable-manifest.json';manifest=launcher.load(path)
+        manifest['frontend']['path']='ProjectMandy.exe'
+        for row in manifest['files']:
+            if row['path']=='app/bin/ProjectMandy.exe':row['path']='app/bin/larp.exe'
+        launcher.write(path,manifest)
+        launcher.verify(self.bundle)
+        spec=launcher.prepare(self.bundle,emit_notice=False);profile=launcher.load(spec['profile'])
+        self.assertEqual(Path(spec['frontend']),self.bundle/'ProjectMandy.exe')
+        self.assertEqual(Path(profile['engine']['path']),data/'app/bin/larp.exe')
+        self.assertEqual(spec['environment']['PROJECTMANDY_RUNTIME'],str(data/'app/bin/larp.exe'))
 
     def test_one_storage_override_drives_every_generated_location(self):
         self.assemble()

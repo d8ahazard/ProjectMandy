@@ -29,6 +29,7 @@
 #include "camera_aim.hpp"
 #include "reticle_vehicle_entry.hpp"
 #include "nearby_doors.hpp"
+#include "body_shape_native.hpp"
 #include "force_blast_native.hpp"
 #include "force_slam.hpp"
 #include "power_crime.hpp"
@@ -72,6 +73,7 @@
 #include "composition_session.hpp"
 #include "clothing_leaf_port.hpp"
 #include "feature_qualification.hpp"
+#include "police_observation.hpp"
 #include "armor_runtime.hpp"
 #include "runtime_status.hpp"
 #include "startup_catalog_gate.hpp"
@@ -86,6 +88,10 @@
 namespace {
 using namespace mandy;
 const HostApi* host{};
+bool host_settings_open();
+DWORD focused_process();
+std::atomic<bool> runtime_settings{},runtime_in_vehicle{};
+std::atomic<std::uint64_t> drive_until{};
 char module_anchor;
 MenuInput menu_input;InputCapturePublisher input_capture;
 MenuLayout menu_layout;std::uint64_t layout_save_due{};
@@ -111,7 +117,7 @@ std::filesystem::path home;
 std::unique_ptr<HostPort> native;
 std::unique_ptr<Trainer> trainer;
 std::atomic<bool> trainer_input_ready{};
-bool launch_catalog_required{},launch_catalog_install_attempted{},launch_catalog_install_failed{};
+bool launch_catalog_required{},launch_catalog_install_attempted{},launch_catalog_install_failed{},launch_catalog_release_refused{};
 bool launch_catalog_ack_written{},launch_catalog_released{};
 StartupCatalogInputGate launch_catalog_inputs;
 StartupCatalogGate launch_catalog_state{StartupCatalogGate::Ready};
@@ -132,6 +138,7 @@ std::optional<PowerIdentity> power_identity_snapshot;
 std::unique_ptr<StoryPowerProtection> story_power_protection;
 std::unique_ptr<NativeVehicleHopPort> vehicle_hop_port;std::unique_ptr<VehicleHopController> vehicle_hop_controller;
 std::unique_ptr<NativePlayerRecreationPort> player_transform_port;std::unique_ptr<PlayerTransformController> player_transform_controller;
+std::unique_ptr<BodyShape> body_shape;
 std::unique_ptr<NativeAnimalLoadout> animal_loadout;
 std::unique_ptr<AnimalAttack> animal_attack;
 std::unique_ptr<AnimalCombat> animal_combat;
@@ -151,7 +158,10 @@ std::string hint_profile_status{"Built-in hint table"},hint_live_text;std::vecto
 std::vector<std::string> hint_states,hint_codes;
 std::unique_ptr<NativePromptReadback> native_prompt_readback;std::map<std::uint32_t,NativePromptPresentation> hint_presentation;
 KeyboardBindings keyboard_bindings{KeyboardBindings::defaults()};
-std::string keyboard_rebind_row;bool keyboard_rebind_block{};
+std::string keyboard_rebind_row;
+// The window thread supplies one key. Only the script thread edits bindings or the trainer.
+std::atomic<bool> waiting_for_rebind{},keyboard_rebind_block{};
+std::atomic<std::uint32_t> rebind_key{};
 std::unique_ptr<AnimalIntimidation> animal_intimidation;
 std::unique_ptr<AnimalAttackTarget> animal_attack_target;
 std::unique_ptr<ReticleTravel> reticle_travel;
@@ -178,6 +188,7 @@ bool animal_loadout_queued{};std::string animal_loadout_notice{"No compatible lo
 
 std::uint64_t vehicle_hop_resume_at{},player_transform_resume_at{},force_blast_resume_at{},sandbox_resume_at{};
 DiagnosticActionLease diagnostic_action_lease;
+mandy::PoliceObservation police_observation;
 bool diagnostic_hold_dispatch{};
 bool physical_power_dispatch{},held_power_physical_dispatch{};ReticleChainIntent reticle_chain_intent;
 struct PhysicalPowerDispatchScope {
@@ -213,8 +224,9 @@ std::set<std::pair<std::uint64_t,std::uint64_t>> sandbox_owned_entities;
 std::atomic<bool> sandbox_input_capture{};std::uint64_t sandbox_process_token{},sandbox_spawn_sequence{};
 std::unique_ptr<OutfitPreview> preview;
 ReplacementProfile selected_replacement=default_mandy_profile();
-bool replacement_redirect{},replacement_startup_pending{},replacement_startup_redirect{},replacement_startup_dispatch{};
+bool replacement_redirect{},replacement_startup_pending{},replacement_startup_redirect{},replacement_startup_dispatch{},replacement_startup_watch{},replacement_startup_retried{};
 std::uint64_t replacement_startup_until{},replacement_startup_poll{},replacement_startup_stable{};
+enum class PowerCarry {None,Climb,Landing};PowerCarry power_carry{};std::uint64_t power_carry_held_at{},power_carry_until{};
 bool keep_selected_look{}; // Requested policy, distinct from qualified native readback.
 CompositionSession replacement_outfit_baseline; // First actual wardrobe before this subject's replacement.
 Entity replacement_startup_player{};
@@ -416,6 +428,22 @@ bool wardrobe_candidate_current(){
     ScopedPhaseTiming timing(wardrobe_receipt_timing.parse);
     return appearance_wardrobe_candidate(receipt,pid,timestamp,build);
 }
+bool story_read(std::uint64_t address,void* out,std::size_t size){SIZE_T count{};return address>=0x10000&&size&&ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),out,size,&count)!=0&&count==size;}
+// Isolated SEH frame: no objects with destructors may live here.
+bool story_exchange(std::uint64_t address,const void* expected,const void* desired,std::size_t size){
+    if(address<0x10000||!size||size>16)return false;
+    __try{if(std::memcmp(reinterpret_cast<const void*>(address),expected,size)!=0)return false;std::memcpy(reinterpret_cast<void*>(address),desired,size);return std::memcmp(reinterpret_cast<const void*>(address),desired,size)==0;}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+bool story_writable(std::uint64_t address,std::size_t size){
+    if(address<0x10000||!size||address>UINT64_MAX-size)return false;
+    for(std::uint64_t at=address;at<address+size;){
+        MEMORY_BASIC_INFORMATION page{};if(!VirtualQuery(reinterpret_cast<const void*>(at),&page,sizeof(page)))return false;
+        if(page.State!=MEM_COMMIT||(page.Type!=MEM_PRIVATE&&page.Type!=MEM_MAPPED)||(page.Protect!=PAGE_READWRITE&&page.Protect!=PAGE_WRITECOPY))return false;
+        const auto next=reinterpret_cast<std::uint64_t>(page.BaseAddress)+page.RegionSize;if(next<=at)return false;at=next;
+    }
+    return true;
+}
 void poll_feature_files(){
     if(!trainer||trainer->features().active()||trainer->owned_armor().active())return;
     // The initial read-only snapshot may arrive while F4 is already open.
@@ -429,12 +457,25 @@ void poll_feature_files(){
             log(std::string("Feature catalogue ")+(loaded?"loaded: ":"refused: ")+trainer->features().message());
         }
     }
-    const auto receipt=read_feature_receipt(home/L"feature_qualification.json");if(receipt==feature_receipt_text)return;feature_receipt_text=receipt;feature_qualification={};trainer->update_control_qualification(false,false);trainer->update_cheat_capabilities({});
+    const auto receipt=read_feature_receipt(home/L"feature_qualification.json");if(receipt==feature_receipt_text)return;feature_receipt_text=receipt;feature_qualification={};trainer->update_control_qualification(false,false);
+    trainer->update_clock_qualification(false);
+    trainer->update_weather_type_qualification(false,false);trainer->update_classic_qualification({});trainer->update_story_qualification({});trainer->update_cheat_capabilities({});
+    trainer->live_money().qualify({});trainer->live_heat().qualify(false);
     if(!host||!host->game_build)return;const auto parsed=feature_process_receipt(receipt,GetCurrentProcessId(),process_creation_token(),host->game_build());if(!parsed.valid){log("Feature process qualification absent/refused; no thunk prepared");return;}
-    feature_qualification=parsed.features;trainer->update_control_qualification(parsed.features.player_damage_verified,parsed.features.weather_verified);feature_qualification.item_wrapper_verified=false;feature_qualification.vehicle_wrapper_verified=false;
+    feature_qualification=parsed.features;
+    trainer->update_clock_qualification(parsed.features.native_profile_verified&&parsed.features.runtime_clock_verified);
+    trainer->update_control_qualification(parsed.features.player_damage_verified,parsed.features.weather_verified);trainer->update_weather_type_qualification(parsed.features.weather_type_verified,parsed.features.weather_freeze_verified);feature_qualification.item_wrapper_verified=false;feature_qualification.vehicle_wrapper_verified=false;
+    {const auto& f=parsed.features;const bool p=f.native_profile_verified;trainer->update_classic_qualification({p&&f.classic_body_verified,p&&f.classic_ignore_verified,p&&f.classic_wanted_verified,p&&f.classic_vehicle_verified,p&&f.classic_fuel_verified,p&&f.classic_nokey_verified,p&&f.classic_world_verified,p&&f.classic_clear_verified,p&&f.classic_precip_verified});}
+    trainer->configure_story_memory({parsed.features.title_base,story_read,story_exchange,story_writable});trainer->update_story_qualification({parsed.features.criminal_profile_verified,parsed.features.relationship_verified,parsed.features.training_levels_verified});
+    trainer->configure_mission_scripts(read_file(home/L"mission-scripts.private.txt"),[]{
+        return feature_qualification.native_profile_verified&&host&&host->is_blocked&&!host->is_blocked()
+            &&!host_settings_open()&&focused_process()==GetCurrentProcessId();
+    });
+    trainer->update_vehicle_mods_qualification({parsed.features.native_profile_verified&&parsed.features.vehicle_mods_verified,parsed.features.native_profile_verified&&parsed.features.vehicle_presets_verified,parsed.features.native_profile_verified&&parsed.features.vehicle_nitrous_verified});
     trainer->update_cheat_capabilities({parsed.features.native_profile_verified&&parsed.features.no_reload_verified,parsed.features.native_profile_verified&&parsed.features.stamina_verified,parsed.features.native_profile_verified&&parsed.features.weapon_ammo_verified&&parsed.features.weapon_selection_verified});
     wchar_t value[4]{};const bool vehicle=GetEnvironmentVariableW(L"SHVI_EXPERIMENTAL_VEHICLE",value,4)==1&&value[0]==L'1';
     value[0]=0;const bool experimental=GetEnvironmentVariableW(L"PROJECT_MANDY_EXPERIMENTAL",value,4)==1&&value[0]==L'1';
+    trainer->live_money().qualify({experimental&&parsed.features.wallet_verified,experimental&&parsed.features.wallet_pay_verified,experimental&&parsed.features.wallet_bank_verified});trainer->live_heat().qualify(experimental&&parsed.features.heat_records_verified);
     if(parsed.features.item_wrapper_verified&&experimental){auto module=GetModuleHandleW(L"ProjectMandyHost.dll");using Capability=std::uint32_t(*)();using Prepare=std::uint32_t(*)(std::uint64_t);auto capability=module?reinterpret_cast<Capability>(GetProcAddress(module,"pm_item_thunk_capability")):nullptr;auto prepare=module?reinterpret_cast<Prepare>(GetProcAddress(module,"pm_item_thunk_prepare")):nullptr;
         if(capability&&prepare&&capability()==1){feature_qualification.item_wrapper_offset=prepare(parsed.program);feature_qualification.item_wrapper_verified=feature_qualification.item_wrapper_offset!=0;}
     }
@@ -450,6 +491,32 @@ void poll_feature_files(){
             if(offset){feature_qualification.player_handoff_vm_offset=offset;feature_qualification.player_handoff_vm_program=parsed.program;feature_qualification.player_handoff_vm_verified=true;}}
     }
     log("Feature profile loaded; item_adapter="+std::to_string(feature_qualification.item_wrapper_verified)+" offset="+std::to_string(feature_qualification.item_wrapper_offset)+" vehicle="+std::to_string(feature_qualification.vehicle_wrapper_verified));
+}
+// Live money and heat run in ProjectMandyHost.dll, which signature-checks and
+// SEH-guards every game call; the trainer only reaches its exports.
+template<class T> T live_host_export(const char* name){const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");return module?reinterpret_cast<T>(GetProcAddress(module,name)):nullptr;}
+void configure_live_money_heat(){
+    constexpr int unsupported=static_cast<int>(WalletResult::Unsupported);
+    LiveMoneyPort money;
+    money.capability=[]{const auto fn=live_host_export<std::uint32_t(*)()>("pm_wallet_capability");return fn?fn():0u;};
+    money.balances=[](WalletBalances& out){const auto fn=live_host_export<int(*)(std::int64_t*)>("pm_wallet_balances");if(!fn)return unsupported;std::int64_t v[4]{};const int r=fn(v);out={v[0],v[1],v[2],v[3]};return r;};
+    money.cash=[](bool absolute,std::int64_t value,std::int64_t& before,std::int64_t& after){const auto fn=live_host_export<int(*)(std::uint32_t,std::int64_t,std::int64_t*,std::int64_t*)>("pm_wallet_cash");return fn?fn(absolute?1u:0u,value,&before,&after):unsupported;};
+    money.pay_cash=[](std::int64_t amount,std::int64_t& before,std::int64_t& paid){const auto fn=live_host_export<int(*)(std::int64_t,std::int64_t*,std::int64_t*)>("pm_wallet_pay_cash");return fn?fn(amount,&before,&paid):unsupported;};
+    money.pay_bank=[](std::int64_t amount,std::int64_t& before,std::int64_t& paid){const auto fn=live_host_export<int(*)(std::int64_t,std::int64_t*,std::int64_t*)>("pm_wallet_pay_bank");return fn?fn(amount,&before,&paid):unsupported;};
+    // The host resolves the local player's inventory; while playing as another
+    // body that would be someone else's wallet.
+    money.blocked=[]()->std::string{
+        if(!player_transform_port||!native)return {};const auto& original=player_transform_port->original_player();if(!original)return {};
+        const auto player=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
+        return player.lo==original->actor.lo&&player.hi==original->actor.hi?std::string{}:std::string("Live money follows your story character; return to your own body first");
+    };
+    trainer->live_money().configure(std::move(money));
+    LiveHeatPort heat;
+    heat.capability=[]{const auto fn=live_host_export<std::uint32_t(*)()>("pm_heat_capability");return fn?fn():0u;};
+    heat.request=[](HeatOp op,std::uint32_t mask){const auto fn=live_host_export<int(*)(std::uint32_t,std::uint32_t)>("pm_heat_request");return fn?fn(static_cast<std::uint32_t>(op),mask):2;};
+    heat.step=[](std::uint64_t budget){if(const auto fn=live_host_export<void(*)(std::uint64_t)>("pm_heat_step"))fn(budget);};
+    heat.status=[](HeatStatus& out){const auto fn=live_host_export<std::uint32_t(*)(HeatStatus*,std::uint32_t)>("pm_heat_status");return fn&&fn(&out,sizeof(out))==sizeof(out);};
+    trainer->live_heat().configure(std::move(heat));
 }
 bool feature_work_active(){return trainer->vehicle_control_pending()||trainer->features().active()||trainer->weapon_selection_pending()||trainer->owned_armor().active()||trainer->armor_profile().active();}
 void begin_feature_job(const std::string& action,bool activated,bool accepted,bool was_busy){
@@ -677,6 +744,9 @@ GarmentSubmission body_detail_submit(Entity target,std::uint64_t low,std::uint32
 }
 bool appearance_busy_without_persistence() {return (replacement_reacquisition&&replacement_reacquisition->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held()))||(player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions())||(npc_wardrobe&&npc_wardrobe->session())||(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))||mandy_preflight_active||preview->active()||selective->active()||(garments&&garments->active())||(body_detail&&body_detail->active())||(wardrobe_flow&&wardrobe_flow->active())||(composition_controller&&(composition_controller->active()||composition_controller->lease_held()));}
 bool appearance_busy(){return (sandbox_controller&&sandbox_controller->active())||appearance_busy_without_persistence()||(persistence&&persistence->held());}
+// Telekinesis owns only its target, so the player's movement powers check the
+// sandbox mode separately instead of through appearance_busy().
+bool movement_busy(){return appearance_busy_without_persistence()||(persistence&&persistence->held());}
 AppearanceIntentFunctions intent_functions(){
     AppearanceIntentFunctions out;const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");if(!module)return out;
     out.capability=reinterpret_cast<decltype(out.capability)>(GetProcAddress(module,"pm_appearance_intent_capability"));
@@ -1048,6 +1118,7 @@ void advance_replacement_startup(std::uint64_t now){
     const auto result=trainer->activate(selected_replacement.id=="vicki"?"replacement.preserve.vicki":"mandy.keepclothes");
     replacement_startup_dispatch=false;
     log("Startup replacement one-shot: "+result.message);
+    replacement_startup_watch=result.ok;
     if(!result.ok)replacement_startup_redirect=false;
 }
 void advance_watch(std::uint64_t) {
@@ -1249,19 +1320,21 @@ void publish_catalog_installation(bool installed){
     }
     launch_catalog_ack_written=true;
 }
+// The launcher releases gameplay once catalogs are staged, without waiting for
+// this install, so a failed install must still hand input back to the player.
 void poll_catalog_release(){
-    if(!launch_catalog_required||launch_catalog_released||!launch_catalog_install_attempted||launch_catalog_install_failed||!launch_catalog_ack_written)return;
+    if(!launch_catalog_required||launch_catalog_released||launch_catalog_release_refused||!(launch_catalog_install_attempted||launch_catalog_install_failed))return;
     const auto release=startup_catalog_gate(read_file(launch_catalog_directory/L"release.json",4096),GetCurrentProcessId(),launch_catalog_nonce,"released");
     if(release==StartupCatalogGate::Pending)return;
-    if(release==StartupCatalogGate::Failed){launch_catalog_install_failed=true;launch_catalog_message="Catalog loading release failed or its launch identity differs";log(launch_catalog_message);return;}
+    if(release==StartupCatalogGate::Failed){launch_catalog_release_refused=launch_catalog_install_failed=true;launch_catalog_message="Catalog loading release failed or its launch identity differs";log(launch_catalog_message);return;}
     launch_catalog_released=true;menu_input.reset();sandbox_hotkeys.clear();sandbox_keyboard.clear();
     const bool open=launch_catalog_inputs.release();
     if(open){details_open=false;menu_search.end();trainer->show(true);menu_input.show(true,GetTickCount64());}
-    log("Catalog installation acknowledged; gameplay and trainer input released");
+    log(launch_catalog_install_failed?"Gameplay and trainer input released; item catalogs are unavailable this session":"Catalog installation acknowledged; gameplay and trainer input released");
 }
 void poll_launch_catalogs(){
     if(!trainer)return;
-    if(launch_catalog_install_attempted){poll_catalog_release();return;}
+    if(launch_catalog_install_attempted||launch_catalog_install_failed){poll_catalog_release();return;}
     if(launch_catalog_required&&!launch_catalog_nonce.empty()&&launch_catalog_directory.is_absolute()){
         const auto state=startup_catalog_gate(read_file(launch_catalog_directory/L"continue.json",4096),GetCurrentProcessId(),launch_catalog_nonce);
         if(state!=launch_catalog_state||launch_catalog_message.empty()){
@@ -1647,6 +1720,7 @@ json::Value status() {
     auto finite_value=[](float value)->json::Value{return std::isfinite(value)?json::Value(static_cast<double>(value)):json::Value{};};
     return json::Value::Object{{"name","Project Mandy"},{"version","0.1.0-local"},{"open",trainer->open()},
         {"diagnostic_action_lease",json::Value::Object{{"enabled",diagnostic_action_lease.enabled()},{"remaining_ms",static_cast<double>(diagnostic_action_lease.remaining(GetTickCount64()))}}},
+        {"police_observation",police_observation.snapshot()},
         {"sandbox_observation",sandbox_observer?sandbox_observer->json_snapshot():json::Value{}},
         {"target_probe",json::Value::Object{{"observed",probe.observed},{"guarded",probe.guarded},{"status",static_cast<int>(probe.status)},{"hit",static_cast<int>(probe.hit)},{"entity_lo",std::to_string(probe.entity.lo)},{"entity_hi",std::to_string(probe.entity.hi)},{"point",json::Value::Array{finite_value(probe.point.x),finite_value(probe.point.y),finite_value(probe.point.z)}},{"rejection",probe.rejection},
             {"rays_started",std::to_string(sandbox_port?sandbox_port->target_rays_started():0)},
@@ -1854,7 +1928,12 @@ void advance_clothing(std::uint64_t now){
         const bool recipe_done=!composition_controller->active()&&!composition_controller->lease_held()&&!composition_controller->recovery_pending();
         bool outgoing_done=!replacement_reacquisition||!replacement_reacquisition->held();
         if(recipe_done&&!outgoing_done){outgoing_done=replacement_reacquisition->release(now);if(!outgoing_done)mandy_clothes_message="Appearance recipe finished; draining the separately owned outgoing provider";}
-        if(recipe_done&&outgoing_done){mandy_clothes_verified=composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){replacement_verified_source_parts=replacement_source_parts;if(pending_replacement_profile)selected_replacement=*pending_replacement_profile;pending_replacement_profile.reset();if(persistence)persistence->replacement_profile(selected_replacement.model,selected_replacement.expected_descriptor(),replacement_source_parts);record_appearance_intent(keep_intent_epoch,keep_selected_look);if(keep_selected_look){const auto kept=keep_look_policy(true,false);trainer->set_message(kept.message);log(kept.message);}replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}}}
+        if(recipe_done&&outgoing_done){mandy_clothes_verified=composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){replacement_verified_source_parts=replacement_source_parts;if(pending_replacement_profile)selected_replacement=*pending_replacement_profile;pending_replacement_profile.reset();if(persistence)persistence->replacement_profile(selected_replacement.model,selected_replacement.expected_descriptor(),replacement_source_parts);record_appearance_intent(keep_intent_epoch,keep_selected_look);if(keep_selected_look){const auto kept=keep_look_policy(true,false);trainer->set_message(kept.message);log(kept.message);}replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}
+            // Right after catalogue release the world is still settling and the
+            // host can refuse before queueing anything; that one case is retried once.
+            if(std::exchange(replacement_startup_watch,false)&&!mandy_clothes_verified&&!replacement_startup_retried&&now<replacement_startup_until&&composition_controller->message()=="Whole-recipe replacement refused before enqueue"){
+                replacement_startup_retried=true;replacement_startup_pending=true;replacement_startup_poll=now+3000;replacement_startup_player={};
+                log("Startup replacement was refused before anything was queued; trying once more");}}}
     if(prior_mandy!=mandy_clothes_message){trainer->set_message(mandy_clothes_message);log(mandy_clothes_message);publish_ui(UiCommit::Status,status());}
     if(previous!=wardrobe_runtime_message()){trainer->set_message(wardrobe_runtime_message());log(wardrobe_runtime_message());publish_ui(UiCommit::Status,status());}
     if(wardrobe_gameplay_pending&&!wardrobe_runtime_active()&&!composition_controller->active()){
@@ -1977,6 +2056,12 @@ ActionResult ui_action(const json::Value& q) {
         const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
         if(!trainer->health_observation_matches(actor,field(*expected,"low"),field(*expected,"high"),field(*expected,"revision")))
             return {false,"Player changed since SDK observation; no health mutation was submitted"};
+    }
+    if(action=="activate"&&value=="tests.police.observe"){
+        const bool ok=police_observation.capture(*native,host,feature_qualification,GetTickCount64(),
+            diagnostic_action_lease.enabled()&&!trainer->open()&&!host_settings_open(),
+            [&](const char* id){return trainer->toggled(id);});
+        return {ok,police_observation.message()};
     }
     refresh_wardrobe_recovery_readiness();
     // Capability display work belongs to an actual UI request, not idle gameplay.
@@ -2134,7 +2219,7 @@ void poll_ui() {
         const auto previous_job=wardrobe_job_id;const bool feature_was_busy=feature_work_active();auto out=ui_action(q);trainer->set_message(out.message);const auto feature=field(q,"value");begin_feature_job(feature,field(q,"action")=="activate",out.ok,feature_was_busy);bool pending_action=(trainer->benchmark().active()&&feature=="benchmark.return")||(wardrobe_gameplay_pending&&(previous_job!=wardrobe_job_id||feature=="wardrobe.cancel"||feature=="wardrobe.reset"))||(body_detail->active()&&(feature=="mandy.bodyon"||feature=="mandy.bodyoff"||feature=="mandy.bodycancel"))||(trainer->owned_armor().active()&&feature=="armor.equip")||(trainer->armor_profile().active()&&feature=="armor.profile")||(trainer->weapon_selection_pending()&&feature.starts_with("weapons.select."))||(trainer->features().active()&&feature.starts_with("vehicle.select."))||(trainer->features().active()&&(feature=="weapons.give"||feature=="weapons.giveall"||feature=="weapons.audit"||feature=="weapons.replace"||feature=="weapons.equip"||feature=="weapons.setselectedammo"||feature=="weapons.cancel"||feature=="vehicle.spawn"||feature=="vehicle.cancel"));
         pending_action=pending_action||trainer->vehicle_control_pending()||(feature=="vehicle.hop"&&vehicle_hop_controller&&vehicle_hop_controller->active())||(feature=="player.refill_stamina"&&trainer->cheats().stamina_refill_pending())||(feature.starts_with("player.model.")&&feature!="player.model.status"&&feature!="player.model.recover"&&player_transform_controller&&player_transform_controller->active());
         pending_action=pending_action||((feature=="tests.spawn.target"||feature.starts_with("world.spawn."))&&sandbox_spawner&&sandbox_spawner->busy());
-        if(!out.ok||feature=="sandbox.observe")pending_action=false;
+        if(!out.ok||feature=="sandbox.observe"||feature=="tests.police.observe")pending_action=false;
         diagnostic_action_lease.grant(feature,out.ok&&field(q,"action")=="activate",GetTickCount64());
         publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",out.ok},{"pending",pending_action},{"completed",!pending_action},{"message",out.message},{"result",status()}});
         publish_ui(UiCommit::Status,status());
@@ -2232,6 +2317,7 @@ std::optional<std::uint32_t> current_owner_program(std::uint32_t uid){
     return read_script_owner_program([](std::uint64_t address,void* out,std::size_t size){SIZE_T read{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),out,size,&read)!=0&&read==size;},feature_qualification.title_base,uid);
 }
 bool host_settings_open(){
+    if(runtime_settings.load())return true;
     const auto window=GetForegroundWindow();DWORD pid{};
     if(!window||!GetWindowThreadProcessId(window,&pid)||pid!=GetCurrentProcessId())return false;
     return GetPropW(window,L"ProjectMandy.SettingsOpen")!=nullptr;
@@ -2567,18 +2653,35 @@ void update_native_control_hints_impl(std::uint64_t now){
 }
 void keyboard(std::uint32_t key,int is_down,void*) {
     if(!trainer_input_ready.load(std::memory_order_acquire))return;
-    if(!keyboard_rebind_row.empty()){
-        if(!trainer||!trainer->open()){keyboard_rebind_row.clear();keyboard_rebind_block=false;}
-        else if(is_down&&key==0x1b){keyboard_rebind_row.clear();keyboard_rebind_block=false;trainer->set_message("Key change cancelled");return;}
-        else if(keyboard_rebind_block){if(key==0x0d&&!is_down)keyboard_rebind_block=false;return;}
-        else if(is_down){std::string why;if(keyboard_bindings.rebind(keyboard_rebind_row,key,why)){apply_keyboard_bindings();if(!save_keyboard_bindings())why+=". The new key works now; saving it failed.";}trainer->set_message(why);keyboard_rebind_row.clear();return;}
-        else return;
+    const bool down=is_down!=0;
+    // Never turn an OS close shortcut into a trainer toggle.
+    if(down&&key==VK_F4&&(GetAsyncKeyState(VK_MENU)&0x8000))return;
+    if(down&&host_settings_open())return;
+    if(waiting_for_rebind.load()){
+        if(key==VK_RETURN&&!down)keyboard_rebind_block=false;
+        if(down&&(!keyboard_rebind_block.load()||key==VK_ESCAPE)){
+            std::uint32_t empty=0;rebind_key.compare_exchange_strong(empty,key);
+        }
+        if(!down)menu_input.keyboard(key,false,GetTickCount64());
+        return;
+    }
+    // Hold the owner of a key until release even if the modifier or seat changes.
+    static bool reserved_alert{},reserved_horn{};
+    if(key==VK_F11){
+        if(down&&(GetAsyncKeyState(VK_CONTROL)&0x8000))reserved_alert=true;
+        if(!down)reserved_alert=false;
+        if(reserved_alert)return;
+    }
+    if(key=='N'){
+        if(down&&runtime_in_vehicle.load())reserved_horn=true;
+        if(!down)reserved_horn=false;
+        if(reserved_horn&&!menu_search.active())return;
     }
     if(launch_catalog_inputs.keyboard(key,is_down!=0))return;
     // The native settings pane owns foreground input; releases still drain.
     const auto now=GetTickCount64();
     sandbox_keyboard.keyboard(key,is_down!=0);
-    if(sandbox_hotkeys.keyboard(key,is_down!=0,sandbox_hotkeys_enabled.load()&&!host_settings_open())){
+    if(sandbox_hotkeys.keyboard(key,is_down!=0,sandbox_hotkeys_enabled.load()&&!host_settings_open()&&!menu_input.blocks_game(now))){
         sandbox_last_pad=false;
         return;
     }
@@ -2587,7 +2690,6 @@ void keyboard(std::uint32_t key,int is_down,void*) {
         input_capture.publish(sandbox_input_capture.load()||native_input_mode.load()==2||native_menu_input.blocks_game(now),now,false,native_input_mode.load()==1&&native_menu_input.selective_capture());
         return;
     }
-    if(is_down&&host_settings_open()){input_capture.publish(menu_input.blocks_game(now),now,false);return;}
     if(key==0x73&&is_down)menu_search.end();
     if(menu_search.active()&&menu_search.keyboard(key,is_down!=0)){if(!is_down)menu_input.keyboard(key,false,now);input_capture.publish(true,now,false);return;}
     menu_input.keyboard(key,is_down!=0,now);
@@ -2648,9 +2750,9 @@ void draw() {
     const auto help=why.empty()?trainer->row_description(rows[at]):why;
     const auto explanation=menu_lines(help,74,2);
     for(std::size_t i=0;i<explanation.size();++i)text(explanation[i],x+.016f,foot+.009f+.026f*static_cast<float>(i),.25f,why.empty()?0xb5cdd4ff:0xe9b3aaff);
-    const auto result=menu_lines(menu_search.active()?"Search: "+trainer->search_query():trainer->last(),74,2);
+    const auto result=menu_lines(menu_search.active()&&!trainer->editing_amount()?"Search: "+trainer->search_query():trainer->last(),74,2);
     for(std::size_t i=0;i<result.size();++i)text(result[i],x+.016f,foot+.066f+.025f*static_cast<float>(i),.25f,0xe0d9eeff);
-    text(menu_search.active()?"TYPE to filter   ENTER Done   ESC Clear":"ARROWS Navigate / adjust   ENTER Select   Y Details",x+.016f,foot+.122f,.24f,0xc3b8d9ff);
+    text(trainer->editing_amount()?"Digits  ENTER Use amount   ESC Cancel":menu_search.active()?"TYPE to filter   ENTER Done   ESC Clear":"ARROWS Navigate / adjust   ENTER Select   Y Details",x+.016f,foot+.122f,.24f,0xc3b8d9ff);
     text(trainer->search_supported()?"/ Search   BACK Return   F4 Close   SHIFT+ARROWS Move":"BACK Return   F4 Close   SHIFT+ARROWS Move",x+.016f,foot+.149f,.23f,0xa8a0b8ff);
     const auto variants=trainer->variant_options();
     if(details_open||variants.size()>1){
@@ -2835,6 +2937,21 @@ void script(void*) {
     sandbox_process_token=process_creation_token();
     diagnostic_action_lease.enable(replacement_setting(L"PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE")==L"1");
     trainer->configure_world_profile([]{return feature_qualification.native_profile_verified;});
+    {
+        // Byte-verified game part functions live in ProjectMandyHost.dll.
+        auto proc=[](const char* name){const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");return module?GetProcAddress(module,name):nullptr;};
+        using List=int(*)(const void*,std::uint32_t*,std::uint32_t,std::uint32_t*);using SlotList=int(*)(const void*,std::uint32_t,std::uint32_t*,std::uint32_t,std::uint32_t*);
+        auto list=[](auto fn,std::vector<std::uint32_t>& out,auto&&... head){if(!fn)return 1;out.assign(1024,0);std::uint32_t count{};const int code=fn(head...,out.data(),1024u,&count);out.resize(code==0?(std::min)(count,1024u):0u);return code;};
+        VehicleModsHost vmods;
+        vmods.capability=[proc]{const auto fn=reinterpret_cast<std::uint32_t(*)()>(proc("pm_vehicle_mods_capability"));return fn?fn():0u;};
+        vmods.slots=[proc,list](Entity car,std::vector<std::uint32_t>& out){return list(reinterpret_cast<List>(proc("pm_vehicle_mods_slots")),out,static_cast<const void*>(&car));};
+        vmods.slot_parts=[proc,list](Entity car,std::uint32_t slot,std::vector<std::uint32_t>& out){return list(reinterpret_cast<SlotList>(proc("pm_vehicle_mods_slot_parts")),out,static_cast<const void*>(&car),slot);};
+        vmods.slot_item=[proc](Entity car,std::uint32_t slot,std::uint32_t& item){const auto fn=reinterpret_cast<int(*)(const void*,std::uint32_t,std::uint32_t*)>(proc("pm_vehicle_mods_slot_item"));return fn?fn(&car,slot,&item):1;};
+        vmods.kit=[proc](Entity car,std::uint32_t& kit){const auto fn=reinterpret_cast<int(*)(const void*,std::uint32_t*)>(proc("pm_vehicle_mods_kit"));return fn?fn(&car,&kit):1;};
+        vmods.add=[proc](Entity car,std::uint32_t item){const auto fn=reinterpret_cast<int(*)(const void*,std::uint32_t)>(proc("pm_vehicle_mods_add"));return fn?fn(&car,item):1;};
+        vmods.nitrous=[proc](Entity car,float& level,float& capacity){const auto fn=reinterpret_cast<int(*)(const void*,float*,float*)>(proc("pm_vehicle_mods_nitrous"));return fn?fn(&car,&level,&capacity):1;};
+        trainer->configure_vehicle_mods(std::move(vmods),[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;});
+    }
     sandbox_port=std::make_unique<NativeSandboxPort>(*native,host,[]{return sandbox_qualification_cache;},[](Entity entity){
         if(sandbox_owned_entities.contains({entity.lo,entity.hi}))return true;
         const auto vehicle=trainer->features().spawned_entity();return entity&&entity.lo==vehicle.lo&&entity.hi==vehicle.hi;
@@ -2933,6 +3050,23 @@ void script(void*) {
                 PlayerHandoffScheduleReceipt receipt;return poll&&poll(process,correlation,&receipt)==1?std::optional{receipt}:std::nullopt;
             }});
     player_transform_controller=std::make_unique<PlayerTransformController>(player_transform_port->hooks());
+    {
+        BodyShapeExports exports;
+        if(const auto module=GetModuleHandleW(L"ProjectMandyHost.dll")){
+            exports.capability=reinterpret_cast<decltype(exports.capability)>(GetProcAddress(module,"pm_body_shape_capability"));
+            exports.read=reinterpret_cast<decltype(exports.read)>(GetProcAddress(module,"pm_body_shape_read"));
+            exports.write=reinterpret_cast<decltype(exports.write)>(GetProcAddress(module,"pm_body_shape_write"));
+            exports.size_read=reinterpret_cast<decltype(exports.size_read)>(GetProcAddress(module,"pm_body_shape_size_read"));
+            exports.size_write=reinterpret_cast<decltype(exports.size_write)>(GetProcAddress(module,"pm_body_shape_size_write"));
+        }
+        body_shape=std::make_unique<BodyShape>(native_body_shape_backend(*native,exports,[]()->std::string{
+            wchar_t consent[4]{};if(GetEnvironmentVariableW(L"PROJECT_MANDY_EXPERIMENTAL",consent,4)!=1||consent[0]!=L'1')return "Body shape needs PROJECT_MANDY_EXPERIMENTAL=1 at launch";
+            if(!feature_qualification.native_profile_verified||!feature_qualification.body_shape_verified)return "Body shape is not qualified for this game process";
+            if(!host||!host->entity_ptr||(host->is_blocked&&host->is_blocked()))return "The host is not ready";
+            return {};
+        },[](Entity ped)->std::uint64_t{return host&&host->entity_ptr?reinterpret_cast<std::uintptr_t>(host->entity_ptr(&ped)):0;}));
+        trainer->configure_body_shape(body_shape.get());
+    }
     reticle_vehicle_entry=std::make_unique<ReticleVehicleEntry>(*native,[]{
         const bool ready=host&&host->is_blocked&&!host->is_blocked();
         return ReticleVehicleEntryQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.reticle_vehicle_entry_verified,ready,ready};
@@ -3034,6 +3168,7 @@ void script(void*) {
     force_blast_port=std::make_unique<NativeForceBlastPort>(*sandbox_port,host,native.get());
     power_contact=std::make_unique<PowerContact>(*native,[]{return PowerContactProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.power_contact_verified};});
     power_crime=std::make_unique<PowerCrime>(*native,[]{return PowerCrimeProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.power_crime_verified,trainer&&trainer->toggled("wanted.never")};});
+    configure_live_money_heat();
     trainer->configure_wanted_level([](unsigned desired)->ActionResult{
         if(!power_crime)return {false,"Wanted-level control unavailable"};const bool accepted=power_crime->request_level(next_power_pulse(),desired,GetTickCount64());return {accepted,power_crime->message()};
     },[]{return power_crime?power_crime->current_level():std::nullopt;},[]{return !feature_qualification.native_profile_verified||!feature_qualification.power_crime_verified?std::string("Wanted-level contract is unavailable"):power_crime&&power_crime->active()?std::string("One wanted request is awaiting readback"):std::string{};});
@@ -3192,10 +3327,28 @@ void script(void*) {
         if(diagnostic_camera_wake&&diagnostic_camera_wake->active())diagnostic_camera_wake->advance(GetTickCount64(),
             true,diagnostic_camera_motion_idle());
         if(host_settings_open()){menu_input.reset();menu_input.show(trainer->open(),GetTickCount64());}
+        if(waiting_for_rebind.load()){
+            const auto key=rebind_key.exchange(0);
+            if(!trainer->open()||host_settings_open()||key){
+                waiting_for_rebind=false;
+                std::string why="Key change cancelled";
+                if(trainer->open()&&!host_settings_open()&&key&&key!=VK_ESCAPE&&
+                   keyboard_bindings.rebind(keyboard_rebind_row,key,why)){
+                    apply_keyboard_bindings();
+                    if(!save_keyboard_bindings())why+=". The new key works now; saving it failed.";
+                }
+                trainer->set_message(why);keyboard_rebind_row.clear();
+            }
+        }
         const auto search_update=menu_search.take();
-        if(search_update.changed)trainer->search_items(search_update.text);
-        if(search_update.cancelled){trainer->search_items("");menu_search.end();}
-        if(search_update.submitted)menu_search.end();
+        if(trainer->editing_amount()){
+            if(search_update.changed||search_update.submitted||search_update.cancelled)
+                trainer->amount_input(search_update.text,search_update.submitted,search_update.cancelled);
+        }else{
+            if(search_update.changed)trainer->search_items(search_update.text);
+            if(search_update.cancelled)trainer->search_items("");
+        }
+        if(search_update.cancelled||search_update.submitted)menu_search.end();
         auto keys=menu_input.take(GetTickCount64());if(menu_search.active())keys&=Toggle;
         if(!native_trainer_enabled&&(keys&Toggle)){details_open=false;menu_search.end();trainer->show(!trainer->open());if(trainer->open()&&!wardrobe_gameplay_pending)trainer->update_wardrobe_caps(current_wardrobe_caps(trainer->wardrobe().source()));}
         if(trainer->open()){
@@ -3210,7 +3363,12 @@ void script(void*) {
             if(keys&Up){details_open=false;trainer->move(-1);}if(keys&Down){details_open=false;trainer->move(1);}
             if(keys&Left)trainer->adjust(-1);if(keys&Right)trainer->adjust(1);
             if((keys&Select)&&diagnostic_camera_wake&&diagnostic_camera_wake->active())trainer->set_message("Camera input cleanup is finishing; no competing action submitted");
-            else if(keys&Select){const auto id=trainer->rows()[trainer->cursor()].id;if(id.starts_with("sandbox.key.")){keyboard_rebind_row=id;keyboard_rebind_block=(GetAsyncKeyState(VK_RETURN)&0x8000)!=0;trainer->set_message("Press a new key. Esc cancels. F and other game keys stay with the game.");log(trainer->last());}else{const bool was_busy=feature_work_active();auto action=trainer->activate(id);begin_feature_job(id,true,action.ok,was_busy);log(action.message);}}
+            else if(keys&Select){const auto id=trainer->rows()[trainer->cursor()].id;if(id.starts_with("sandbox.key.")){keyboard_rebind_row=id;rebind_key=0;keyboard_rebind_block=(GetAsyncKeyState(VK_RETURN)&0x8000)!=0;waiting_for_rebind=true;trainer->set_message("Press a new key. Esc cancels. F and other game keys stay with the game.");log(trainer->last());}else{const bool was_busy=feature_work_active();auto action=trainer->activate(id);
+                if(id=="money.custom"&&action.ok&&trainer->editing_amount()){
+                    details_open=false;menu_input.reset();menu_input.show(true,GetTickCount64());
+                    menu_search.begin_amount((GetAsyncKeyState(VK_RETURN)&0x8000)!=0);
+                }
+                begin_feature_job(id,true,action.ok,was_busy);log(action.message);}}
             if(keys&MenuDetails){details_open=!details_open;if(details_open){const auto result=trainer->details_selected();log(result.message);}}
             if(keys&Back){if(details_open)details_open=false;else trainer->back();}
         }
@@ -3313,7 +3471,7 @@ void script(void*) {
                 sandbox_notice=human_jump?"Original jump input passed through; qualified super jump observes the takeoff":"Original jump/body action passed through; animal movement remains game-controlled";
                 sandbox_notice_until=now+3000;
             }else if(command==SandboxHotkeys::Dash){
-                const bool allowed=!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+                const bool allowed=!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
                 const auto dash=air_dash_controller?air_dash_controller->request(now,allowed):AirDashResult{false,"Air dash is unavailable",{}};
                 sandbox_notice=dash.message;sandbox_notice_until=now+4000;trainer->set_message(dash.message);log("Air dash: "+dash.message);
             }else if(command){
@@ -3353,13 +3511,14 @@ void script(void*) {
             const auto input=sandbox_keyboard.input();air_steering_controller->advance(now,{input.forward,input.right,input.up},allowed);
         }
         // Space (pad A) drives both powers: held at takeoff it climbs, each
-        // fresh press in the air dashes.
-        const bool jump_held=sandbox_pad_deadline.load()>now&&sandbox_hotkeys.button_held(SandboxHotkeys::PadA);
+        // fresh press in the air dashes. The runtime's Space-to-A mapping can
+        // drop out during a long hold, so the focused keyboard also counts.
+        const bool jump_held=sandbox_pad_deadline.load()>now&&(sandbox_hotkeys.button_held(SandboxHotkeys::PadA)||(focused_process()==GetCurrentProcessId()&&(GetAsyncKeyState(VK_SPACE)&0x8000)!=0));
         const bool jump_pressed=jump_held&&!jump_was_held;jump_was_held=jump_held;
         if(super_jump_controller&&super_jump_controller->enabled()&&!(neo_flight&&neo_flight->flying())){
             if(!trainer->toggled("settings.experimental"))super_jump_controller->set_enabled(false);
             DWORD foreground_pid{};foreground_pid=focused_process();
-            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
             super_jump_controller->set_speed(static_cast<float>(trainer->number("player.super_jump_speed")));
             super_jump_controller->set_max_rise(static_cast<float>(trainer->number("player.super_jump_hold")));
             if(super_jump_port){
@@ -3374,22 +3533,55 @@ void script(void*) {
         bool flight_press=false;
         if(neo_flight&&neo_flight_port){
             neo_flight->set_enabled(trainer->toggled("player.neo_flight")&&trainer->toggled("settings.experimental")&&super_jump_controller&&super_jump_controller->enabled()&&neo_flight_port->blocked().empty());
-            if(neo_flight->enabled()){
+            if(power_carry!=PowerCarry::None&&!neo_flight->carrying())power_carry=PowerCarry::None;
+            // The game's fall overrides speed and coordinate nudges sent to a
+            // jumping body; flight's owner placements hold it, so a held climb
+            // rides flight at the launch speed until jump is let go.
+            if(super_jump_controller&&super_jump_controller->rising()&&super_jump_port&&!neo_flight->flying()&&trainer->toggled("settings.experimental")&&neo_flight_port->blocked().empty()){
+                const auto run=super_jump_port->launch_carry();const float speed=super_jump_controller->speed();
+                super_jump_controller->stop_rise();
+                if(neo_flight->carry(now,{run.x,run.y,speed})){
+                    power_carry=PowerCarry::Climb;power_carry_held_at=now;power_carry_until=now+static_cast<std::uint64_t>(std::clamp(trainer->number("player.super_jump_hold"),0.0,10.0)*1000);
+                    log("Super jump: held climb carried at "+std::to_string(speed)+" m/s up, "+std::to_string(std::hypot(run.x,run.y))+" m/s along");
+                }else log("Super jump: held climb could not start; "+neo_flight->message());
+            }
+            if(power_carry==PowerCarry::Climb){
+                if(jump_held)power_carry_held_at=now;
+                if(now-power_carry_held_at>=120||now>=power_carry_until)neo_flight->end_carry(now>=power_carry_until?"hold limit reached":"jump released");
+            }
+            if(neo_flight->enabled()||neo_flight->flying()){
                 DWORD foreground_pid{};foreground_pid=focused_process();
-                const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+                const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
                 neo_flight->set_speed(static_cast<float>(trainer->number("player.flight_speed")));
                 neo_flight_port->set_mode(static_cast<int>(trainer->number("player.flight_mode")));
-                if(jump_pressed&&allowed){
+                if(jump_pressed&&allowed&&neo_flight->enabled()){
                     const bool climbing=super_jump_controller&&super_jump_controller->rising();
-                    flight_press=neo_flight->press(now,hint_flight||climbing||neo_flight->flying());
+                    // The hint state only follows the player while powers are
+                    // equipped; flight is a separate toggle, so read the body.
+                    bool airborne=hint_flight||climbing||neo_flight->flying();
+                    if(!airborne&&super_jump_port)try{if(const auto body=super_jump_port->current())airborne=super_jump_in_flight(*body)||body->falling||body->jumping;}catch(...){}
+                    flight_press=neo_flight->press(now,airborne);
                     if(flight_press&&neo_flight->flying()&&climbing)super_jump_controller->stop_rise();
                 }
                 NeoFlightInput input;
                 if(neo_flight->flying()&&allowed&&native->available("GET_CONTROL_NORMAL")){
-                    const auto axis=[](std::uint32_t action){const auto value=float_value(native->call("GET_CONTROL_NORMAL",{0,action})[0]);return std::isfinite(value)?std::clamp(value,-1.f,1.f):0.f;};
-                    // Action-name hashes: INPUT_MOVE_UD, INPUT_MOVE_LR, INPUT_DUCK, INPUT_SPRINT.
-                    input.forward=-axis(0xFDA83190u);input.right=axis(0x4D8FB4C1u);
-                    input.sink=axis(0xDB096B85u)>.5f;input.boost=axis(0x8FFC75D6u)>.5f;input.rise=jump_held&&!flight_press;
+                    // Flight disables these actions for the rest of each game frame
+                    // after reading them, so later callbacks in that frame reuse it.
+                    static std::uint64_t flight_frame=UINT64_MAX;static NeoFlightInput frame_input;
+                    const auto frame=native->available("GET_FRAME_COUNT")?native->call("GET_FRAME_COUNT",{})[0]&0xffffffffu:now;
+                    if(frame!=flight_frame){
+                        flight_frame=frame;
+                        const auto axis=[](std::uint32_t action){const auto value=float_value(native->call("GET_CONTROL_NORMAL",{0,action})[0]);return std::isfinite(value)?std::clamp(value,-1.f,1.f):0.f;};
+                        // Flight disables the on-foot actions every frame and a
+                        // disabled action reads zero, so the script mirrors of the
+                        // same pad controls (left stick, B, L3) carry the input.
+                        const auto stronger=[](float a,float b){return std::abs(a)>=std::abs(b)?a:b;};
+                        frame_input.forward=-stronger(axis(0xFDA83190u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_LEFT_AXIS_Y"))));
+                        frame_input.right=stronger(axis(0x4D8FB4C1u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_LEFT_AXIS_X"))));
+                        frame_input.sink=std::max(axis(0xDB096B85u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_RRIGHT"))))>.5f;
+                        frame_input.boost=std::max(axis(0x8FFC75D6u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_LS"))))>.5f;
+                    }
+                    input=frame_input;input.rise=jump_held&&!flight_press;
                 }
                 neo_flight->advance(now,allowed,input);
             }
@@ -3399,7 +3591,7 @@ void script(void*) {
         if(air_dash_controller&&air_dash_controller->enabled()){
             if(!trainer->toggled("settings.experimental"))air_dash_controller->set_enabled(false);
             DWORD foreground_pid{};foreground_pid=focused_process();
-            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
             air_dash_controller->set_max_dashes(static_cast<unsigned>(trainer->number("player.air_dash_count")));
             air_dash_controller->advance(now,allowed);
             if(jump_pressed&&hint_flight&&!(neo_flight&&neo_flight->enabled())&&(!super_jump_controller||!super_jump_controller->rising())){
@@ -3431,12 +3623,17 @@ void script(void*) {
                 }
                 // A fast fall ends in the game's hard-landing stumble. Close to
                 // the ground, slow the descent so it plays a normal landing.
+                // The game's fall ignores a speed write, so the last metres ride
+                // flight down at walking pace; flight hands back at landing height.
                 if(!landing_protection->active())landing_assisted=false;
                 else if(body&&!traveling&&!flying&&body->velocity.z<-9.f&&native->available("GET_ENTITY_HEIGHT_ABOVE_GROUND")&&native->available("SET_ENTITY_VELOCITY")){
                     const auto height=float_value(native->call("GET_ENTITY_HEIGHT_ABOVE_GROUND",{body->actor.lo,body->actor.hi,1})[0]);
                     if(std::isfinite(height)&&height>0&&height<3.f-body->velocity.z*.15f){
-                        native->call("SET_ENTITY_VELOCITY",{body->actor.lo,body->actor.hi,xy_slot(body->velocity),fslot(-4.f)});
-                        if(!landing_assisted){landing_assisted=true;log("Landing assist: slowed a "+std::to_string(body->velocity.z)+" m/s fall at "+std::to_string(height)+" m above ground");}
+                        const bool carried=neo_flight&&neo_flight_port&&neo_flight_port->blocked().empty()&&trainer->toggled("settings.experimental")&&
+                            neo_flight->carry(now,{body->velocity.x*.3f,body->velocity.y*.3f,-4.f});
+                        if(carried)power_carry=PowerCarry::Landing;
+                        else native->call("SET_ENTITY_VELOCITY",{body->actor.lo,body->actor.hi,xy_slot(body->velocity),fslot(-4.f)});
+                        if(!landing_assisted){landing_assisted=true;log("Landing assist: slowed a "+std::to_string(body->velocity.z)+" m/s fall at "+std::to_string(height)+" m above ground"+(carried?" on flight placements":""));}
                     }
                 }
             }
@@ -3614,7 +3811,12 @@ void script(void*) {
         const auto capture=sandbox_input_capture.load()||(native_trainer_enabled?(native_input_mode.load()==2||native_menu_input.blocks_game(now)):menu_input.blocks_game(now));
         const bool native_selective_capture=native_trainer_enabled&&native_input_mode.load()==1&&native_menu_input.selective_capture();
         input_capture.publish(capture,now,true,native_selective_capture);
-        if(capture&&!native_selective_capture)capture_menu_controls(*native);
+        const bool drive=capture&&!native_trainer_enabled&&trainer->open()&&trainer->toggled("settings.drive_in_menu")
+            &&!sandbox_input_capture.load()&&!menu_search.active()&&!trainer->editing_amount()&&!waiting_for_rebind.load()
+            &&!host_settings_open()&&focused_process()==GetCurrentProcessId()&&!launch_catalog_inputs.blocked()
+            &&runtime_in_vehicle.load()&&confirmed_menu_driver(*native,sq.native_profile_verified&&sq.reticle_vehicle_entry_verified);
+        drive_until=drive?now+100:0;
+        if(capture&&!native_selective_capture)capture_menu_controls(*native,drive);
         advance_replacement_startup(now);
         const auto previous_preview=preview->message();const bool was_active=preview->active();preview->advance(now);trainer->set_appearance_busy(appearance_busy());
         if(was_active&&!preview->active()){
@@ -3643,6 +3845,7 @@ void script(void*) {
         advance_watch(now);
         advance_persistence(now);
         advance_deferred_travel();
+        if(body_shape)body_shape->advance(movement_busy()||(player_transform_controller&&player_transform_controller->active()),static_cast<double>(now)/1000.0);
         const auto previous=trainer->last();trainer->advance(now);advance_native_menu_requests(now);advance_native_menu_commands();finish_read_only_wardrobe_timeout();finish_feature_job();finish_native_operation_owner();
         if(previous!=trainer->last()){log(trainer->last());publish_ui(UiCommit::Status,status());}
         if(now>=poll_at){poll_at=now+500;reply_outbox->flush();trainer->set_feature_transport_busy(reply_outbox->feature_pending());poll_launch_catalogs();poll_feature_files();poll_catalog_preparation();publish_trainer_stats();trainer->set_selective_capability(false);if(trainer->open()&&!wardrobe_gameplay_pending)trainer->update_wardrobe_caps(current_wardrobe_caps(trainer->wardrobe().source()));poll_research();poll_ui();}
@@ -3680,6 +3883,15 @@ extern "C" __declspec(dllexport) int pm_trainer_enqueue_v1(std::uint32_t id,std:
 extern "C" __declspec(dllexport) int pm_trainer_stats_v1(std::uint32_t* words,std::uint32_t count) { return trainer_stats.read(words,count)?1:0; }
 // Host input-poll thread: pure input state only. Never call a title native,
 // Trainer, file transport or entity controller here. Gameplay owns the lease.
+// bit 0 = settings, bit 1 = occupied vehicle. Only a fresh script grant
+// allows the runtime to pass driving axes during an otherwise full lease.
+extern "C" __declspec(dllexport) int pm_trainer_input_context_v1(std::uint32_t flags) noexcept {
+    if((flags&~3u)||!trainer_input_ready.load(std::memory_order_acquire))return 0;
+    runtime_settings=(flags&1u)!=0;runtime_in_vehicle=(flags&2u)!=0;
+    if(flags!=2){drive_until=0;return 0;}
+    const auto until=drive_until.load(),now=GetTickCount64();
+    return until>now&&until-now<=100?1:0;
+}
 extern "C" __declspec(dllexport) int pm_trainer_gamepad_input_v1(std::uint32_t count,const std::uint32_t* raw,std::uint32_t* masks,std::uint32_t flags) noexcept {
     if(!masks)return -1;
     if(count!=4)return -1;

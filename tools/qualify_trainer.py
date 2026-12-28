@@ -67,6 +67,7 @@ class LinkProvenance:
         self.offset = 0
         self.carry = b''
         self.programs, self.globals = set(), set()
+        self.offline = False
 
     def poll(self, path):
         try:
@@ -85,6 +86,11 @@ class LinkProvenance:
         if len(self.carry) > 4096:
             raise live.Refusal('Startup log line exceeded bound')
         for line in lines:
+            # The first offline tick can follow linking by many minutes during
+            # world pipeline discovery. This only schedules the real checks.
+            mode = re.fullmatch(rb'(?:\[\d\d:\d\d:\d\d\.\d+\] )?online guard: mode \w+ -> (\w+)', line.rstrip(b'\r\n'))
+            if mode:
+                self.offline = mode[1] == b'offline'
             self.programs.update(int(value, 16) for value in re.findall(rb'script linked ([0-9A-Fa-f]+) name 0x48391B87\b', line))
             self.globals.update(int(value, 16) for value in re.findall(rb'native base global ([0-9A-Fa-f]+)', line))
         if len(self.programs) > 1 or len(self.globals) > 1:
@@ -96,10 +102,13 @@ def wait_for_link(state, home, deadline, poll_seconds):
     provenance = LinkProvenance()
     while True:
         verify_owned_identity(state)
-        if provenance.poll(home / 'shvi.log'):
+        if provenance.poll(home / 'shvi.log') and (
+                not state.get('qualification_wait_for_offline') or provenance.offline):
             return
         if time.monotonic() >= deadline:
-            raise live.Refusal('Timed out waiting for linked native program; no VM handle, module walk or title hashing performed')
+            raise live.Refusal('Timed out waiting for linked native program'
+                               + (' and offline tick' if state.get('qualification_wait_for_offline') else '')
+                               + '; no VM handle, module walk or title hashing performed')
         time.sleep(min(poll_seconds, max(0, deadline - time.monotonic())))
 
 
@@ -254,7 +263,8 @@ def main():
     try:
         deadline = time.monotonic() + args.wait_seconds
         verify_owned_identity(state)
-        write_receipt(receipt, lifecycle_receipt(state, 'waiting-link', 'Waiting for linked native program; startup identity/log queries only'))
+        write_receipt(receipt, lifecycle_receipt(state, 'waiting-link', 'Waiting for linked native program and offline tick' if state.get('qualification_wait_for_offline')
+                                         else 'Waiting for linked native program; startup identity/log queries only'))
         startup_deadline = deadline if args.startup_wait_seconds is None else time.monotonic() + args.startup_wait_seconds
         wait_for_link(state, home, startup_deadline, args.poll_seconds)
         if args.startup_wait_seconds is not None:

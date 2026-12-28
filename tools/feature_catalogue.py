@@ -49,8 +49,9 @@ def weapon_name_hash(name):
 def weapon_group_category(group):
     """Exact observed group hashes, not guesses from weapon names."""
     vocabulary={'group_pistol':'Pistols','group_smg':'SMGs','group_rifle':'Rifles','group_mg':'Machine guns',
-                'group_shotgun':'Shotguns','group_sniper':'Sniper rifles','group_heavy':'Launchers & heavy',
-                'group_melee':'Melee','group_thrown':'Thrown','group_unarmed':'Unarmed',
+                'group_shotgun':'Shotguns','group_sniper':'Sniper rifles','group_heavy':'Machine guns',
+                'group_launcher':'Launchers','group_stungun':'Stun guns',
+                'group_melee':'Melee','group_thrown':'Explosives','group_unarmed':'Unarmed',
                 'group_bow':'Bows','group_petrolcan':'Equipment','group_fireextinguisher':'Equipment'}
     return next((label for token,label in vocabulary.items() if weapon_name_hash(token)==group),'Other weapons')
 

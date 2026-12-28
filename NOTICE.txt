@@ -1,6 +1,14 @@
 Project Mandy is an independent, unofficial addon. It is not Victory,
 XValkyrie, ScriptHook VI, Save Garage, or a game publisher's product.
 
+ProjectMandy 1.4.0 uses Vodka Continued 1.1.3 (GPL-3.0-or-later),
+ClemEsBot1 and contributors, commit b2676aa62d760f406d9b7a07502d420ffcee4076.
+https://codefloe.com/ClemEsBot1/vodka-continued
+ProjectMandy integrates its own host, settings, input and trainer. See the
+matching runtime source archive for upstream licensing and additional credits.
+The public build omits game-derived shader replacements. References to older
+LARP and Vodka releases below describe the project's integration history.
+
 Authored Project Mandy source is GPL-3.0-or-later. External dependencies retain
 their own licenses. The qualified ScriptHook VI runtime remains an external component of this
 source-framework export; it is not replaced by imports of its source contracts.
@@ -106,6 +114,9 @@ metadata, its license and attribution outside the application, validates local
 handler identities, and retains original confidence and denied-entry markings.
 No database payload is embedded in this source or portable application.
 Source: https://github.com/modpapi/scripthook-vi/tree/bfb9a3e3b48bc6299fcce8296d1768f9ef941de9/nativedb/db
+If the origin is unavailable, setup tries the same paths and revision at
+https://github.com/L7NEG/scripthook-vi and https://github.com/lucienlmy/scripthook-vi.
+The original SHA-256 pins apply to both the CC BY 4.0 license and the data.
 License: https://creativecommons.org/licenses/by/4.0/
 
 The reviewed data/catalogs display mappings contain names, identifiers and
@@ -123,3 +134,69 @@ AvixWinner/open-all-interiors (GPL-3.0-or-later), especially bounded nearby
 itemsets and object/door predicate ordering. Source:
 https://github.com/AvixWinner/open-all-interiors
 No location tables, story-unlock lists or extracted interior data are included.
+
+Weather types: the trainer's weather type names (src/trainer/weather_types.hpp)
+and the forced, persistent SET_WEATHER_TYPE use and release order follow
+Kerosene (MIT, Copyright (c) 2026 ACDevkit and the Kerosene contributors),
+src/weather_types.inc and src/weather.cpp, as bundled in PengVIn. Names only;
+no game files are included. Source: https://github.com/ACDevkit/Kerosene
+
+Classic cheats: the trainer's no ragdoll, invisibility, police/everyone ignore,
+run speed, wanted-level lock, vehicle invincibility and speed multiplier,
+refuel, infinite fuel, keyless unlock, freeze time, wind, clear area, random
+police and rain/snow controls (src/trainer/classic_cheats.hpp) are original
+code whose native choices, values and re-apply cadence follow Kerosene (MIT,
+Copyright (c) 2026 ACDevkit and the Kerosene contributors), src/player.cpp,
+src/world.cpp, src/fuel.cpp, src/nokey.cpp and src/weather.cpp, and the
+PengVIn cheat-menu mod (GPL-3.0-or-later, PengVIn), src/hold.rs and
+src/runtime.rs. Native names, parameter values and timecycle module names
+only; no game files are included. Sources: https://github.com/ACDevkit/Kerosene
+and PengVIn as distributed by its maintainer over Radicle.
+
+Body shape: the body-control sliders and body size (src/trainer/body_shape.hpp,
+src/trainer/body_shape_native.hpp, src/features/body_shape_host.cpp) are
+original code written from the method of the Modmee Character Editor by Modmee
+(GPL-3.0-or-later, used with its author's permission;
+https://github.com/Modmee/modmee-character-editor), which is built on the
+research and data of KLVS and Z-ROX (GPL-3.0-or-later). Credit: KLVS and Z-ROX.
+As their notice requires (GPL-3.0 section 7(b)), this work visibly credits
+"KLVS and Z-ROX" in its documentation and in its about/credits text. The game's
+body-control names come from SixNG by holdmysocks (GPL-3.0), the library behind
+OpenVI by TheoBIET. The port follows Kerosene's Body Shape (MIT, Copyright (c)
+2026 ACDevkit and the Kerosene contributors). Control ids and routine addresses
+only; no game files are included.
+
+Live money and heat: the live wallet (src/trainer/live_wallet.hpp,
+src/features/wallet_heat_host.cpp) and the police heat records
+(src/trainer/heat_records.hpp) are original ProjectMandy code whose method,
+item/bucket hashes, code signatures and offsets follow Kerosene (MIT,
+Copyright (c) 2026 ACDevkit and the Kerosene contributors), src/wallet.cpp and
+src/heat.cpp. Kerosene credits KillianG/gta6-mod-sdk and letilav0/VISE (MIT)
+for the inventory walk, Gamen0ut (Kerosene #62) for the heat records, woxa99
+(Kerosene #20) and realKarasu/Storm (Kerosene #98, #125) for the transaction
+and bank deposit research, and worldsmith by worldsmithh (GPL-3.0-or-later)
+for research and the six heat tier values only. Small interoperability
+constants only; no game files or data tables are included.
+Source: https://github.com/ACDevkit/Kerosene
+
+Story stats: the criminal profile, relationship and training-level natives,
+fields and values (src/trainer/story_stats.hpp, training_levels.hpp) follow
+Kerosene (MIT, Copyright (c) 2026 ACDevkit and the Kerosene contributors),
+src/criminal.cpp, src/relationship.cpp and src/training_data.cpp, with
+contributions credited there to lixiangwuxian, Gamen0ut, Daniel210191,
+codeApe-7 and Syarx; profile scores and the relationship range method from
+oakboat/gta6master (MIT); training values after worldsmith's values-only
+research. Original implementation; no game files or game-derived tables are
+included. Source: https://github.com/ACDevkit/Kerosene
+
+Vehicle customisation: the mod shop, versions (kit presets) and nitrous
+(src/trainer/vehicle_mods.hpp, src/features/vehicle_mods_host.cpp) follow
+Kerosene (MIT, Copyright (c) 2026 ACDevkit and the Kerosene contributors),
+src/vehshop.cpp, vehcustom.cpp, vehmods.cpp and vehpresets.cpp, and the
+research it credits: letilav0/VISE (MIT; vehicle resolve, mod component and
+slot read, mod item catalog layout, nitrous native identification),
+menyoo-dx12 (MIT; the slot and part list method), Kerosene PR #23 by
+Marek-Codex (mod item catalog), PR #133 by Gamen0ut, issue #128 by fraustiz
+(per-slot part lists) and Gamen0ut's Police Siren #70 (fitted-part read).
+Original code; no game files or data tables are included. Source:
+https://github.com/ACDevkit/Kerosene

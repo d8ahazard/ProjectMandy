@@ -316,7 +316,8 @@ def read_only_prepare(receipt, jobdir, nonce, game_executable, *, run_directory=
                     raise ValueError('Mapped weapon metadata accessors differ from the qualified title')
             keys=registered_weapons(reader,title);groups=registered_weapon_groups(reader,title,keys)
             label_keys,label_scope=primary_label_keys(reader,title,set(keys))
-            anchors={int(row['key'],0):row['text']for row in controls.get('controls',[])[:8]}
+            anchors={int(row['key'],0):row['text']for row in controls.get('controls',[])if len(row['text'].encode('utf-8'))<=120}
+            anchors=dict(list(anchors.items())[:8])
             wardrobe_names=collect_wardrobe_display_names(reader,title,dict(items,title_sha256=live.TITLE_SHA256),
                 locale,runtime_module=runtime_module,anchors=anchors)
             names=collect_weapon_display_names(reader,title,set(keys),locale,runtime_module=runtime_module,anchors=anchors)

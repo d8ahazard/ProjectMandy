@@ -19,7 +19,9 @@ struct Port:SandboxPort {
     std::string blocked(bool,bool=false)const override{return qualified?"":"unqualified";}
     std::string cleanup_blocked(bool camera,bool target=false)const override{return restore_qualified?"":blocked(camera,target);}
     std::optional<SandboxSubject> current()override{auto out=actor;if(other_actor)out.entity={9,10};return out;}
-    std::optional<SandboxSubject> inspect(Entity e)override{if(gone)return {};if(sandbox_same(e,actor.entity))return actor;if(sandbox_same(e,held.entity))return held;return {};}
+    bool read_gap{};
+    std::optional<SandboxSubject> inspect(Entity e)override{if((gone||read_gap)&&sandbox_same(e,held.entity))return {};if(sandbox_same(e,actor.entity))return actor;if(sandbox_same(e,held.entity))return held;return {};}
+    bool entity_gone(Entity e)override{return gone&&sandbox_same(e,held.entity);}
     std::optional<SandboxSubject> target()override{++target_reads;return aim?std::optional<SandboxSubject>{held}:std::nullopt;}
     bool acquire_target(const SandboxSubject&)override{if(leased)return false;leased=true;return true;}
     bool target_permitted(const SandboxSubject&)override{return leased&&target_ok;}
@@ -448,8 +450,17 @@ int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
     }
     {
         Port p;p.qualified=p.aim=true;SandboxController c(p);c.hold_target(0);c.advance(16);const auto freezes=p.freezes,collisions=p.collisions;
-        ++p.held.model;c.advance(32);c.advance(48);
-        check(c.cleanup_pending()&&p.freezes==freezes&&p.collisions==collisions,"target generation/model handoff retains recovery instead of restoring another subject");
+        ++p.held.model;c.advance(32);c.advance(48);c.advance(200);
+        check(!c.active()&&!c.cleanup_pending()&&!p.leased&&p.freezes==freezes&&p.collisions==collisions,"a reused target handle is released without restoring state onto another subject");
+    }
+    {
+        Port p;p.qualified=p.aim=true;SandboxController c(p);c.hold_target(0);c.advance(16);const auto freezes=p.freezes,collisions=p.collisions;
+        p.gone=true;c.advance(32);c.advance(200);c.advance(400);
+        check(!c.active()&&!c.cleanup_pending()&&!p.leased&&p.freezes==freezes&&p.collisions==collisions,"a despawned held target ends the grab instead of waiting for manual recovery");
+    }
+    {
+        Port p;p.qualified=p.aim=true;p.restore_qualified=true;SandboxController c(p);c.hold_target(0);c.advance(16);p.read_gap=true;c.advance(32);c.advance(6000);
+        check(c.cleanup_pending()&&c.active(),"a held target that merely cannot be read still retains its cleanup ownership");
     }
     {
         Port p;p.qualified=p.aim=true;p.throw_accepted=false;SandboxController c(p);c.hold_target(0);c.advance(16);c.release_target(20,10);c.advance(36);

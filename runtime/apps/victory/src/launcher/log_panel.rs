@@ -73,7 +73,7 @@ pub(super) fn diagnostics(hwnd:HWND)->String{
     match portable_root(){
         Some(root)=>{
             out.push(format!("Portable data: {}",shown(&root)));
-            for rel in["portable-manifest.json","app/bin/larp.exe","app/bin/vcruntime140.dll","python-runtime/python.exe","tools/portable_launch.py","tools/pm_larp_backend.py","payload/catalog-reader.exe","payload/addon"]{
+            for rel in["portable-manifest.json","app/bin/ProjectMandy.exe","app/bin/vcruntime140.dll","python-runtime/python.exe","tools/portable_launch.py","tools/pm_larp_backend.py","payload/catalog-reader.exe","payload/addon"]{
                 out.push(format!("  {:<8} Data/{rel}",exists(&root.join(rel))));
             }
         }

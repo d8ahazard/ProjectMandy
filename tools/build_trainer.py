@@ -234,9 +234,11 @@ def main():
         ('trainer_force_blast_tests', 'trainer_force_blast'),
         ('trainer_force_slam_tests', 'trainer_force_slam'),
         ('power_crime_tests', 'power_crime'),
+        ('police_observation_tests', 'police_observation'),
         ('protected_story_actors_tests', 'protected_story_actors'),
         ('camera_aim_tests', 'camera_aim'),
         ('camera_wake_tests', 'camera_wake'),
+        ('trainer_story_stats_tests', 'story_stats'),
         ('powers_kit_tests', 'powers_kit'),
         ('reticle_vehicle_entry_tests', 'reticle_vehicle_entry'),
         ('physics_impulse_tests', 'physics_impulse'),
@@ -252,6 +254,8 @@ def main():
         ('trainer_world_vehicle_tests', 'trainer_world_vehicle'),
         ('trainer_vehicle_service_model_tests', 'trainer_vehicle_service_model'),
         ('script_owner_lookup_tests', 'script_owner_lookup'),
+        ('trainer_body_shape_tests', 'trainer_body_shape'),
+        ('live_wallet_heat_tests', 'live_wallet_heat'),
     )
     commands.extend(common+[str(ROOT/'tests'/(source+'.cpp')),f'/Fo:{output}_tests.obj',f'/Fe:{output}_tests.exe']
                     for source,output in extra_cpu)

@@ -51,8 +51,16 @@ void controller_tests(){
     check(m.writes==2&&l.last_takeoff().find("refused")!=std::string::npos,"a refused lift ends the window without retrying");
     Port r;SuperJumpController rise(r);rise.set_enabled(true);rise.set_max_rise(1);arm(rise,r,0);r.jump();rise.advance(40,true,true);check(r.writes==1&&rise.rising(),"holding jump at a boosted takeoff starts hold-to-rise");
     r.state.velocity.z=20;for(std::uint64_t t=60;t<=200;t+=20)rise.advance(t,true,true);check(r.writes==9&&rise.rising(),"while jump is held the climb is re-sent every update even when the game already carries it");
-    rise.advance(220,true,false);check(!rise.rising()&&r.writes==9&&rise.last_takeoff().find("released")!=std::string::npos,"letting go stops the climb at once and sends nothing more");
-    for(std::uint64_t t=240;t<=300;t+=20)rise.advance(t,true,true);check(r.writes==9,"pressing jump again mid-air does not restart the climb");
+    rise.advance(220,true,false);check(rise.rising()&&r.writes==10,"a brief input dropout does not end the climb");
+    rise.advance(340,true,false);check(!rise.rising()&&r.writes==10&&rise.last_takeoff().find("released")!=std::string::npos,"letting go stops the climb and sends nothing more");
+    for(std::uint64_t t=360;t<=420;t+=20)rise.advance(t,true,true);check(r.writes==10,"pressing jump again mid-air does not restart the climb");
+    Port late;SuperJumpController lr(late);lr.set_enabled(true);lr.set_max_rise(1);arm(lr,late,0);late.jump();lr.advance(40,true,false);check(late.writes==1&&!lr.rising(),"a tap boosts without climbing");
+    late.state.velocity.z=20;lr.advance(60,true,false);check(lr.last_takeoff().find("kept the boost")!=std::string::npos,"the accepted boost closes the lift window");
+    lr.advance(80,true,true);check(lr.rising()&&late.writes==2,"a hold registered just after the boost still climbs");
+    Port gone;SuperJumpController gr(gone);gr.set_enabled(true);gr.set_max_rise(1);arm(gr,gone,0);gone.jump();gr.advance(40,true,false);gone.ground();gr.advance(200,true,false);gr.advance(220,true,true);
+    check(!gr.rising()&&gone.writes==1,"a hold that arrives after landing never relaunches a grounded player");
+    Port slow;SuperJumpController sr(slow);sr.set_enabled(true);sr.set_max_rise(2);arm(sr,slow,0);slow.jump();sr.advance(40,true,false);for(std::uint64_t t=60;t<=1060;t+=20)sr.advance(t,true,false);sr.advance(1080,true,true);
+    check(!sr.rising(),"a hold after the takeoff window does not start a climb");
     Port cap;SuperJumpController capped(cap);capped.set_enabled(true);capped.set_max_rise(.5f);arm(capped,cap,0);cap.jump();capped.advance(40,true,true);
     for(std::uint64_t t=60;t<=600;t+=20)capped.advance(t,true,true);check(!capped.rising()&&capped.last_takeoff().find("time limit")!=std::string::npos&&cap.writes<=27,"holding jump cannot climb past the time limit");
     Port off;SuperJumpController none(off);none.set_enabled(true);none.set_max_rise(0);arm(none,off,0);off.jump();none.advance(40,true,true);check(!none.rising(),"a zero limit turns hold-to-rise off");
@@ -66,7 +74,9 @@ void controller_tests(){
     Port f;SuperJumpController fl(f);fl.set_enabled(true);fl.set_max_rise(2);fl.set_float(true);arm(fl,f,0);f.jump();fl.advance(40,true,true);
     check(fl.rising()&&fl.floating()&&f.floats==Floats{{1,true}},"a held climb turns gravity off once for the launching actor");
     fl.advance(60,true,true);check(f.floats.size()==1,"gravity is not re-sent every climb update");
-    fl.advance(80,true,false);check(!fl.floating()&&f.floats==Floats{{1,true},{1,false}},"letting go gives gravity back");
+    for(std::uint64_t t=100;t<=560;t+=40)fl.advance(t,true,true);
+    check(fl.rising()&&f.floats==Floats{{1,true},{1,true}},"a held climb restates gravity off after the game can have restored it");
+    fl.advance(600,true,false);fl.advance(720,true,false);check(!fl.floating()&&f.floats==Floats{{1,true},{1,true},{1,false}},"letting go gives gravity back");
     Port fa;SuperJumpController fb(fa);fb.set_enabled(true);fb.set_max_rise(2);fb.set_float(true);arm(fb,fa,0);fa.jump();fb.advance(40,true,true);fa.state.actor={5,6};fb.advance(60,true,true);
     check(fa.floats==Floats{{1,true},{1,false}},"a character switch gives gravity back to the old body");
     Port fc;SuperJumpController fd(fc);fd.set_enabled(true);fd.set_max_rise(2);fd.set_float(true);arm(fd,fc,0);fc.jump();fd.advance(40,true,true);fd.set_float(false);
@@ -75,6 +85,11 @@ void controller_tests(){
     check(fe.floats==Floats{{1,true},{1,false}},"disabling super jump gives gravity back");
     Port fg;fg.float_sent=false;SuperJumpController fh(fg);fh.set_enabled(true);fh.set_max_rise(2);fh.set_float(true);arm(fh,fg,0);fg.jump();fh.advance(40,true,true);fh.advance(60,true,false);
     check(!fh.floating()&&fg.floats.size()==1,"a gravity write that was never sent is not undone");
+    Port blip;SuperJumpController bc(blip);bc.set_enabled(true);bc.set_max_rise(2);arm(bc,blip,0);blip.jump();bc.advance(40,true,true);
+    for(std::uint64_t t=60;t<=300;t+=20)bc.advance(t,true,true);blip.ground();bc.advance(320,true,true);blip.jump();bc.advance(340,true,true);
+    check(bc.rising(),"one still reading mid-climb is not a landing");
+    blip.ground();for(std::uint64_t t=360;t<=480;t+=20)bc.advance(t,true,true);
+    check(!bc.rising()&&bc.last_takeoff().find("on landing")!=std::string::npos,"a climb that stays still on the ground ends on landing");
     Port fi;SuperJumpController fj(fi);fj.set_enabled(true);fj.set_max_rise(2);arm(fj,fi,0);fi.jump();fj.advance(40,true,true);check(fi.floats.empty(),"float stays off unless chosen");
 }
 void landing_tests(){
@@ -99,7 +114,11 @@ void landing_tests(){
     check(held.rising()&&rr.writes==3,"a grounded reading in the takeoff frames does not end the climb");
     held.advance(200,true,true);check(!held.rising()&&rr.writes==3&&held.last_takeoff().find("on landing")!=std::string::npos,"a real landing ends a held climb so Space cannot relaunch a grounded player");
     Port uu;SuperJumpController unsure(uu);unsure.set_enabled(true);unsure.set_max_rise(2);arm(unsure,uu,0);uu.jump();unsure.advance(40,true,true);uu.result=SuperJumpSubmission::Unknown;unsure.advance(60,true,true);unsure.advance(80,true,true);
-    check(!unsure.rising()&&uu.writes==2&&unsure.last_takeoff().find("unknown")!=std::string::npos,"one uncertain climb write stops the climb without retrying");
+    check(unsure.rising()&&uu.writes==3,"an isolated uncertain climb step is followed by the next one");
+    unsure.advance(100,true,true);unsure.advance(120,true,true);check(!unsure.rising()&&uu.writes==4&&unsure.last_takeoff().find("unknown")!=std::string::npos,"consecutive uncertain climb steps stop the climb");
+    Port ub;SuperJumpController blip(ub);blip.set_enabled(true);blip.set_max_rise(2);arm(blip,ub,0);ub.jump();blip.advance(40,true,true);
+    for(std::uint64_t t=60;t<=400;t+=20){ub.result=t%60==0?SuperJumpSubmission::Unknown:SuperJumpSubmission::Submitted;blip.advance(t,true,true);}
+    check(blip.rising(),"scattered uncertain steps do not end a held climb");
     LandingProtection refused([](Entity,bool){return false;});refused.begin(air,1,false);check(!refused.active(),"a refused setter is not owned");
 }
 struct Native:NativePort {
@@ -164,6 +183,8 @@ void native_tests(){
     climber.coords_state=NativeCallState::Deferred;check(clp.climb(*cls,20,3050)==SuperJumpSubmission::Unknown&&climber.writes==3,"an abandoned move ends the step with no velocity stacked on it");
     Native running;running.velocity={3,4,0};SuperJumpQualification rq{11,true,true,false};NativeSuperJumpPort rp(running,[&]{return rq;});rp.set_forward(5);const auto rs=rp.current();
     check(rs&&rp.boost(*rs,20)==SuperJumpSubmission::Submitted&&std::abs(running.written.x-6)<.01f&&std::abs(running.written.y-8)<.01f&&running.written.z==20,"a running jump gains forward speed along its own direction");
+    running.velocity={1.5f,2,0};check(rp.climb(*rs,20,0)==SuperJumpSubmission::Submitted&&std::abs(running.written.x-6)<.01f&&std::abs(running.written.y-8)<.01f&&running.written.z==20,"a held climb keeps the launch's run speed against air drag");
+    running.velocity={9,12,0};check(rp.climb(*rs,20,0)==SuperJumpSubmission::Submitted&&std::abs(running.written.x-9)<.01f&&std::abs(running.written.y-12)<.01f,"a faster current run is kept rather than slowed to the launch speed");
     Native standing;standing.velocity={.2f,.1f,0};NativeSuperJumpPort sp(standing,[&]{return rq;});sp.set_forward(5);const auto ss=sp.current();
     check(ss&&sp.boost(*ss,20)==SuperJumpSubmission::Submitted&&std::abs(standing.written.x-.2f)<.01f&&std::abs(standing.written.y-.1f)<.01f,"a standing jump stays vertical");
     Native climbing;SuperJumpQualification cq{11,true,true,true};NativeSuperJumpPort cp(climbing,[&]{return cq;});const auto cs=cp.current();

@@ -49,7 +49,7 @@ void imported_page_tests(){
     check(trainer.set_page("vehicle.controls.doors")&&trainer.rows().size()==5,"vehicle door controls share one concise submenu");
     trainer.back();check(trainer.page()=="vehicle.controls","vehicle child retains actual parent");
     check(trainer.set_page("vehicle.controls.lights")&&trainer.rows().size()==9,"vehicle lighting controls have direct actions");
-    check(trainer.set_page("world.controls.population")&&trainer.rows().size()==7,"population has three values/toggles and one explanation");
+    check(trainer.set_page("world.controls.population")&&trainer.rows().size()==10,"population has three values/toggles, area cheats and one explanation");
     check(!trainer.toggled("world.controls.traffic.enabled")&&!trainer.toggled("world.controls.peds.enabled"),"population overrides default off");
     check(native.calls==0,"imported menu browsing constructs no assets or calls game natives");
 }

@@ -37,7 +37,8 @@ DISABLED = 'auto-import-disabled.json'
 SLOT = re.compile(r'SARC[0-9]{4}', re.I)
 FORKS = re.compile(r'larp|vodka|darner|victory|foxhound|americas', re.I)
 EXECUTABLES = {'larp.exe': 'larp', 'vodka.exe': 'vodka', 'darner.exe': 'darner',
-               'projectmandy.exe': 'projectmandy', 'projectmandylauncher.exe': 'projectmandy'}
+               'projectmandy.exe': 'projectmandy', 'projectmandy_launcher.exe': 'projectmandy',
+               'projectmandylauncher.exe': 'projectmandy'}
 SKIP = frozenset(('windows', 'programdata', 'appdata', 'node_modules', '__pycache__', 'site-packages',
                   'winsxs', 'recovery', 'perflogs', 'msocache', 'config.msi', 'windowsapps',
                   'system volume information', 'saves', 'storage', 'cache', 'runtime-cache'))
@@ -215,7 +216,7 @@ def _configured(value, base):
 
 
 def _portable_state(package):
-    """State roots used by an earlier portable at package (folder with ProjectMandy.exe or manifest)."""
+    """State roots used by an earlier portable at package (folder with its frontend or manifest)."""
     package = Path(package)
     roots = []
     for data in (package / 'Data', package):
@@ -364,7 +365,10 @@ def runtime_roots(executable, kind):
     folder = executable.parent
     origin = executable.name + ' at ' + str(folder)
     if kind == 'projectmandy':
-        package = folder.parent if folder.name.casefold() == 'app' else folder
+        if folder.name.casefold() == 'bin' and folder.parent.name.casefold() == 'app':
+            package = folder.parent.parent
+        else:
+            package = folder.parent if folder.name.casefold() == 'app' else folder
         rows = []
         for state in _portable_state(package):
             rows += [(state / 'game-data', kind, origin), (state, kind, origin + ' (state)')]

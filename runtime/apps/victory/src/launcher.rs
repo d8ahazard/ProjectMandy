@@ -561,7 +561,7 @@ pub(crate) fn run()->Result<()> {
 mod portable_tests{
     use super::*;
     fn reply()->serde_json::Value{serde_json::json!({"schema":"ProjectMandy.PortablePreparation","version":1,"ok":true,
-        "profile":"C:/invented/private/session.json","frontend":"C:/invented/ProjectMandy.exe","cwd":"C:/invented/Data/app",
+        "profile":"C:/invented/private/session.json","frontend":"C:/invented/ProjectMandy_Launcher.exe","cwd":"C:/invented/Data/app",
         "environment":{"PROJECTMANDY_BACKEND":"larp","PROJECTMANDY_LAUNCH_PROFILE":"C:/invented/private/session.json"}})}
     #[test]fn packaged_choices_are_visible_before_a_game_profile_exists(){
         let mut cfg=BTreeMap::new();portable_defaults(&mut cfg,&serde_json::json!({"launcher_settings":{"console":"series-x","character":"mandy","graphics":{"resolution":"2560x1440","frame_generation":"2x"},"performance":{"host_ram_floor_mb":768}}}));

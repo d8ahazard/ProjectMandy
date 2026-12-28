@@ -1,6 +1,7 @@
 #include "../src/trainer/force_blast_native.hpp"
 #include <iostream>
 #include <map>
+#include <set>
 #include <stdexcept>
 namespace {
 using namespace mandy;unsigned checks{};void check(bool v,const char* m){++checks;if(!v)throw std::runtime_error(m);}
@@ -25,7 +26,9 @@ struct Port:ForceBlastPort {
     std::optional<SandboxView> view()override{if(view_fault)throw std::runtime_error("camera unavailable");return camera;}
     std::optional<SandboxSubject> priority_target()override{return priority;}
     ForceBlastSample sample(unsigned kind,unsigned capacity)override{++scans;caps[kind]=capacity;auto list=refs[kind];if(oversize)list.resize(capacity+1);return {list,list.size()+100,true,true,{}};}
-    ForceBlastPosition coarse_position(Entity e)override{if(!coarse)return {};++coarse_reads;work+=coarse_cost;const auto i=entities.find(e.lo);return {true,i==entities.end()?std::nullopt:std::optional<Vec3>{i->second.position}};}
+    std::map<std::uint64_t,float> extents;
+    float extent(std::uint64_t model)override{const auto i=extents.find(model);return i==extents.end()?0.f:i->second;}
+    ForceBlastPosition coarse_position(Entity e)override{if(!coarse)return {};++coarse_reads;work+=coarse_cost;const auto i=entities.find(e.lo);return {true,i==entities.end()?std::nullopt:std::optional<Vec3>{i->second.position},i==entities.end()?0.f:extent(i->second.model)};}
     std::optional<SandboxSubject> inspect(Entity e)override{++full_reads;if(move_after_coarse)entities[e.lo].position={0,-5,0};if(read_fault)throw std::runtime_error("entity observation unavailable");auto i=entities.find(e.lo);return i==entities.end()?std::nullopt:std::optional{i->second};}
     bool permitted(const SandboxSubject&)override{++allowed;return !refuse;}
     SandboxSubmission submit(const SandboxSubject&s,Vec3 v)override{++writes;attempted.push_back(s.entity);impulses.push_back(v);velocity=v;if(throws)throw std::runtime_error("uncertain native");return unknown?SandboxSubmission::Unknown:SandboxSubmission::Submitted;}
@@ -62,6 +65,12 @@ int unblocked(){return 0;}bool bad_canary{};unsigned host_calls{};
 int enumerate(std::uint32_t kind,Entity* out,int capacity){++host_calls;check(kind<3&&capacity>0&&capacity<=int(force_blast_sample_capacities[kind]),"host enumeration obeys supported kinds and capacities");for(int i=0;i<capacity;++i)out[i]={std::uint64_t(i+1),std::uint64_t(i+2)};if(bad_canary)out[capacity]={};return capacity+5;}
 }
 int main(){try{
+    for(const bool coarse:{false,true}){
+        Port p;p.coarse=coarse;p.add(30,{0,75,0},1);p.add(31,{0,75,0});p.add(32,{-40,-5,0},1);p.add(33,{-40,-5,0});
+        p.extents[230]=20;p.extents[232]=10;ForceBlastController c(p);c.begin(0);c.advance(1);
+        std::set<std::uint64_t> hit;for(const auto& e:p.attempted)hit.insert(e.lo);
+        check(hit==std::set<std::uint64_t>{30,32},"large hulls are reached by their bounds beyond the origin radius and cone edge, small bodies are not");
+    }
     {
         Port p;p.coarse=true;p.add(10,{0,5,0});p.add(20,{0,-2000,0},1);p.priority=p.entities[20];ForceBlastController c(p);c.begin(0);c.advance(1);
         check(p.writes==2&&p.attempted[0].lo==20&&p.attempted[1].lo==10,"fresh distant priority precedes deduplicated local area without broadening ordinary radius or cone");

@@ -25,6 +25,7 @@ class QualificationHandoffTests(unittest.TestCase):
             state=json.loads(Path(result['state_file']).read_text())
             self.assertEqual(state['identity'],receipt['identity'])
             self.assertTrue(state['qualification_capabilities_only'])
+            self.assertTrue(state['qualification_wait_for_offline'])
             self.assertEqual(state['native_environment']['VICTORY_LOAD_DLLS'],'core;host')
             calls=launch.call_args_list
             self.assertTrue(calls[0].args[0][2].endswith('qualify_trainer.py'))

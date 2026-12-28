@@ -40,6 +40,7 @@ class LocaleMappingTests(unittest.TestCase):
             inventory=folder/'archive-inventory.private.json'
             inventory.write_text(json.dumps([dict(archive='invented.rpf',entry='0',kind='xml',payload='invented.xml')]))
             with self.assertRaisesRegex(ValueError,'aggregate input byte budget'):_metadata(folder,byte_limit=1)
+            with self.assertRaisesRegex(ValueError,'exceeds 2GiB'):_metadata(folder,byte_limit=(2 << 30)+1)
             (folder/'outside.xml').write_text('<invented/>')
             inventory.write_text(json.dumps([dict(archive='invented.rpf',entry='0',kind='xml',payload='../outside.xml')]))
             with self.assertRaisesRegex(ValueError,'escapes'):_metadata(folder)

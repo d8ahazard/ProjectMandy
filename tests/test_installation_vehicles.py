@@ -236,5 +236,25 @@ class VehicleTests(unittest.TestCase):
         wrong = binding(); wrong['model_key'] = True
         with self.assertRaises(ValueError): vehicles.resolve([], {}, model_bindings=[wrong])
 
+    def test_definition_joins_its_registered_name_hash_and_merges_duplicates(self):
+        from projectmandy_catalog.model_names import model_key
+        key = model_key('invented_sedan')
+        census = lambda keys: dict(status='registered_vehicle_census', registered_complete=True,
+                                   rows=[dict(key=f'0x{k:016x}', model_type=5) for k in keys])
+        records = vehicles.collect(dict(objects={vehicles.DEFINITION: [definition(), definition()]}), SOURCE)
+        result = vehicles.resolve(records, {123: dict(text='Invented Sedan', source=SOURCE)},
+                                  model_registry=census([key]), class_names=classes())
+        self.assertEqual(len(result), 1)
+        self.assertEqual((result[0]['model_key'], result[0]['disposition'], result[0]['category']),
+                         (key, 'selectable', 'Synthetic road vehicles'))
+        unregistered = vehicles.resolve(records, {}, model_registry=census([KEY]), class_names=classes())
+        self.assertTrue(all(row.get('model_key') != key for row in unregistered))
+
+    def test_class_labels_come_only_from_installed_class_text(self):
+        from projectmandy_catalog.weapons import joaat
+        labels = {joaat('veh_class_6'): dict(text='Sports', source=SOURCE), joaat('veh_class_pickup'): dict(text='Pickup', source=SOURCE)}
+        self.assertEqual({value: row['text'] for value, row in vehicles.class_labels(labels).items()}, {6: 'Sports'})
+        self.assertEqual(vehicles.class_labels({}), {})
+
 
 if __name__ == '__main__': unittest.main()

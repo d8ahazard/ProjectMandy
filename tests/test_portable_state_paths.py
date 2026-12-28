@@ -17,7 +17,7 @@ class PortableStatePaths(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.base=Path(self.temp.name).resolve()
         self.data=self.base/'Data';self.data.mkdir()
-        (self.base/'ProjectMandy.exe').write_bytes(b'authored synthetic file')
+        (self.base/'ProjectMandy_Launcher.exe').write_bytes(b'authored synthetic file')
         self.manifest=self.data/'portable-manifest.json'
         self.manifest.write_text(json.dumps({'schema':'ProjectMandy.PrivatePortable','version':2}),encoding='utf-8')
         self.env=patch.dict(os.environ,{'PROJECTMANDY_PORTABLE_ROOT':str(self.data)})
@@ -30,11 +30,11 @@ class PortableStatePaths(unittest.TestCase):
             with self.assertRaises(ValueError):pm_runtime.private_path(p)
 
     def test_outer_executable_and_sibling_catalog_paths_stay_protected(self):
-        for p in (self.base,self.base/'ProjectMandy.exe',self.base/'private.json',self.base/'state/catalog-index'):
+        for p in (self.base,self.base/'ProjectMandy_Launcher.exe',self.base/'private.json',self.base/'state/catalog-index'):
             with self.assertRaises(ValueError):pm_runtime.private_path(p)
 
     def test_payloads_and_setup_inputs_stay_protected(self):
-        for p in (self.data,self.data/'tools/x.py',self.data/'app/bin/larp.exe',self.data/'setup/native.json'):
+        for p in (self.data,self.data/'tools/x.py',self.data/'app/bin/ProjectMandy.exe',self.data/'setup/native.json'):
             with self.assertRaises(ValueError):pm_runtime.private_path(p)
 
     def test_old_or_missing_manifest_cannot_enable_exception(self):
@@ -49,7 +49,7 @@ class PortableStatePaths(unittest.TestCase):
         with self.assertRaises(ValueError):pm_runtime.private_path(self.data/'state/cache')
 
     def test_top_level_app_is_required(self):
-        (self.base/'ProjectMandy.exe').unlink()
+        (self.base/'ProjectMandy_Launcher.exe').unlink()
         with self.assertRaises(ValueError):pm_runtime.private_path(self.data/'state/cache')
 
     def test_environment_cannot_exempt_the_real_source_checkout(self):

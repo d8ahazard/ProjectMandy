@@ -32,18 +32,24 @@ struct FeatureQualification {
     bool weapon_ammo_verified{},task_fault_id_verified{};
     bool vehicle_context_verified{};
     bool weapon_selection_verified{};
-    bool runtime_clock_verified{},player_damage_verified{},weather_verified{};
+    bool runtime_clock_verified{},player_damage_verified{},weather_verified{},weather_type_verified{},weather_freeze_verified{};
+    bool classic_body_verified{},classic_ignore_verified{},classic_wanted_verified{},classic_vehicle_verified{},classic_fuel_verified{},classic_nokey_verified{},classic_world_verified{},classic_clear_verified{},classic_precip_verified{};
+    bool body_shape_verified{};
+    bool wallet_verified{},wallet_pay_verified{},wallet_bank_verified{},heat_records_verified{};
+    bool criminal_profile_verified{},relationship_verified{},training_levels_verified{};
     bool weapon_groups_verified{},no_reload_verified{},stamina_verified{};
     bool weapon_swap_verified{};std::map<std::uint32_t,WeaponCarryRule> weapon_carry_rules;
     bool sandbox_motion_verified{};
     bool super_jump_verified{};
     bool vehicle_hop_verified{};
     bool vehicle_repair_verified{},vehicle_upright_verified{},vehicle_boost_verified{},vehicle_clean_verified{};
+    bool vehicle_mods_verified{},vehicle_presets_verified{},vehicle_nitrous_verified{};
     bool player_transform_verified{};
     bool player_observation_verified{},player_recreation_verified{},player_handoff_vm_verified{},candidate_pair_verified{};
     std::uint32_t player_handoff_vm_offset{};std::uint64_t player_handoff_vm_program{};
     bool animal_attack_verified{},power_contact_verified{},power_crime_verified{},reticle_vehicle_entry_verified{},camera_aim_verified{},nearby_doors_verified{};
     bool animal_combat_verified{},native_prompts_verified{},native_prompt_labels_verified{};
+    bool police_observation_verified{};
     bool animal_loadout_verified{};std::map<std::uint64_t,QualifiedModelLoadout> animal_loadouts;
 };
 struct FeatureHooks {

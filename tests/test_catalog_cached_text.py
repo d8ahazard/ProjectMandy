@@ -45,5 +45,40 @@ class CachedTextTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'changed'):collect(changing,title)
         with self.assertRaises(ValueError):collect(memory,title,limit=1000)
 
+    def banks(self,banks):
+        """Cached banks oldest first; each bank lists its layers of {key: text}."""
+        m=Memory();title=0x100000;cursor=[0x30000]
+        def alloc(data):
+            at=cursor[0];m.put(at,data);cursor[0]+=(len(data)+0xff)&~0xff;return at
+        resources=[]
+        def layer(entries):
+            block=bytearray(272);block[:16]=b'\x80'*16
+            for slot,(key,text) in enumerate(entries.items()):
+                vtable=alloc(struct.pack('<QQQ',0,title+0x3756770,0))
+                node=alloc(struct.pack('<QQ',vtable,alloc(text.encode()+b'\0'))+bytes(32))
+                block[slot]=key&127;struct.pack_into('<IIQ',block,16+slot*16,key,0,node)
+            resources.append(alloc(struct.pack('<Q',alloc(struct.pack('<IIQ',1,0,alloc(bytes(block)))))))
+            return len(resources)-1
+        refs=[[layer(entries)for entries in layers]for layers in banks]
+        slots=alloc(b''.join(struct.pack('<Q',r)for r in resources))
+        bitmap=alloc(bytes([0xff])*8)
+        array=alloc(b''.join(struct.pack('<Q',alloc(struct.pack('<IIQ',0,len(ids),alloc(b''.join(struct.pack('<II',0,i)for i in ids)))))for ids in refs))
+        header=bytearray(0x60);struct.pack_into('<Q',header,0,array)
+        struct.pack_into('<IIQ',header,0x18,len(banks),len(banks),alloc(b''.join(struct.pack('<Q',(i<<32)|1)for i in range(len(banks)))))
+        m.put(title+0xab44480,header)
+        pool=bytearray(0x68);struct.pack_into('<QIII',pool,0x38,slots,8,len(resources),0);struct.pack_into('<Q',pool,0x60,bitmap)
+        m.put(title+0xab44380,pool)
+        return m,title
+
+    def test_every_cached_bank_contributes_base_layer_controls(self):
+        newest={0x1000+i:f'Recent {i}'for i in range(8)}
+        memory,title=self.banks([[{0x2001:'Installed A',0x2002:'Installed B'}],[newest]])
+        keys={row['key']for row in collect(memory,title,limit=4)['controls']}
+        self.assertEqual(len(keys),4);self.assertTrue({'0x00002001','0x00002002'}<=keys)
+
+    def test_base_keys_overridden_by_a_later_layer_are_not_controls(self):
+        memory,title=self.banks([[{0x3001:'Installed',0x3002:'Original'},{0x3002:'Patched',0x3003:'Added'}]])
+        self.assertEqual(collect(memory,title)['controls'],[dict(key='0x00003001',text='Installed')])
+
 
 if __name__=='__main__':unittest.main()

@@ -5,7 +5,7 @@ private stage; it never copies/mutates the baseline cache. plan is read-only.
 run is the explicit process-start entry point used by a supervising launcher.
 """
 from __future__ import annotations
-import argparse, configparser, datetime, hashlib, json, os, re, shutil, subprocess, time, sys, uuid
+import argparse, configparser, datetime, hashlib, json, os, re, shutil, subprocess, threading, time, sys, uuid
 from pathlib import Path
 from pm_runtime import active_titles, identity, private_path, private_output, read_json, sha256, write_json
 from pm_larp_addon import addon_environment,stage_prepared_metadata
@@ -21,6 +21,7 @@ REVISION='c048b3a54c9539a79e781dd6c46a09a08603256f'
 RELEASE_SHA='ac64bea2f372cd341448e34cf246c9b3773b736fe71b84edc25bdbb9a5673d12'
 PREFIXES=('VICTORY_','VIC_','PROJECTMANDY_','PROJECT_MANDY_','LARP_','DARNER_','SHVI_')
 BAD_SHADOW='191ecaed66eea3b1.compute.dxil'
+VODKA_MARKER=b'VODKA-BUILD-ID:'
 CAPABILITIES={
     'offline_warm_cli':False,'native_startup_preload':True,
     'native_preload_contract':'LARP_PRELOAD=1 on normal run; recorded creations only; hold empty3s then writer flush sleep10s; exit marker is not an all-file durability proof',
@@ -131,7 +132,11 @@ def saved_settings(data,profile):
         rows.append({'path':path.relative_to(data).as_posix(),'sha256':sha256(path)})
     return rows
 
-def prepare(*,package,executable,executable_sha,game,cache,baseline_cache,stage,auto_start=False,release='v1.1.6',release_archive=None,shader_policy='replacement-pack'):
+def vodka_engine(executable):
+    """VODKA-based engines embed their build identity (`VODKA_BUILD_ID`)."""
+    return VODKA_MARKER in Path(executable).read_bytes()
+
+def prepare(*,package,executable,executable_sha,game,cache,baseline_cache,stage,auto_start=False,release='v1.1.6',release_archive=None,shader_policy='replacement-pack',shader_pack=None):
     policy=resolve_shader_policy({'shader_policy':shader_policy})
     use_pack=policy=='replacement-pack'
     reviewed=get_release(release)
@@ -156,11 +161,22 @@ def prepare(*,package,executable,executable_sha,game,cache,baseline_cache,stage,
         if verified_archive_sha not in (reviewed.archive_sha256,reviewed.update_archive_sha256):
             raise ValueError('Release archive SHA does not match reviewed package')
         archive_verified=True
-    source_data=package/'data';source_pack=package/'bin/shader-replace'
+    # A VODKA-based engine reads VODKA's replacement contract (promotion sidecars,
+    # nvidia-od variant); a stock LARP release pack does not match it.
+    vodka=vodka_engine(executable)
+    if vodka and use_pack and shader_pack is None:
+        raise ValueError('A VODKA-based engine needs the replacement pack of its own build (--shader-pack); the stock release pack does not match')
+    source_data=package/'data';source_pack=Path(shader_pack).resolve() if shader_pack is not None else package/'bin/shader-replace'
+    if shader_pack is not None:
+        if not use_pack:raise ValueError('--shader-pack applies only to the replacement-pack policy')
+        for protected in (stage,cache):disjoint_output(protected,source_pack)
     if use_pack and not source_pack.is_dir():raise ValueError('External shader pack required')
     if source_data.exists() and not source_data.is_dir():raise ValueError('Release data path is not a directory')
     bundled_data=source_data.is_dir()
-    if use_pack and reviewed.complete_nvidia_shadow_pack:
+    if use_pack and vodka:
+        for name in (BAD_SHADOW,'nvidia-od/'+BAD_SHADOW):
+            if not (source_pack/name).is_file():raise ValueError('VODKA replacement pack is incomplete: '+name)
+    elif use_pack and reviewed.complete_nvidia_shadow_pack:
         for name in (BAD_SHADOW,'heap-2097152/'+BAD_SHADOW,
                      'nvidia-od/'+BAD_SHADOW,'nvidia-od/heap-2097152/'+BAD_SHADOW):
             if not (source_pack/name).is_file():raise ValueError(reviewed.name+' requires the complete NVIDIA shadow pack, including Blackwell -Od sidecars: '+name)
@@ -174,7 +190,8 @@ def prepare(*,package,executable,executable_sha,game,cache,baseline_cache,stage,
     for src in sorted(source_pack.rglob('*')) if use_pack else []:
         if not src.is_file():continue
         relative=src.relative_to(source_pack)
-        if not reviewed.complete_nvidia_shadow_pack and relative.as_posix() in (BAD_SHADOW,'heap-2097152/'+BAD_SHADOW):
+        if '.vodka-build' in relative.parts:continue
+        if not vodka and not reviewed.complete_nvidia_shadow_pack and relative.as_posix() in (BAD_SHADOW,'heap-2097152/'+BAD_SHADOW):
             omitted.append({'path':relative.as_posix(),'sha256':sha256(src),'reason':'PR452 NVIDIA616.x compiler OOM: use original translation'})
             continue
         dst=stage/'shader-replace'/relative;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dst)
@@ -187,6 +204,7 @@ def prepare(*,package,executable,executable_sha,game,cache,baseline_cache,stage,
         'release_archive':{'expected_sha256':reviewed.archive_sha256,'verified':archive_verified,'verified_archive_sha256':verified_archive_sha},
         'package':str(package),'game':str(game),'cache':str(cache),'baseline_cache':str(baseline_cache),
         'data':str(stage/'data'),'shader_policy':policy,'shader_pack':str(stage/'shader-replace') if use_pack else None,
+        'engine_base':'vodka' if vodka else 'larp','shader_pack_source':str(source_pack) if use_pack else None,
         'shader_files':retained,'omitted_shadow_files':omitted,
         'initial_data_files':inventory(stage/'data'),'settings':validate_stock_settings(stage/'data'),
         'save_provenance':('Full original stock LARP data copy, including its accepted setup and saves. No legacy Mandy save overlay performed.'
@@ -226,13 +244,26 @@ def plan(profile,mode='play',inherited=None,*,catalog_pending=False):
     env=clean_environment(os.environ if inherited is None else inherited)
     explicit={'LARP_CACHE_DIR':str(cache),'LARP_DATA_DIR':str(data),'LARP_FRAME_RATE':'60',
               'LARP_DLSS_PATH':str(package/'bin/dlss'),'LARP_FSR_PATH':str(package/'bin/fsr'),
-              'LARP_DS_TRIGGERS':'1','LARP_PROMPTS':'auto','LARP_TRAINER':'1',
-              'LARP_SHADER_REPLACE':str(pack) if pack else '0','LARP_LOG':'info','LARP_NO_MODS':'1'}
+              'LARP_DS_TRIGGERS':'1','LARP_PROMPTS':'auto',
+              'LARP_SHADER_REPLACE':str(pack) if pack else '0','LARP_LOG':'info','LARP_NO_MODS':'1',
+              'LARP_WEATHER_FIX':'1'}
+    if policy=='translated-only':
+        # Continued otherwise seeds bindings.ini beside the executable, breaking
+        # public package verification on the next launch. Use its per-user fallback.
+        explicit['LARP_MNK_BINDINGS']=str(data/'larp'/'bindings.ini')
     if profile.get('settings_policy')=='user':
         # "Keep saved" must not silently restore the comparison's forced
         # 60-fps cap, prompt style or controller-trigger choice.
         for key in ('LARP_FRAME_RATE','LARP_PROMPTS','LARP_DS_TRIGGERS'):explicit.pop(key,None)
     explicit.update(launch_settings.environment(selected))
+    startup=profile.get('pipeline_startup','recorded')
+    if startup not in ('recorded','selective'):
+        raise ValueError('Unknown pipeline startup policy')
+    # Continued queues compute and prior draws at creation in selective mode.
+    # The ordinary compiler drain and the catalog handoff still gate input.
+    if (startup=='selective' and mode=='play' and not profile.get('_persistent_preload')
+            and not profile.get('_full_preload')):
+        explicit['LARP_LAZY_PIPELINES']='1'
     persistent=profile.get('_persistent_preparation') is True
     continuing_preload=profile.get('_persistent_preload') is True
     if persistent or continuing_preload:
@@ -601,7 +632,7 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
     run_dir=private_path(run_dir)
     if run_dir.exists():raise ValueError('New session directory required')
     if native and active_titles():raise ValueError('Another native title process is alive; settings were not changed')
-    profile=dict(profile,_single_process=True,auto_start=False)
+    profile=dict(profile,_single_process=True,auto_start=False,_full_preload=bool(preload or preload_only))
     spec=plan(profile,'play',catalog_pending=True)
     # Payload identity is checked now. Display readiness is explicitly deferred,
     # never substituted with an empty index or mutation qualification.
@@ -708,10 +739,21 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
                 if time.monotonic()>=owned['continue_deadline']:raise TimeoutError('Catalog finalization exceeded the native continuation deadline')
                 continue_prepared(receipt,directory,nonce)
             receipt['preparation_state']='continued';record()
-            handoff.wait_installed(receipt,directory,nonce,counts)
-            publisher.update('installed','All prepared catalogs are installed',completed=sum(counts.values()),total=sum(counts.values()))
-            handoff.release_installed(receipt,directory,nonce,counts)
-            receipt.update(catalog_readiness='validated',catalog_installation=dict(state='installed',counts=counts),preparation_state='released');record()
+            handoff.release_staged(receipt,directory,nonce)
+            publisher.update('installed','Catalogs staged; the trainer installs them as the game loads',completed=sum(counts.values()),total=sum(counts.values()))
+            receipt['preparation_state']='released';record()
+            home=(receipt.get('addon')or{}).get('home')
+            started=handoff.LogMarker(Path(home)/'shvi.log')if owned['catalog_only']and home else None
+            def observe_installation():
+                try:
+                    handoff.wait_installed(receipt,directory,nonce,counts,started=started)
+                    receipt.update(catalog_readiness='validated',catalog_installation=dict(state='installed',counts=counts))
+                except (ValueError,OSError,TimeoutError)as error:
+                    receipt.update(catalog_readiness='failed',catalog_installation=dict(state='failed',reason=str(error)[:512]))
+                try:record()
+                except OSError:pass
+            owned['installation']=threading.Thread(target=observe_installation,name='catalog-installation',daemon=True)
+            owned['installation'].start()
         else:
             # No addon means no catalog authority or input gate is requested.
             preparation_stage(emit,'files','ready','Installed settings validated')
@@ -752,6 +794,7 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
     finally:
         if publisher is not None:publisher.close()
     while owned['child'].poll() is None:sleep(1)
+    if owned.get('installation') is not None:owned['installation'].join(timeout=5)
     code=owned['child'].poll()
     if code!=0:raise RuntimeError(f'Game exited {code}; see {owned["run"]}')
     return {'version':1,'backend':spec['backend'],'release':spec['release'],'state':'completed',
@@ -771,6 +814,7 @@ def main():
     create.add_argument('--release',choices=sorted(set(release_registry.RELEASES)|set(release_registry.ALIASES)),default='v1.1.6')
     create.add_argument('--shader-policy',choices=SHADER_POLICIES,default='replacement-pack',help='Explicit translated-only runs without external replacement files; fidelity/performance unqualified')
     create.add_argument('--release-archive',help='Optional acquisition archive to verify against the pinned package SHA')
+    create.add_argument('--shader-pack',help='Replacement pack staged by the engine build (build receipt replacement_pack); required for VODKA-based engines')
     for action in ('plan','run'):
         command=sub.add_parser(action);command.add_argument('--profile',required=True);command.add_argument('--mode',choices=('play','preload'),default='play')
         if action=='run':command.add_argument('--run-dir',required=True)

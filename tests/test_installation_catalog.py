@@ -333,15 +333,26 @@ class InstallationCatalogTests(unittest.TestCase):
             self.assertTrue(result['ready']);self.assertEqual(calls,['reader','runtime','runtime','finalize'])
             self.assertFalse(list((home/'catalog/installation').glob('scan-*')))
 
+    def _legacy_pending(self,td):
+        home,game=self._fixture(td);calls,scan,runtime,finalize=self._deferred()
+        root=home/'catalog/installation';legacy=root/'.pending-0123';legacy.mkdir(parents=True)
+        scan(None,dict(generation='old-generation',locale='en-US',installation=archive_inventory(game)),legacy)
+        calls.clear()
+        run=lambda:prepare_installation(dict(game=str(game),catalog_directory=str(home/'catalog')),
+            runner=scan,runtime_prepare=runtime,finalizer=finalize)
+        return calls,legacy,run
+
     def test_abandoned_pending_scan_from_older_build_is_adopted(self):
-        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
-            home,game=self._fixture(td);calls,scan,runtime,finalize=self._deferred()
-            root=home/'catalog/installation';legacy=root/'.pending-0123';legacy.mkdir(parents=True)
-            scan(None,dict(generation='old-generation',locale='en-US',installation=archive_inventory(game)),legacy)
-            calls.clear()
-            result=prepare_installation(dict(game=str(game),catalog_directory=str(home/'catalog')),
-                runner=scan,runtime_prepare=runtime,finalizer=finalize)
+        import installation_catalog
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td,\
+                mock.patch.object(installation_catalog,'SCAN_FORMAT',installation_catalog.LEGACY_SCAN_FORMAT):
+            calls,legacy,run=self._legacy_pending(td);result=run()
             self.assertTrue(result['ready']);self.assertEqual(calls,['runtime','finalize']);self.assertFalse(legacy.exists())
+
+    def test_newer_scan_format_rescans_and_keeps_the_legacy_scan(self):
+        with tempfile.TemporaryDirectory(dir=PRIVATE/'temp')as td:
+            calls,legacy,run=self._legacy_pending(td);result=run()
+            self.assertTrue(result['ready']);self.assertEqual(calls,['reader','runtime','finalize']);self.assertTrue(legacy.exists())
 
     def test_old_format_generation_folder_is_reused(self):
         from installation_catalog import _digest,MAPPER_VERSION

@@ -6,7 +6,7 @@ LARP-based runtime/core. It is not an official PC release or a universal adapter
 
 ## Portable release
 
-Download the versioned portable from the ProjectMandy GitHub release. Extract it, keep ProjectMandy.exe beside Data, choose the supported local game folder and click Launch. Optional Preload prepares and keeps the same game window open. Python and the compatible backend are included. Settings, catalogs, caches and logs default to %LOCALAPPDATA%/ProjectMandy.
+Download the versioned portable from the ProjectMandy GitHub release. Extract it, keep ProjectMandy_Launcher.exe beside Data, open it, choose the supported local game folder and click Launch. Optional Preload prepares and keeps the same game window open. Python and the compatible backend are included. Settings, catalogs, caches and logs default to %LOCALAPPDATA%/ProjectMandy.
 
 Setup needs internet access for the pinned, licensed ScriptHook interoperability definitions on first use. It verifies them against the local executable and retains their CC-BY attribution. Versioned name/hash mapping tables ship with the app; preparation joins them to local definitions and registered metadata. No game executable, assets, saves or private development captures ship. Preload reports shader/pipeline and catalog work separately. Initial v1.3.0 cache preparation may be slow; subsequent compatible launches reuse it.
 
@@ -64,7 +64,7 @@ reload or replace native components while their owned game process is running.
 
 ## Configure and launch
 
-The supported portable application layout is `ProjectMandy.exe` beside `Data`.
+The supported portable application layout is `ProjectMandy_Launcher.exe` beside `Data`. The game itself runs as `Data/app/bin/ProjectMandy.exe` in a window titled `Project Mandy`.
 Select the installed game folder in the graphical app; Prewarm and Launch share
 preparation. Defaults keep mutable caches, sessions, settings and generated
 indexes under `%LOCALAPPDATA%/ProjectMandy`; `PROJECTMANDY_DATA_DIR` selects a

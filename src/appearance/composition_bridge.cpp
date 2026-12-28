@@ -165,7 +165,7 @@ bool profile() noexcept {
         nt.FileHeader.TimeDateStamp==binding.timestamp && nt.OptionalHeader.Magic==IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
         nt.OptionalHeader.SizeOfImage==binding.size;
 }
-template<std::size_t N> bool fingerprints(const std::array<Span,N>& spans) noexcept {
+template<std::size_t N> bool verify_fingerprints(const std::array<Span,N>& spans) noexcept {
     if(!profile()) return false;
     for(const auto& span:spans) {
         if(!span.bytes || span.bytes>2048 || span.rva>binding.size || span.bytes>binding.size-span.rva) return false;
@@ -191,6 +191,20 @@ template<std::size_t N> bool fingerprints(const std::array<Span,N>& spans) noexc
         if(hash!=span.hash)return false;
     }
     return true;
+}
+// A verified span set is trusted for at most one second, the same window as the
+// trainer's passive proof; install() bumps binding_epoch, which drops every proof.
+// Polling callers otherwise repeat a page query, copy and SHA-256 per span per call.
+constexpr ULONGLONG fingerprint_proof_ms=1000;
+struct FingerprintProof {const Span* spans=nullptr;std::uint64_t epoch=0;ULONGLONG at=0;};
+std::array<FingerprintProof,8> fingerprint_proofs{};
+template<std::size_t N> bool fingerprints(const std::array<Span,N>& spans) noexcept {
+    const auto now=GetTickCount64();
+    auto slot=std::find_if(fingerprint_proofs.begin(),fingerprint_proofs.end(),[&](const FingerprintProof& p){return p.spans==spans.data();});
+    if(slot!=fingerprint_proofs.end()&&slot->epoch==binding_epoch&&now-slot->at<fingerprint_proof_ms)return true;
+    if(slot==fingerprint_proofs.end())slot=std::min_element(fingerprint_proofs.begin(),fingerprint_proofs.end(),[](const FingerprintProof& a,const FingerprintProof& b){return a.at<b.at;});
+    if(!verify_fingerprints(spans)){*slot={};return false;}
+    *slot={spans.data(),binding_epoch,now};return true;
 }
 bool ped_handle(std::uint64_t ptr,std::uint32_t& handle) noexcept {
     if(ptr>(std::numeric_limits<std::uintptr_t>::max)()-0xa0 || !readable(static_cast<std::uintptr_t>(ptr),0xa0)) return false;
@@ -503,7 +517,7 @@ bool install(const Binding& value) noexcept {
     if(!fingerprints(binding.spans)){binding={};return false;}
     HMODULE module=nullptr;
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
-       reinterpret_cast<LPCWSTR>(&pm_composition_capability),&module)){binding={};return false;}
+       reinterpret_cast<LPCWSTR>(&pm_composition_capability),&module)){binding={};fingerprint_proofs={};return false;}
     return true;
 }
 }

@@ -12,6 +12,12 @@ import sys
 import uuid
 
 
+FRONTEND='ProjectMandy_Launcher.exe'
+RUNTIME='app/bin/ProjectMandy.exe'
+# Packages assembled before the rename; read and verified, never produced.
+LEGACY_FRONTEND='ProjectMandy.exe'
+LEGACY_RUNTIME='app/bin/larp.exe'
+
 SHADER_POLICIES=('replacement-pack','translated-only')
 TRANSLATED_SHADER_WARNING=('Translated shaders only: replacement shaders are disabled. '
                            'Performance and rendering fidelity are unqualified in this mode.')
@@ -119,6 +125,16 @@ def preferences(root):
     return defaults,path
 
 
+def runtime_path(manifest):
+    names={row.get('path') for row in manifest.get('files',[])}
+    return LEGACY_RUNTIME if LEGACY_RUNTIME in names and RUNTIME not in names else RUNTIME
+
+
+def frontend_path(root,manifest):
+    if manifest['version']!=2:return root/'app/ProjectMandyLauncher.exe'
+    return root.parent/(manifest['frontend'].get('path') or FRONTEND)
+
+
 def verify(root):
     root=data_root(root);manifest=load(root/'portable-manifest.json')
     policy=resolve_shader_policy(manifest)
@@ -144,8 +160,10 @@ def verify(root):
         if path.is_symlink() or not path.is_file() or path.stat().st_size!=row['bytes'] or digest(path)!=row['sha256']:
             raise ValueError('Portable payload changed: '+name)
     if manifest['version']==2:
-        row=manifest['frontend'];path=root.parent/'ProjectMandy.exe'
-        if row.get('path')!='ProjectMandy.exe' or path.is_symlink() or not path.is_file() or digest(path)!=row['sha256'] or path.stat().st_size!=row['bytes']:
+        row=manifest['frontend']
+        if row.get('path') not in (FRONTEND,LEGACY_FRONTEND):raise ValueError('Portable frontend changed')
+        path=root.parent/row['path']
+        if path.is_symlink() or not path.is_file() or digest(path)!=row['sha256'] or path.stat().st_size!=row['bytes']:
             raise ValueError('Portable frontend changed')
     if public:
         expected=names|{'portable-settings.json','portable-manifest.json'}
@@ -217,12 +235,16 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
     session.mkdir(parents=True,exist_ok=False)
     template=load(root/'profile-template.json')
     profile=dict(template)
+    if manifest.get('schema')=='ProjectMandy.PrivatePortable' and 'pipeline_startup' in config:
+        if config['pipeline_startup'] not in ('recorded','selective'):
+            raise ValueError('Unknown pipeline startup policy')
+        profile['pipeline_startup']=config['pipeline_startup']
     if config.get('catalog_mode')is not None:
         if config['catalog_mode']not in ('installation','qualification','prepared','legacy'):raise ValueError('Choose a supported catalog preparation mode')
         profile['catalog_mode']=config['catalog_mode']
     if manifest.get('catalog_reader'):
         reader=manifest['catalog_reader'];profile['installation_catalog_reader']={'path':str(member(root,reader['path'])),'sha256':reader['sha256']}
-    profile.update(game=str(game),package=str(root/'app'),engine={'path':str(root/'app/bin/larp.exe'),'sha256':manifest['runtime_sha256']},
+    profile.update(game=str(game),package=str(root/'app'),engine={'path':str(root/runtime_path(manifest)),'sha256':manifest['runtime_sha256']},
                    original_release={'path':str(root/'identity/larp-original.exe'),'sha256':manifest['original_release_sha256']},
                    cache=str(cache),baseline_cache=str(state/'preserved-baseline-unused'),data=str(data),
                    shader_policy=policy,shader_pack=str(shader_root) if shader_root else None,shader_files=shader_files,catalog_directory=str(state/'catalog-index'),settings_policy='user')
@@ -287,6 +309,16 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
         environment['PROJECTMANDY_USER_SETTINGS_DIR']=str(state/'trainer-settings')
         environment.update(PROJECTMANDY_HOST_DLLS=payloads['core']['path']+';'+payloads['host_dll']['path'],SHVI_HOME=str(home),PROJECT_MANDY_HOST_LOG=str(addon/'mandy-host.log'))
         files=[]
+        # A private exclusion list is an optional input, never a portable payload.
+        scripts=state/'trainer-settings'/'mission-scripts.private.txt'
+        if scripts.is_file():
+            expected_scripts='3e50a4360f5b433e495feca2faafa50a0e83b8e5f5ba4ea22f82c19c3a260ac2'
+            if scripts.stat().st_size==945 and digest(scripts)==expected_scripts:
+                path=home/scripts.name
+                copy_checked(scripts,path,expected_scripts)
+                files.append({'path':path.relative_to(addon).as_posix(),'bytes':945,'sha256':expected_scripts})
+            else:
+                print('Unrecognized mission list. Timed weather and story locks stay unavailable.',file=sys.stderr,flush=True)
         models=config.get('user_models')
         if models:
             source=configured_path(models,root)
@@ -388,7 +420,7 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
     env['PYTHONPYCACHEPREFIX']=str(state/'python-bytecode')
     # Our bundled pure-Python helper packages need no system site-packages.
     env['PYTHONPATH']=str(root/'tools')+os.pathsep+str(root/'python')
-    return {'profile':str(path),'frontend':str(root.parent/'ProjectMandy.exe') if manifest['version']==2 else str(root/'app/ProjectMandyLauncher.exe'),'cwd':str(root/'app'),'environment':env,'setup':setup}
+    return {'profile':str(path),'frontend':str(frontend_path(root,manifest)),'cwd':str(root/'app'),'environment':env,'setup':setup}
 
 
 def stage_private_context(root,manifest,state,context_path):

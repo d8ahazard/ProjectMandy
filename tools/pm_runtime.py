@@ -187,17 +187,24 @@ def native_launcher_ui(pid,expected):
     return _launcher_windows_only(pid,windows) and identity(pid)==expected
 
 
+# Top-level portable frontends; ProjectMandy.exe beside Data is the pre-rename
+# name. The runtime now also uses that name under Data/app/bin, which never
+# has a manifest beside it.
+PORTABLE_FRONTENDS = ('ProjectMandy_Launcher.exe', 'ProjectMandy.exe')
+
+
 def _blocking_title(pid,executable):
     found=identity(pid)
     matched=bool(found) and Path(found['image']).name.lower()==executable.lower()
     portable=False
-    if matched and executable.lower()=='projectmandy.exe':
+    frontend=next((name for name in PORTABLE_FRONTENDS if name.lower()==executable.lower()),None)
+    if matched and frontend:
         try:
             image=Path(found['image']);manifest=image.parent/'Data/portable-manifest.json'
             if manifest.is_file() and 0<manifest.stat().st_size<=4*1024*1024:
                 value=read_json(manifest);row=value.get('frontend',{})
                 portable=(value.get('schema') in ('ProjectMandy.PrivatePortable','ProjectMandy.Portable') and value.get('version')==2
-                    and row.get('path')=='ProjectMandy.exe' and row.get('sha256')==sha256(image))
+                    and row.get('path')==frontend and row.get('sha256')==sha256(image))
         except (OSError,ValueError,TypeError):pass
     if (matched and (executable.lower()=='victory.exe' or portable) and native_launcher_ui(pid,found)):
         return None
@@ -207,7 +214,7 @@ def _blocking_title(pid,executable):
 
 
 TITLE_HOST_EXECUTABLES = frozenset((
-    'victory.exe', 'projectmandy.exe', 'larp.exe', 'darner.exe',
+    'victory.exe', 'projectmandy.exe', 'projectmandy_launcher.exe', 'larp.exe', 'darner.exe',
     'xvboot.exe', 'xvseries.exe',
 ))
 

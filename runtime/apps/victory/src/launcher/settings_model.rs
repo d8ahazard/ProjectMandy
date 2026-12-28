@@ -63,5 +63,16 @@ pub(super) fn filtered(search:&str,group:&str,experimental:bool)->Vec<usize>{
     #[test]fn keep_saved_and_explicit_default_are_different(){let mut o=Options::default();o.set_graphic("resolution","default").unwrap();assert_eq!(o.graphics["resolution"],"default");o.set_graphic("resolution","").unwrap();assert!(!o.graphics.contains_key("resolution"));}
     #[test]fn no_unlisted_graphic_or_performance_value_crosses_model(){let mut o=Options::default();assert!(o.set_graphic("made_up","on").is_err());assert!(o.set_graphic("resolution","999x999").is_err());assert!(o.set_performance("stream_budget_mb","0").is_err());assert!(o.set_performance("cores","all").is_err());}
     #[test]fn performance_numbers_are_typed_json(){let mut o=Options::default();o.set_performance("stream_budget_mb","8192").unwrap();o.set_performance("host_ram_floor_mb","0").unwrap();assert!(o.json(&BTreeMap::new()).contains("\"stream_budget_mb\":8192"));assert!(o.json(&BTreeMap::new()).contains("\"host_ram_floor_mb\":0"));}
-    #[test]fn search_and_unqualified_filter_cover_actual_catalog(){assert_eq!(filtered("","All groups",true).len(),103);assert!(filtered("","All groups",false).len()<103);assert!(!filtered("resolution","All groups",false).is_empty());}
+    #[test]
+    fn search_and_unqualified_filter_cover_actual_catalog(){
+        let catalog=graphics_catalog::SETTINGS;
+        let all=filtered("","All groups",true);
+        let normal=filtered("","All groups",false);
+        assert_eq!(all,(0..catalog.len()).collect::<Vec<_>>());
+        assert!(!normal.is_empty() && normal.len()<all.len());
+        for (i,row) in catalog.iter().enumerate(){
+            assert_eq!(normal.contains(&i),!row.experimental,"{}",row.key);
+        }
+        assert!(filtered("resolution","All groups",false).iter().any(|&i|catalog[i].key=="resolution"));
+    }
 }

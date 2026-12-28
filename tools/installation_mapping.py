@@ -68,14 +68,15 @@ def select_locale(pools,controls):
     return labels,dict(ready=True,source_family=ident,controls=len(controls),labels=len(labels),conflicting_keys=conflicts)
 
 
-def _metadata(directory, *, emit=None, byte_limit=1 << 30):
+def _metadata(directory, *, emit=None, byte_limit=2 << 30):
     """Read local files before starting a runtime; the result is launch-local.
 
     Aggregate encoded input is bounded independently of each file's existing
     bound. This is not a claim that decoded Python objects occupy that size.
     """
     directory=Path(directory)
-    if type(byte_limit)is not int or not 0<byte_limit<=1 << 30:raise ValueError('Offline metadata byte budget exceeds1GiB')
+    # Localized text tables for every language alone are ~0.9GiB per installation.
+    if type(byte_limit)is not int or not 0<byte_limit<=2 << 30:raise ValueError('Offline metadata byte budget exceeds 2GiB')
     sys.path.insert(0,str(REPO/'python'))
     from projectmandy_catalog.text_table import parse
     rows=read_json(_private_child(directory,'archive-inventory.private.json',128 << 20))
@@ -285,7 +286,7 @@ def finalize(request,directory,runtime,*,preparsed=None):
     # numeric class enums; registered type5 alone does not invent either.
     vehicle_census=dict(status='registered_vehicle_census',registered_complete=model_registry.get('registered_complete')is True,
         rows=[dict(key=row['model_key'],model_type=row['model_type'])for row in model_registry['items']])
-    vehicle_items=vehicles.resolve(vehicle_records,labels,model_registry=vehicle_census)
+    vehicle_items=vehicles.resolve(vehicle_records,labels,model_registry=vehicle_census,class_names=vehicles.class_labels(labels))
     model_name_report=None
     if model_references:
         model_name_report=model_names.resolve_registered(model_references,vehicle_census['rows'])

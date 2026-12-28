@@ -49,28 +49,45 @@ class RoleTests(unittest.TestCase):
         with patch.object(runtime,'identity',return_value=None):
             self.assertEqual(runtime._blocking_title(42,'victory.exe'),{'pid':42,'identity':None})
     def test_donor_runtime_hosts_block_builds_even_with_a_launcher_like_window(self):
-        for executable in ('larp.exe','darner.exe','projectmandy.exe'):
+        for executable in ('larp.exe','darner.exe','projectmandy.exe','projectmandy_launcher.exe'):
             found=dict(self.identity,image='E:/private/'+executable)
             with self.subTest(executable=executable),patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()]) as windows:
                 self.assertIn(executable,runtime.TITLE_HOST_EXECUTABLES)
                 self.assertEqual(runtime._blocking_title(42,executable),{'pid':42,'identity':found})
                 windows.assert_not_called()
     def test_verified_portable_frontend_is_excluded_but_a_game_window_is_not(self):
+        # ProjectMandy.exe beside Data is the frontend name before the rename.
+        for name in ('ProjectMandy_Launcher.exe','ProjectMandy.exe'):
+            with self.subTest(name=name),tempfile.TemporaryDirectory() as temp:
+                folder=pathlib.Path(temp);image=folder/name;image.write_bytes(b'authored synthetic frontend');(folder/'Data').mkdir()
+                manifest=folder/'Data/portable-manifest.json';value={'schema':'ProjectMandy.PrivatePortable','version':2,'frontend':{'path':name,'sha256':runtime.sha256(image)}};manifest.write_text(json.dumps(value))
+                found=dict(self.identity,image=str(image))
+                self.assertIn(name.lower(),runtime.TITLE_HOST_EXECUTABLES)
+                with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()]):self.assertIsNone(runtime._blocking_title(42,name))
+                value['schema']='ProjectMandy.Portable';manifest.write_text(json.dumps(value))
+                with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()]):self.assertIsNone(runtime._blocking_title(42,name))
+                with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window('ProjectMandy')]):self.assertIsNotNone(runtime._blocking_title(42,name))
+                other=next(n for n in runtime.PORTABLE_FRONTENDS if n!=name)
+                value['frontend']['path']=other;manifest.write_text(json.dumps(value))
+                with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows')as windows:
+                    self.assertIsNotNone(runtime._blocking_title(42,name));windows.assert_not_called()
+                value['frontend'].update(path=name,sha256='0'*64);manifest.write_text(json.dumps(value))
+                with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows')as windows:
+                    self.assertIsNotNone(runtime._blocking_title(42,name));windows.assert_not_called()
+    def test_renamed_runtime_under_data_is_never_a_frontend(self):
         with tempfile.TemporaryDirectory() as temp:
-            folder=pathlib.Path(temp);image=folder/'ProjectMandy.exe';image.write_bytes(b'authored synthetic frontend');(folder/'Data').mkdir()
-            manifest=folder/'Data/portable-manifest.json';value={'schema':'ProjectMandy.PrivatePortable','version':2,'frontend':{'path':'ProjectMandy.exe','sha256':runtime.sha256(image)}};manifest.write_text(json.dumps(value))
-            found=dict(self.identity,image=str(image))
-            with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()]):self.assertIsNone(runtime._blocking_title(42,'ProjectMandy.exe'))
-            value['schema']='ProjectMandy.Portable';manifest.write_text(json.dumps(value))
-            with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()]):self.assertIsNone(runtime._blocking_title(42,'ProjectMandy.exe'))
-            with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window('ProjectMandy')]):self.assertIsNotNone(runtime._blocking_title(42,'ProjectMandy.exe'))
-            value['frontend']['sha256']='0'*64;manifest.write_text(json.dumps(value))
-            with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows')as windows:
-                self.assertIsNotNone(runtime._blocking_title(42,'ProjectMandy.exe'));windows.assert_not_called()
+            package=pathlib.Path(temp);front=package/'ProjectMandy_Launcher.exe';front.write_bytes(b'authored synthetic frontend')
+            game=package/'Data/app/bin/ProjectMandy.exe';game.parent.mkdir(parents=True);game.write_bytes(b'authored synthetic frontend')
+            (package/'Data/portable-manifest.json').write_text(json.dumps({'schema':'ProjectMandy.PrivatePortable','version':2,
+                'frontend':{'path':'ProjectMandy_Launcher.exe','sha256':runtime.sha256(front)}}))
+            found=dict(self.identity,image=str(game))
+            with patch.object(runtime,'identity',return_value=found),patch.object(runtime,'_process_windows',return_value=[window()])as windows:
+                self.assertEqual(runtime._blocking_title(42,'ProjectMandy.exe'),{'pid':42,'identity':found});windows.assert_not_called()
     def test_role_constants_match_frozen_native_sources(self):
         repo=pathlib.Path(__file__).resolve().parents[1]
         self.assertIn('wide("'+runtime.LAUNCHER_WINDOW_CLASS+'")',(repo/'runtime/apps/victory/src/launcher.rs').read_text(encoding='utf-8'))
         self.assertIn('w!("'+runtime.GAME_WINDOW_CLASS+'")',(repo/'runtime/crates/victory-gpu/src/host.rs').read_text(encoding='utf-8'))
+        self.assertIn('w!("'+runtime.GAME_WINDOW_CLASS+'")',(repo/'runtime/engines/larp/crates/larp-gpu/src/host.rs').read_text(encoding='utf-8'))
 
 @unittest.skipUnless(os.name=='nt','Win32 hidden own-process fixture')
 class NativeRoleTests(unittest.TestCase):

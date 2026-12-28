@@ -13,7 +13,10 @@
 #include "../appearance/composition_bridge.hpp"
 #include "../features/item_thunk_host.hpp"
 #include "../features/vehicle_reference_host.hpp"
+#include "../features/vehicle_mods_host.hpp"
 #include "../features/player_handoff_schedule_host.hpp"
+#include "../features/body_shape_host.hpp"
+#include "../features/wallet_heat_host.hpp"
 
 struct TitleInfo {
     std::uint32_t struct_size, version;
@@ -80,6 +83,12 @@ int attach(const TitleInfo* info) {
     record(item_ready&&item_requested?"item-thunk-profile-ready":"item-thunk-disabled-or-awaiting-native-base","optional-original-allocated-wrapper");
     const bool vehicle_reference_ready=pm::features::vehicle::configure(info->image_base,info->image_size,experimental&&setting(L"SHVI_EXPERIMENTAL_VEHICLE")==L"1");
     record(vehicle_reference_ready?"vehicle-reference-profile-ready":"vehicle-reference-profile-unavailable","exact-task-callback-correlation");
+    const bool body_shape_ready=pm::features::body_shape::configure(info->image_base,info->image_size,experimental);
+    record(body_shape_ready?"body-shape-profile-ready":"body-shape-profile-unavailable","read-before-write-body-controls");
+    const bool wallet_heat_ready=pm::features::wallet_heat::configure(info->image_base,info->image_size,experimental);
+    record(wallet_heat_ready?"wallet-heat-profile-ready":"wallet-heat-profile-unavailable","signature-checked-live-money-and-heat");
+    const bool vehicle_mods_ready=pm::features::vehicle_mods::configure(info->image_base,info->image_size,experimental);
+    record(vehicle_mods_ready?"vehicle-mods-profile-pending-first-use":"vehicle-mods-profile-unavailable","byte-verified-part-functions");
     const auto result = pm::appearance::attach({info->image_base, info->image_size, mode, experimental});
     record(pm::appearance::status_name(result.status), pm::appearance::mode_name(mode));
     attached = result.status == pm::appearance::Status::Installed || result.status == pm::appearance::Status::Disabled;

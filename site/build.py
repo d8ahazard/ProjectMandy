@@ -10,12 +10,12 @@ from urllib.parse import urlsplit
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = 'v1.3.0-r5'
+VERSION = 'v1.4.0'
 SOURCES = ('index.html', 'styles.css', 'app.js')
 DEPLOY = ('compose.yaml', 'nginx.conf', 'README.md')
 ASSETS = {
     'assets/projectmandy-banner.png': ('projectmandy-banner.png', '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b'),
-    'assets/launcher/launcher-icon.ico': ('projectmandy-icon.ico', 'b517b7d52709df654bfcbbf710d89f79caa5b6f1b1128202013cde8a3a9860c9'),
+    'assets/launcher/launcher-icon.ico': ('projectmandy-icon.ico', '673bb7c389f2959b02404b3188e699005b53925e91cb9893c16ddd23e19c0bcc'),
 }
 
 

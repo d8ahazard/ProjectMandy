@@ -19,10 +19,11 @@ MARKER = 'source-publication.json'
 MAX_FILE = 1024 * 1024
 MAX_TOTAL = 24 * 1024 * 1024
 # Explicitly reviewed AI-generated branding, never arbitrary binary payloads.
-BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'b517b7d52709df654bfcbbf710d89f79caa5b6f1b1128202013cde8a3a9860c9','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b','assets/projectmandy-icon.png':'efd1faec343d23912b20c7e3dbf4569509337d3b56cdb1403291c9c2f64895ce'}
+BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'673bb7c389f2959b02404b3188e699005b53925e91cb9893c16ddd23e19c0bcc','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b','assets/projectmandy-icon.png':'efd1faec343d23912b20c7e3dbf4569509337d3b56cdb1403291c9c2f64895ce'}
 # Approved README gallery captures; pinned so no other capture can be exported.
 SCREENSHOT_ASSETS = {'assets/screenshots/'+name:h for name,h in {
     'australian-shepherd.png':'0ae1c12f366576e9fea66c5e5c1bae48fca47e5b1353c2796972f9a2dea2be8b',
+    'colossus-suit.png':'ed82f70cf0e508d7d52c3caf9e4494aa0f94d613ebf6cd6f0438146333210051',
     'bald-eagle-flight.png':'b57ad6f24f7942a2b58388c6ba998f9baf79191df00c140421e05c97c4ba30ec',
     'mandy-flight-downtown.png':'9d52b334dd50369bb56f2c2c42309a7c285c20c803a78cf9696abb6957c44dad',
     'mandy-night-flight.png':'ccfb58a68f1b97f28fb8d2e1e019bffbe456ec4cbaa81f0ff1226704baf4fcf9',
@@ -38,7 +39,7 @@ DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md
         'docs/NATIVE_BINDING_PREPARATION.md','docs/TRANSLATED_SHADER_POLICY.md','docs/PUBLIC_PORTABLE_PACKAGE.md',
         'docs/NAMED_PLAYER_MODELS.md','docs/SANDBOX_OBSERVATION.md','docs/LIVE_TEST_TOOLS.md','docs/TELEKINESIS_TARGETING.md','docs/ANIMAL_BROWSER_REVIEW.md',
         'docs/LOCAL_MODEL_QUALIFICATION.md','docs/TRAINER_MENU_ORGANIZATION.md','docs/SAVE_CONTAINER_SIZE_CONTRACT.md','docs/SAVE_IMPORT.md',
-        'docs/SCHEDULED_PLAYER_HANDOFF.md','docs/AIR_DASH.md','docs/AIR_STEERING.md','docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md','docs/FORCE_BLAST.md','docs/SANDBOX_CONTROLS.md','docs/TELEKINESIS.md','docs/VEHICLE_HOP_AND_VITALS.md'}
+        'docs/SCHEDULED_PLAYER_HANDOFF.md','docs/AIR_DASH.md','docs/AIR_STEERING.md','docs/TRAINER_POWERS_VEHICLE_INTEGRATION.md','docs/FORCE_BLAST.md','docs/SANDBOX_CONTROLS.md','docs/TELEKINESIS.md','docs/VEHICLE_HOP_AND_VITALS.md','docs/BODY_SHAPE.md'}
 UI_NAMES = {'launcher.rs'} | {'launcher/'+name for name in (
     'artwork.rs','artwork_layout.rs','control_paint.rs','graphics_catalog.rs','hardware.rs','inspection.rs','log_panel.rs',
     'preparation_progress.rs','creator_tools.rs','presets.rs','save_import.rs','save_sources.rs','profile_bridge.py','saved_config.rs','settings_choices.rs',
@@ -75,7 +76,7 @@ CREATOR_FILES = {
 COMMUNITY = {'.github/ISSUE_TEMPLATE/bug_report.yml','.github/ISSUE_TEMPLATE/config.yml','.github/ISSUE_TEMPLATE/feature_request.yml'}
 FORBIDDEN = {'.git','integration','private','profiles','natives','vendor','deps','build','dist','runs',
              'screenshots','captures','__pycache__'}
-PRIVATE_ONLY_TOOLS = {'tools/package.py','tools/build_runtime.py','tools/larp_refresh.py',
+PRIVATE_ONLY_TOOLS = {'tools/package.py','tools/build_runtime.py','tools/larp_refresh.py','tools/larp_import_manifest.py',
     'tools/appearance_script_probe.py','tools/save_failure_probe.py','tools/save_perschar_probe.py',
     'tools/feature_inventory_armor_expansion.py','tools/feature_inventory_probe.py','tools/feature_owner_probe.py'}
 ADAPTER_MAP = {
@@ -230,11 +231,24 @@ def build_check(root):
     return git('rev-parse','HEAD'),report
 
 
-def create_export(root,destination,commit):
+def create_export(root,destination,commit,*,existing_public_root=None):
     root=Path(root).resolve();destination=Path(destination).resolve()
     if destination==root or destination.is_relative_to(root):raise PackageError('Public export must stay outside the private source tree')
     if not re.fullmatch('[0-9a-f]{40,64}',commit):raise PackageError('A full source commit is required')
-    rows=payloads(root);destination.mkdir(parents=True,exist_ok=False)
+    rows=payloads(root)
+    # Retain the already published r8 gallery entry without importing media
+    # into the development repository. Only its exact reviewed bytes qualify.
+    retained='assets/screenshots/colossus-suit.png'
+    if existing_public_root is not None and not any(name==retained for name,_,_ in rows):
+        raw=read_source(Path(existing_public_root),retained)
+        for index,(name,body,source) in enumerate(rows):
+            if name==REVIEW:
+                doc=json.loads(body)
+                doc['files'].append({'source':retained,'path':retained})
+                rows[index]=(name,(json.dumps(doc,indent=2,ensure_ascii=False)+'\n').encode(),source)
+                break
+        rows.append((retained,raw,retained))
+    destination.mkdir(parents=True,exist_ok=False)
     for name,raw,_ in rows:
         path=destination/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
     marker={'schema':'ProjectMandy.SourceExport','version':1,'source_commit':commit,
@@ -264,6 +278,7 @@ def archive(root,path):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='action',required=True)
     e=sub.add_parser('export');e.add_argument('--source-root',type=Path,required=True);e.add_argument('--destination',type=Path,required=True);e.add_argument('--archive',type=Path)
+    e.add_argument('--existing-public-root',type=Path,help='Retain the hash-pinned r8 gallery item from the prior public tree')
     v=sub.add_parser('verify');v.add_argument('--root',type=Path,default=Path.cwd());v.add_argument('--development',action='store_true')
     args=parser.parse_args()
     if args.action=='verify':result=build_check(args.root)[1]if args.development else verify(args.root)
@@ -271,7 +286,7 @@ def main():
         from package_source import git_snapshot
         commit,tracked=git_snapshot(args.source_root)
         if not {r['source']for r in review(args.source_root)}<=set(tracked):raise PackageError('Public sources must be committed before export')
-        result=create_export(args.source_root,args.destination,commit)
+        result=create_export(args.source_root,args.destination,commit,existing_public_root=args.existing_public_root)
         if git_snapshot(args.source_root)!=(commit,tracked):raise PackageError('Private source changed during export; discard this candidate')
         result={'directory':str(args.destination),'files':len(result['files']),'source_commit':commit}
         if args.archive:result.update(archive(args.destination,args.archive))

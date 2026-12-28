@@ -142,6 +142,7 @@ def resolve(records, labels, *, model_registry=None, model_bindings=(), class_na
         name = row.get('model_name')
         if isinstance(name, str) and name and len(name) <= 256: by_name[name].append(row)
 
+    from .model_names import model_key as name_key
     groups = defaultdict(list)
     for raw in records:
         record = dict(raw); record['source'] = _source(record.get('source'))
@@ -149,6 +150,12 @@ def resolve(records, labels, *, model_registry=None, model_bindings=(), class_na
             candidates = by_name.get(record['model_name'], ())
             keys = {row['model_key'] for row in candidates if row.get('model_type') == 5}
             if len(keys) == 1: record['model_key'] = next(iter(keys))
+            else:
+                # The installed name's full64 hash must itself be a registered vehicle.
+                try: hashed = name_key(record['model_name'])
+                except ValueError: hashed = None
+                if hashed is not None and {row.get('model_type') for row in by_key.get(hashed, ())} == {5}:
+                    record['model_key'] = hashed
         groups[_record_id(record)].append(record)
     # Registered exported definitions are also discovered records; retaining
     # them avoids dropping a vehicle just because an offline reference is absent.
@@ -229,6 +236,16 @@ def resolve(records, labels, *, model_registry=None, model_bindings=(), class_na
         item.update(disposition='unresolved' if blockers else 'selectable', blockers=list(dict.fromkeys(blockers)))
         output.append(item)
     return output
+
+
+def class_labels(labels, *, limit=64):
+    """Localized class names from the installation's own VEH_CLASS_<n> text entries."""
+    from .weapons import joaat
+    result = {}
+    for value in range(limit):
+        label = _label(joaat(f'veh_class_{value}'), labels)
+        if label: result[value] = dict(enum=CLASS_ENUM, text=label[0], source=dict(label[1], key=f'VEH_CLASS_{value}'))
+    return result
 
 
 def browser_candidates(registry, names, *, title_sha256):

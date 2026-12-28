@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parent
 CONTRACT_FILES=('native_prompt_qualification.py','animal_combat_qualification.py','animal_attack_qualification.py','power_contact_qualification.py','power_crime_qualification.py','reticle_vehicle_entry_qualification.py','camera_aim_qualification.py','candidate_pair_qualification.py','nearby_doors_qualification.py','animal_loadout_qualification.py','benchmark_qualification.py','navigation_qualification.py',
     'ped_detach_qualification.py','ped_physics_preparation_qualification.py','physics_impulse_qualification.py',
     'player_transform_qualification.py','player_handoff_vm_qualification.py','pm_addon_qualification.py','prop_activation_qualification.py',
-    'sandbox_qualification.py','spawn_qualification.py','trainer_cheat_qualification.py',
+    'sandbox_qualification.py','spawn_qualification.py','story_stats_qualification.py','trainer_cheat_qualification.py',
     'vehicle_controls_qualification.py','vehicle_hop_qualification.py','weapon_qualification.py',
     'weapon_swap_qualification.py','qualify_features.py','qualify_trainer.py','appearance_live_probe.py')
 NAME=re.compile(r'[A-Z_][A-Z0-9_]*')
@@ -186,6 +186,10 @@ def prepare(exe,storage_root):
 LICENSED_POLICY='licensed-scripthook-db-v1'
 LICENSED_REVISION='bfb9a3e3b48bc6299fcce8296d1768f9ef941de9'
 LICENSED_BASE='https://raw.githubusercontent.com/modpapi/scripthook-vi/'+LICENSED_REVISION+'/nativedb/db/'
+# Forks retaining the same commit. No branch heads or alternate checksums.
+LICENSED_MIRRORS=tuple(
+    'https://raw.githubusercontent.com/'+owner+'/scripthook-vi/'+LICENSED_REVISION+'/nativedb/db/'
+    for owner in ('L7NEG','lucienlmy'))
 LICENSED_TABLE_URL=LICENSED_BASE+'1794606036/native_table_full.json'
 LICENSED_TABLE_SHA256='da31eae08f661dd62cc35bf3534fe1cb6322c77772ae225d49ee4fbe0c27ca92'
 LICENSED_LICENSE_URL=LICENSED_BASE+'LICENSE'
@@ -205,13 +209,19 @@ def _pinned_download(url,path,expected,limit):
         if hashlib.sha256(raw).hexdigest()==expected:return raw,True
     import urllib.request
     import urllib.error
-    request=urllib.request.Request(url,headers={'User-Agent':'ProjectMandy-native-bootstrap/1'})
-    try:
-        with urllib.request.urlopen(request,timeout=20) as response:
-            if response.geturl()!=url:raise ValueError('Licensed metadata redirected outside pinned URL')
-            raw=response.read(limit+1)
-    except (OSError,urllib.error.URLError) as error:
-        raise ValueError('Licensed metadata download failed; check connectivity and retry preparation') from error
+    urls=[url]
+    if url in (LICENSED_TABLE_URL,LICENSED_LICENSE_URL):
+        urls.extend(base+url[len(LICENSED_BASE):] for base in LICENSED_MIRRORS)
+    for candidate in urls:
+        request=urllib.request.Request(candidate,headers={'User-Agent':'ProjectMandy-native-bootstrap/1'})
+        try:
+            with urllib.request.urlopen(request,timeout=20) as response:
+                if response.geturl()!=candidate:raise ValueError('Licensed metadata redirected outside pinned URL')
+                raw=response.read(limit+1)
+            break
+        except (OSError,urllib.error.URLError) as error:
+            if candidate==urls[-1]:
+                raise ValueError('Licensed metadata download failed; check connectivity and retry preparation') from error
     if not raw or len(raw)>limit:raise ValueError('Licensed metadata download exceeds its bound')
     if hashlib.sha256(raw).hexdigest()!=expected:raise ValueError('Licensed metadata checksum differs from pinned source')
     _atomic_bytes(path,raw)
@@ -279,6 +289,7 @@ def prepare_licensed(exe,storage_root):
     reused=path.is_file() and path.read_bytes()==raw
     attribution=('ScriptHook VI NativeDB, contributors to modpapi/scripthook-vi.\n'
         'Source: '+LICENSED_TABLE_URL+'\nRevision: '+LICENSED_REVISION+'\n'
+        'Pinned mirrors: '+', '.join(LICENSED_MIRRORS)+'\n'
         'License: Creative Commons Attribution 4.0 International (CC-BY-4.0).\n'
         'License URL: https://creativecommons.org/licenses/by/4.0/\n'
         'The downloaded metadata is unchanged. ProjectMandy checks installed handler identities and authored contracts.\n'

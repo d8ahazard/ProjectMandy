@@ -234,9 +234,9 @@ def collect_weapon_display_names(reader,title,wanted,locale,*,runtime_module=Non
         import sys
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'python'))
         from projectmandy_catalog.cached_text import collect
-        controls=collect(reader,title,limit=8)
-        if len(controls.get('controls',[]))<2:raise live.Refusal('Two stable typed cached text controls are not yet available')
-        anchors={key(row['key'],32):row['text']for row in controls['controls'][:2]}
+        controls=[row for row in collect(reader,title,limit=8).get('controls',[])if len(row['text'].encode('utf-8'))<=120]
+        if len(controls)<2:raise live.Refusal('Two stable typed cached text controls are not yet available')
+        anchors={key(row['key'],32):row['text']for row in controls[:2]}
         basis='typed cached node getter'
     else:basis='explicit private controls'
     keys=sorted(wanted|set(anchors)|{value for value in mapping.values()if value})

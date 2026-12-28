@@ -1,13 +1,17 @@
 """Build a per-user MSI from a verified portable; never package user data.
 
-The installer contains exactly the portable payload (ProjectMandy.exe beside
-Data). Saves, settings and caches stay in %LOCALAPPDATA%/ProjectMandy (or the
+The installer contains exactly the portable payload (ProjectMandy_Launcher.exe
+beside Data). Saves, settings and caches stay in %LOCALAPPDATA%/ProjectMandy (or the
 PROJECTMANDY_DATA_DIR override), which the MSI never authors or removes.
 
 MSI versions are numeric major.minor.build and Windows Installer compares only
 those three fields for upgrades, so the portable label vMAJOR.MINOR.PATCH-rREV
 maps to MAJOR.MINOR.(PATCH*100+REV): v1.3.1-r4 -> 1.3.104, v1.3.1-r5 -> 1.3.105,
 v1.4.0 -> 1.4.0.
+
+Installs made before the rename shipped the frontend as ProjectMandy.exe beside
+Data. MajorUpgrade removes that whole product, including its shortcuts, before
+this payload is installed, so the shortcuts are recreated for the new frontend.
 """
 from __future__ import annotations
 import argparse
@@ -24,7 +28,7 @@ import uuid
 from xml.sax.saxutils import quoteattr
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from portable_launch import digest,load,verify,write
+from portable_launch import FRONTEND,digest,load,verify,write
 
 REPO=Path(__file__).resolve().parents[1]
 PACKAGE_SOURCE=REPO/'distribution/msi/ProjectMandy.wxs'
@@ -33,7 +37,7 @@ ICON=REPO/'assets/launcher/launcher-icon.ico'
 # namespace, so a path keeps its component identity across every release.
 UPGRADE_CODE=uuid.UUID('6F1D3C52-8B4A-4E7B-9C1F-3A5D2E8B7C41')
 WIX_EXTENSIONS=('WixToolset.UI.wixext/5.0.2','WixToolset.Util.wixext/5.0.2')
-FRONTEND='ProjectMandy.exe'
+FRONTEND_FILE_ID='ProjectMandyLauncherExe'
 MAX_BUILD=65535
 
 
@@ -64,7 +68,7 @@ def payload_files(portable):
     portable=Path(portable)
     top={p.name for p in portable.iterdir()}
     if top!={FRONTEND,'Data'} or not (portable/FRONTEND).is_file() or not (portable/'Data').is_dir():
-        raise MsiError('Portable must contain exactly ProjectMandy.exe and Data/, found: '+', '.join(sorted(top)))
+        raise MsiError('Portable must contain exactly '+FRONTEND+' and Data/, found: '+', '.join(sorted(top)))
     names=[]
     for path in portable.rglob('*'):
         if path.is_symlink():raise MsiError('Portable contains a link: '+str(path))
@@ -107,7 +111,7 @@ def fragment(names):
         lines.append(f'        <RegistryValue Root="HKCU" Key="Software\\ProjectMandy\\Installer\\Folders" Name="{identifier("x",name)}" Type="integer" Value="1" KeyPath="yes" />')
         lines.append('      </Component>')
     for name in names:
-        file_id='ProjectMandyExe' if name==FRONTEND else identifier('f',name)
+        file_id=FRONTEND_FILE_ID if name==FRONTEND else identifier('f',name)
         source='$(var.PortableDir)\\'+name.replace('/','\\')
         component=identifier('c',name)
         lines.append(f'      <Component Id="{component}" Directory="{directory_id(str(PurePosixPath(name).parent))}" Guid="{component_guid(name)}">')
@@ -208,7 +212,7 @@ def build(portable,output,*,label=None,wix=None,work=None,icon=ICON):
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--portable',type=Path,required=True,help='Assembled portable folder (ProjectMandy.exe beside Data)')
+    parser.add_argument('--portable',type=Path,required=True,help='Assembled portable folder ('+FRONTEND+' beside Data)')
     parser.add_argument('--output',type=Path,required=True,help='MSI path to write; the receipt is written beside it')
     parser.add_argument('--version',help='Product label override; defaults to Data/portable-manifest.json product_version')
     parser.add_argument('--wix',help='Path to wix.exe (defaults to PATH, then the dotnet global tools folder)')

@@ -22,7 +22,7 @@ def start(receipt):
     # back to the renderer as legacy configuration.
     native['VICTORY_LOAD_DLLS']=native['PROJECTMANDY_HOST_DLLS']
     pending=receipt.get('catalog_readiness')=='pending' or addon.get('catalog_readiness')=='pending'
-    state={**receipt,'native_environment':native,'qualification_capabilities_only':pending,
+    state={**receipt,'native_environment':native,'qualification_wait_for_offline':True,'qualification_capabilities_only':pending,
            'qualification_scope':'read-only current process; no native invocation or target writes'}
     write_json(state_path,state)
     tools=Path(__file__).resolve().parent;exe=receipt['argv'][2]
@@ -51,4 +51,4 @@ def start(receipt):
         raise
     return {'state':'checking','state_file':str(state_path),'home':str(home),'jobs':jobs,
             'lifecycle_version':2,'startup_wait_seconds':14400,'qualification_wait_seconds':600,
-            'scope':'Cheap pinned-process link/receipt wait, then bounded existing validators; no copied qualification receipts'}
+            'scope':'Cheap pinned-process link, offline tick and receipt wait, then bounded existing validators; no copied qualification receipts'}

@@ -41,11 +41,11 @@ class VersionMappingTests(unittest.TestCase):
 
 class IdentityTests(unittest.TestCase):
     def test_component_guids_are_stable_and_path_derived(self):
-        first=build_msi.component_guid('Data/app/bin/larp.exe')
-        self.assertEqual(first,build_msi.component_guid('Data/app/bin/larp.exe'))
-        self.assertEqual(first,build_msi.component_guid('DATA/App/Bin/LARP.exe'))
+        first=build_msi.component_guid('Data/app/bin/ProjectMandy.exe')
+        self.assertEqual(first,build_msi.component_guid('Data/app/bin/ProjectMandy.exe'))
+        self.assertEqual(first,build_msi.component_guid('DATA/App/Bin/PROJECTMANDY.exe'))
         self.assertNotEqual(first,build_msi.component_guid('Data/app/bin/other.exe'))
-        self.assertEqual(first,str(uuid.uuid5(build_msi.UPGRADE_CODE,'component:data/app/bin/larp.exe')).upper())
+        self.assertEqual(first,str(uuid.uuid5(build_msi.UPGRADE_CODE,'component:data/app/bin/projectmandy.exe')).upper())
 
     def test_identifiers_are_valid_msi_identifiers(self):
         value=build_msi.identifier('f','Data/some folder/ünïcode-name.txt')
@@ -70,7 +70,7 @@ class IdentityTests(unittest.TestCase):
 
 
 class FragmentTests(unittest.TestCase):
-    NAMES=['ProjectMandy.exe','Data/portable-manifest.json','Data/app/bin/larp.exe','Data/app/bin/vcruntime140.dll',
+    NAMES=['ProjectMandy_Launcher.exe','Data/portable-manifest.json','Data/app/bin/ProjectMandy.exe','Data/app/bin/vcruntime140.dll',
            'Data/python-runtime/Lib/os.py','Data/docs/Read Me & notes.txt']
 
     def test_layout_requires_exactly_frontend_and_data(self):
@@ -80,9 +80,20 @@ class FragmentTests(unittest.TestCase):
             Path(folder,'state').mkdir()
             with self.assertRaises(build_msi.MsiError):build_msi.payload_files(root)
 
+    def test_pre_rename_frontend_layout_is_not_packaged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=portable(folder,['ProjectMandy.exe','Data/portable-manifest.json','Data/app/bin/larp.exe'])
+            with self.assertRaisesRegex(build_msi.MsiError,'ProjectMandy_Launcher.exe'):build_msi.payload_files(root)
+
+    def test_shortcuts_and_finish_action_target_the_launcher(self):
+        text=build_msi.PACKAGE_SOURCE.read_text(encoding='utf-8')
+        targets=re.findall(r'\[#([A-Za-z0-9_.]+)\]',text)
+        self.assertEqual(len(targets),3)
+        self.assertEqual(set(targets),{build_msi.FRONTEND_FILE_ID})
+
     def test_wix_variable_syntax_in_file_names_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=portable(folder,['ProjectMandy.exe','Data/$(bad).txt'])
+            root=portable(folder,['ProjectMandy_Launcher.exe','Data/$(bad).txt'])
             with self.assertRaises(build_msi.MsiError):build_msi.payload_files(root)
 
     def test_fragment_has_one_file_per_component_and_every_folder(self):
@@ -99,7 +110,8 @@ class FragmentTests(unittest.TestCase):
             self.assertEqual(key[0].get('Root'),'HKCU')
         sources=[f.get('Source').replace('$(var.PortableDir)\\','').replace('\\','/') for f in files]
         self.assertEqual(sorted(sources),sorted(self.NAMES))
-        self.assertIn('ProjectMandyExe',[f.get('Id') for f in files])
+        ids={f.get('Id'):f.get('Source') for f in files}
+        self.assertEqual(ids[build_msi.FRONTEND_FILE_ID],'$(var.PortableDir)\\ProjectMandy_Launcher.exe')
         folders={d.get('Name') for d in tree.iter('{%s}Directory'%NS['w'])}
         self.assertEqual(folders,{'Data','app','bin','python-runtime','Lib','docs'})
         self.assertEqual(len(group.findall('w:Component/w:RemoveFolder',NS)),len(folders))

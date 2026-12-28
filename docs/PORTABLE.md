@@ -3,9 +3,9 @@
 The current portable contains exactly two top-level entries:
 
 ```text
-ProjectMandy.exe
+ProjectMandy_Launcher.exe frontend (the graphical launcher)
 Data/
-  app/                    selected runtime, DLLs and launcher artwork
+  app/                    game runtime (bin/ProjectMandy.exe), DLLs and launcher artwork
   python-runtime/         bundled CPython and its standard library/license
   tools/ and python/      authored helper/mapping code
   payload/                selected addon, shader replacements and reader
@@ -17,7 +17,7 @@ Data/
   state/                  optional explicit portable storage override
 ```
 
-Open **ProjectMandy.exe**, select the installed game folder, then use Settings,
+Open **ProjectMandy_Launcher.exe**, select the installed game folder, then use Settings,
 Preload or Launch. Preparation retains the same game process; there is no
 automatic close/relaunch cycle, command script or system Python requirement.
 The archive starts without a game-directory preference. Move the executable and
@@ -56,6 +56,9 @@ CPython excludes site-packages and tests. The main app is verified separately
 from the hashed immutable Data payload. Mutable settings and state are excluded
 from that inventory. Writes inside immutable Data subdirectories are rejected.
 The version1 package reader remains supported for older private bundles.
+Packages assembled before the executable rename (frontend `ProjectMandy.exe`
+beside Data, runtime `Data/app/bin/larp.exe`) still verify and launch; new
+packages always use `ProjectMandy_Launcher.exe` and `Data/app/bin/ProjectMandy.exe`.
 
 ## Optional local prerequisites for this private user
 
@@ -109,7 +112,7 @@ Success emits exactly one JSON object on stdout:
 
 ```json
 {"schema":"ProjectMandy.PortablePreparation","version":1,"ok":true,
- "profile":"<new-private-profile>","frontend":"<ProjectMandy.exe>",
+ "profile":"<new-private-profile>","frontend":"<ProjectMandy_Launcher.exe>",
  "cwd":"<Data/app>","environment":{},"setup":{}}
 ```
 

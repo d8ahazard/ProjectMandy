@@ -239,6 +239,8 @@ public:
     virtual bool prepare_owner(){return true;}
     virtual std::string preparation_blocked(const SandboxSubject&)const{return {};}
     virtual void release_state(const SandboxSubject&){}
+    // True only when the entity is confirmed destroyed, never for a failed read.
+    virtual bool entity_gone(Entity){return false;}
     virtual bool freeze(const SandboxSubject&,bool)=0;
     virtual bool collision(const SandboxSubject&,bool)=0;
     virtual bool move(const SandboxSubject&,Vec3)=0;
@@ -565,8 +567,10 @@ private:
             camera_=0;
         }
         const auto subject=port_.inspect(lease_->entity);
+        if(!subject&&port_.entity_gone(lease_->entity)){clear();message_="Held target no longer exists; nothing left to restore";return;}
         if(!subject){expired(now);message_="Owned entity readback is unavailable; cleanup ownership retained";return;}
-        if(!same_subject(*subject,*lease_)){recovery_=true;cleaning_=false;message_="Owned entity identity changed; restoration refused";return;}
+        // A reused handle names another entity: release it untouched.
+        if(!same_subject(*subject,*lease_)){clear();message_="Held target was replaced by another entity; released without changing it";return;}
         if(!cleanup_sent_){
             if(camera)cleanup_collision_sent_=true;
             else if(!cleanup_collision_sent_)cleanup_collision_sent_=port_.collision(*lease_,!lease_->collision_disabled);

@@ -28,6 +28,18 @@ class LarpAdapterTests(unittest.TestCase):
         self.assertEqual(events,['preload','play'])
         self.assertTrue(any('Translated shaders only' in message for message in messages))
 
+    def test_translated_launch_keeps_keyboard_settings_in_user_data(self):
+        _,profile=self.prepare(shader_policy='translated-only')
+        path=Path(profile['data'])/'larp'/'bindings.ini'
+        path.parent.mkdir(exist_ok=True,parents=True)
+        path.write_text('Sensitivity = 0.2')
+        for mode in ('preload','play'):
+            spec=backend.plan(profile,mode,inherited={'LARP_MNK_BINDINGS':str(self.package/'bin/bindings.ini')})
+            self.assertEqual(Path(spec['explicit_env']['LARP_MNK_BINDINGS']),path)
+            self.assertEqual(Path(spec['env']['LARP_MNK_BINDINGS']),path)
+        self.assertEqual(path.read_text(),'Sensitivity = 0.2')
+        self.assertFalse((self.package/'bin/bindings.ini').exists())
+
     def test_default_pack_identity_checks_are_unchanged(self):
         _,profile=self.prepare();self.assertEqual(profile['shader_policy'],'replacement-pack')
         self.assertEqual(backend.plan(profile)['warnings'],[])
@@ -183,6 +195,17 @@ class LarpAdapterTests(unittest.TestCase):
         versions=dict(registry.RELEASES);versions[descriptor.name]=descriptor
         patch=mock.patch.object(registry,'RELEASES',versions);patch.start();self.addCleanup(patch.stop)
         return descriptor
+    def test_private_selective_startup_leaves_full_preload_and_defaults_alone(self):
+        _,profile=self.prepare()
+        key='LARP_LAZY_PIPELINES'
+        self.assertNotIn(key,backend.plan(profile,inherited={key:'1'})['env'])
+        selected=dict(profile,pipeline_startup='selective')
+        self.assertEqual(backend.plan(selected)['explicit_env'][key],'1')
+        self.assertNotIn(key,backend.plan(selected,'preload')['env'])
+        self.assertNotIn(key,backend.plan(dict(selected,_full_preload=True))['env'])
+        with self.assertRaisesRegex(ValueError,'pipeline startup'):
+            backend.plan(dict(profile,pipeline_startup='anything'))
+
     def test_reviewed_v111_preparation_and_plan_preserve_exact_version(self):
         descriptor=self.v111();_,profile=self.prepare(release='v1.1.11-nvidia')
         self.assertEqual(profile['backend'],descriptor.backend);self.assertEqual(profile['source_revision'],descriptor.revision)
@@ -268,6 +291,19 @@ class LarpAdapterTests(unittest.TestCase):
             self.assertIn('nvidia-od/'+backend.BAD_SHADOW,{r['path']for r in profile['shader_files']})
             changed=dict(profile,source_revision='0'*40)
             with self.assertRaisesRegex(ValueError,'revision'):backend.plan(changed)
+    def test_vodka_engine_requires_and_stages_its_own_complete_pack(self):
+        self.exe.write_bytes(b'synthetic engine VODKA-BUILD-ID:abc-1;')
+        with self.assertRaisesRegex(ValueError,'--shader-pack'):self.prepare()
+        own=self.root/'own-pack';(own/'nvidia-od').mkdir(parents=True);(own/'.vodka-build').write_text('x')
+        (own/backend.BAD_SHADOW).write_bytes(b'synthetic opaque artifact')
+        with self.assertRaisesRegex(ValueError,'incomplete'):self.prepare(shader_pack=own)
+        (own/'nvidia-od'/backend.BAD_SHADOW).write_bytes(b'synthetic OD shader')
+        with self.assertRaisesRegex(ValueError,'replacement-pack'):
+            self.prepare(shader_pack=own,shader_policy='translated-only')
+        _,profile=self.prepare(shader_pack=own)
+        self.assertEqual(profile['engine_base'],'vodka');self.assertEqual(profile['shader_pack_source'],str(own.resolve()))
+        self.assertEqual({r['path']for r in profile['shader_files']},{backend.BAD_SHADOW,'nvidia-od/'+backend.BAD_SHADOW})
+        self.assertEqual(profile['omitted_shadow_files'],[])
     def test_full_catalogue_is_applied_before_both_native_session_phases(self):
         _,profile=self.prepare();import larp_launch_settings
         selected=larp_launch_settings.derive(profile,{'graphics':{'upscaler':'fsr','upscaler_mode':'quality'}})

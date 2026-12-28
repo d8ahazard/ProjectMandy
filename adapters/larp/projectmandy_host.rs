@@ -29,6 +29,18 @@ const _: () = {
 };
 type MappedCallback = unsafe extern "C" fn(*const TitleInfo) -> i32;
 
+/// A metadata bootstrap that does not continue into gameplay. Fails closed:
+/// any bootstrap value other than `0` counts, whatever validates it later.
+pub(crate) fn metadata_preparation_only() -> bool {
+    larp_gpu::pipeline::metadata_preparation_only() || preparation_only(
+        std::env::var_os("PROJECTMANDY_METADATA_BOOTSTRAP").as_deref(),
+        std::env::var_os("PROJECTMANDY_PREPARE_CONTINUE").as_deref(),
+    )
+}
+fn preparation_only(bootstrap: Option<&std::ffi::OsStr>, continues: Option<&std::ffi::OsStr>) -> bool {
+    bootstrap.is_some_and(|v| v != "0") && continues.is_none_or(|v| v != "1")
+}
+
 fn paths(spec: &str) -> Result<Vec<PathBuf>, &'static str> {
     if spec.contains('\0') { return Err("DLL list contains a NUL"); }
     Ok(spec.split(';').map(str::trim).filter(|p| !p.is_empty()).map(PathBuf::from).collect())
@@ -56,13 +68,10 @@ unsafe extern "system" {
     fn SetLastError(error: u32);
     fn GetCurrentProcess() -> *mut c_void;
     fn GetCurrentProcessId() -> u32;
-    fn GetProcessTimes(process: *mut c_void, created: *mut FileTime, ended: *mut FileTime,
-        kernel: *mut FileTime, user: *mut FileTime) -> i32;
+    // FILETIMEs as u64, as evidence/windows.rs declares it.
+    fn GetProcessTimes(process: *mut c_void, created: *mut u64, ended: *mut u64,
+        kernel: *mut u64, user: *mut u64) -> i32;
 }
-#[cfg(windows)]
-#[derive(Default)]
-#[repr(C)]
-struct FileTime { low: u32, high: u32 }
 
 /// Process identity is diagnostic ownership, not permission to mutate another
 /// process. Only the current process pseudo-handle is ever queried here.
@@ -71,15 +80,14 @@ struct FileTime { low: u32, high: u32 }
 struct ProcessIdentity { pid: u32, created: u64, executable: PathBuf }
 #[cfg(windows)]
 fn process_identity() -> std::io::Result<ProcessIdentity> {
-    let (mut created, mut ended, mut kernel, mut user) =
-        (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
+    let (mut created, mut ended, mut kernel, mut user) = (0u64, 0u64, 0u64, 0u64);
     // SAFETY: process pseudo-handle and live FILETIME output storage; no handle
     // enumeration, foreign process opening, suspension or memory access.
     let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut ended, &mut kernel, &mut user) };
     if ok == 0 { return Err(std::io::Error::last_os_error()); }
     // SAFETY: queries this process ID; it is paired with its creation time.
     let pid = unsafe { GetCurrentProcessId() };
-    Ok(ProcessIdentity { pid, created: (u64::from(created.high) << 32) | u64::from(created.low),
+    Ok(ProcessIdentity { pid, created,
         executable: std::env::current_exe()?.canonicalize()? })
 }
 #[cfg(windows)]
@@ -189,6 +197,17 @@ mod tests {
         assert!(paths(" ; ").unwrap().is_empty());
         assert_eq!(paths("one.dll; D:/my mods/two.dll;").unwrap(), [PathBuf::from("one.dll"), PathBuf::from("D:/my mods/two.dll")]);
         assert!(paths("one.dll;bad\0.dll").is_err());
+    }
+    #[test]
+    fn only_a_continuing_bootstrap_keeps_the_addon_host() {
+        use std::ffi::OsStr;
+        let s = |v: &'static str| Some(OsStr::new(v));
+        assert!(!preparation_only(None, None));
+        assert!(!preparation_only(s("0"), None));
+        assert!(preparation_only(s("1"), None));
+        assert!(preparation_only(s("1"), s("0")));
+        assert!(preparation_only(s("yes"), None));
+        assert!(!preparation_only(s("1"), s("1")));
     }
     #[test]
     fn bounded_mapped_image_identity_is_required() {

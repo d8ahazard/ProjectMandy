@@ -71,8 +71,13 @@ private:
 class MenuTextInput {
 public:
     struct Update{bool changed{},submitted{},cancelled{};std::string text;};
-    void begin(std::string text={}){std::lock_guard lock(mutex_);text_=text.substr(0,64);active_=true;changed_=true;submitted_=cancelled_=false;held_.fill(false);}
-    void end(){std::lock_guard lock(mutex_);active_=false;submitted_=cancelled_=changed_=false;held_.fill(false);}
+    void begin(std::string text={}){std::lock_guard lock(mutex_);text_=text.substr(0,64);amount_=false;active_=true;changed_=true;submitted_=cancelled_=false;held_.fill(false);}
+    void begin_amount(bool enter_held=false){
+        std::lock_guard lock(mutex_);
+        text_.clear();amount_=active_=changed_=true;submitted_=cancelled_=false;
+        held_.fill(false);held_[0x0d]=enter_held;
+    }
+    void end(){std::lock_guard lock(mutex_);amount_=active_=false;submitted_=cancelled_=changed_=false;held_.fill(false);}
     bool active()const{std::lock_guard lock(mutex_);return active_;}
     bool keyboard(std::uint32_t key,bool pressed){
         std::lock_guard lock(mutex_);if(!active_)return false;if(key>=held_.size())return true;
@@ -80,14 +85,37 @@ public:
         if(key==0x1b){cancelled_=true;return true;}if(key==0x0d){submitted_=true;return true;}
         if(key==0x08){if(!text_.empty()){text_.pop_back();changed_=true;}return true;}
         if(key==0x2e){text_.clear();changed_=true;return true;}
+        if(amount_){
+            // Never turn a malformed amount such as 1.2 or -1 into a valid payment.
+            if(key==0x10||key==0x11||key==0x12||(key>=0xa0&&key<=0xa5))return true;
+            char digit=key>='0'&&key<='9'?static_cast<char>(key):
+                key>=0x60&&key<=0x69?static_cast<char>('0'+key-0x60):'?';
+            if(text_.size()<64)text_.push_back(digit);else text_.back()='?';
+            changed_=true;return true;
+        }
         char value{};if(key>='A'&&key<='Z')value=static_cast<char>(key-'A'+'a');else if(key>='0'&&key<='9')value=static_cast<char>(key);else if(key==0x20)value=' ';else if(key==0xbd)value='-';
         if(value&&text_.size()<64){text_.push_back(value);changed_=true;}return true;
     }
     Update take(){std::lock_guard lock(mutex_);Update value{changed_,submitted_,cancelled_,text_};changed_=submitted_=cancelled_=false;return value;}
 private:
-    mutable std::mutex mutex_;std::array<bool,256> held_{};bool active_{},changed_{},submitted_{},cancelled_{};std::string text_;
+    mutable std::mutex mutex_;std::array<bool,256> held_{};bool active_{},amount_{},changed_{},submitted_{},cancelled_{};std::string text_;
 };
-inline void capture_menu_controls(NativePort& port) {
+// Read only on ScriptMain with current-process seat qualification. The poll
+// thread separately checks the live driving context before forwarding any axis.
+inline bool confirmed_menu_driver(NativePort& port,bool qualified) noexcept {
+    if(!qualified||!port.checked_calls_available()||!port.available("DISABLE_CONTROL_ACTION"))return false;
+    try{
+        const auto read=[&](const char* name,std::initializer_list<std::uint64_t> args){
+            const auto result=port.checked_call(name,args);
+            return result.state==NativeCallState::Returned?slot_value<Entity>(result.values):Entity{};
+        };
+        const auto actor=read("PLAYER_PED_ID",{});if(!actor)return false;
+        const auto vehicle=read("GET_VEHICLE_PED_IS_USING",{actor.lo,actor.hi,0});if(!vehicle)return false;
+        const auto driver=read("GET_PED_IN_VEHICLE_SEAT",{vehicle.lo,vehicle.hi,UINT64_MAX});
+        return actor.lo==driver.lo&&actor.hi==driver.hi;
+    }catch(...){return false;}
+}
+inline void capture_menu_controls(NativePort& port,bool driving=false) {
     // These action-name hashes are small interoperability identifiers. The
     // game's own action map resolves them; unknown actions have no effect.
     constexpr std::array names{"INPUT_FRONTEND_UP","INPUT_FRONTEND_DOWN","INPUT_FRONTEND_LEFT","INPUT_FRONTEND_RIGHT",
@@ -108,7 +136,10 @@ inline void capture_menu_controls(NativePort& port) {
         if(port.available("UI_DISABLE_MENU_CONTROLS"))port.call("UI_DISABLE_MENU_CONTROLS",{});
         return;
     }
-    for(std::uint64_t group=0;group<3;++group)for(const auto* name:names)
+    for(std::uint64_t group=0;group<3;++group)for(const auto* name:names){
+        const std::string_view action=name;
+        if(driving&&(action=="INPUT_VEH_ACCELERATE"||action=="INPUT_VEH_BRAKE"||action=="INPUT_VEH_MOVE_LR"))continue;
         port.call("DISABLE_CONTROL_ACTION",{group,static_cast<std::uint32_t>(engine_hash(name)),1});
+    }
 }
 }

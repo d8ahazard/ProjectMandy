@@ -1,49 +1,28 @@
 ![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.3.1-r5
+# ProjectMandy 1.4.0
 
 **Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
 
-[Download the installer or portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.3.1-r5) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+[Download the installer or portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.4.0) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
-1. Run the MSI installer (installs for your account only, no administrator prompt; newer MSIs update it in place), or extract the portable ZIP and keep **ProjectMandy.exe** beside **Data**. Both share the same saves and settings in `%LOCALAPPDATA%\ProjectMandy`.
-2. Open ProjectMandy.exe and choose your own supported game installation.
-3. Pick the recommended settings and click **Launch**. **Preload** also prepares and keeps the same game window open.
+1. Install the per-user **MSI**, or extract the **portable ZIP** into a fresh folder. Keep **ProjectMandy_Launcher.exe** beside **Data**. If you have an older shortcut, check that it points to this launcher.
+2. Select your own supported installation. The first setup requires internet for pinned native metadata. Settings and saves stay in %LOCALAPPDATA%\ProjectMandy unless you set PROJECTMANDY_DATA_DIR. Back up your saves before trying experimental features.
+3. Choose **Launch**. Leave the window open while ProjectMandy prepares pipelines and catalogs. Select the player when prompted. **Preload** also prepares the game in the same window.
+4. In single-player, open **F4** for the trainer. Use the arrow keys, Enter and Backspace. **F10** opens graphics and control settings.
 
-No CMD launcher or separate Python installation is needed. Public builds use the normal game menus; automatic A-button/player-selection input is disabled, and developer test pages are hidden. The LARP backend and trainer are included. This ProjectMandy revision targets the **LARP v1.3.1 plus canonical-main fixes through `938a268f`** backend. The product revision and SDK version are recorded separately from that backend baseline.
+## What's new in 1.4.0 beta
 
-The in-game loading sequence is **Pipelines → Catalog preparation → Gameplay**. Catalog preparation has its own progress display. Normal gameplay and trainer shortcuts remain held until the trainer has installed its catalogs and the launcher has verified their counts. The same game window continues into play.
+- The compatibility runtime now uses [Vodka Continued 1.1.3](https://codefloe.com/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.1.3). ProjectMandy keeps its own launcher and F4 menu. The second trainer is disabled.
+- First startup prepares **all recorded pipelines**. Later starts check the local cache and reuse compatible entries. New areas, a driver update or a change in graphics settings can require more work. A busy first load can take several minutes.
+- The trainer waits for the offline game session before starting its verification timer. This prevents a long shader warmup from using up that timer.
+- Input routing separates menu navigation and powers. F11 handles reticle travel with powers equipped. Ctrl+F11 opens the advisor.
+- **Character → Money → Type custom amount** selects a whole-dollar amount. Enter confirms the amount. You must choose a separate action to change cash or bank balances. Esc cancels.
+- Experimental driving with F4 open, timed weather and story-stat locks have separate safeguards. Automatic weather and stat corrections require a verified mission list, which the public download omits. Leave these options off during missions. Police behavior is unchanged.
 
-**If you already have saves, press Enter (or A) when the pipelines finish.** The game then waits at its player-selection prompt, and the screen can stay black behind the progress panel. Catalog preparation needs the game past that prompt and gives up after about three minutes; if it reports "Native catalog installation is still pending", close the game window and Preload again.
-
-This revision integrates canonical LarpCity source through `938a268f90de2f83dafaa3cb91e18d6462a20c63`, including NVIDIA shader corrections, descriptor/upload fixes and input repairs. Changed shader translations require correct new cache entries. Compatible content-addressed pipeline blobs are retained; caches are not cleared on each launch. Performance depends on hardware, settings and scene, with no promised native FPS.
-
-This build also carries four standalone host changes ported from [VODKA](https://github.com/skuza-oss/vodka) (GPL-3.0-or-later): the audio decoder thread registers for Windows "Pro Audio" scheduling (`LARP_AUDIO_MMCSS=0` turns it off), game threads flush denormal floats to zero as the console does (`LARP_DENORMALS=keep` turns it off), NVIDIA's mapped shader-cache files are trimmed from the working set (`LARP_DRIVER_CACHE_TRIM=0` turns it off), and the release backend is built with full link-time optimization. Their effect on frame time, audio and memory has not yet been measured here.
-
-Release 1.3.1-r8 fixes catalog preparation, which failed after its archive scan in r6 and r7 because one Python module was missing from the package. A catalog is now built once per game version and reused by every install and storage folder: code updates no longer trigger a rescan, a failed attempt keeps its completed scan for the next try, and catalogs prepared by an earlier ProjectMandy folder on the same PC are copied instead of rebuilt. The backend, trainer and launcher are unchanged from r7.
-
-Release 1.3.1-r7 adds standalone ports of [VODKA v0.7.4–v0.7.6](https://github.com/skuza-oss/vodka/releases/tag/v0.7.6) fixes on the same LARP base:
-
-- **GPU host:** card-side constant copies use scoped buffer barriers, the fix behind VODKA's missing falling-rain streaks. FidelityFX is no longer called on a removed device. Released resources retire their staged descriptor views at once. Alt+Enter is disabled on every DXGI factory, and exclusive fullscreen is left again if DXGI takes it. Idle command allocators can be retired with `LARP_ALLOCATOR_RESETS`.
-- **Audio:** audio workers opt out of Windows power throttling and the DSP pool follows physical cores (VODKA's 8C/16T crackle fix). `LARP_AUDIO_CORES=fast|primary` binds audio threads; `LARP_AUDIO_MMCSS=1` registers all audio threads, `0` none.
-- **Streaming:** sharded memory and DirectStorage indexes, and a DirectStorage read refused for lack of system resources (error 1450) is retried once.
-- **Rain Fix (opt-in):** `LARP_RAIN_FIX=1` makes free-roam rainy weather actually rain, based on KetcappDev's Larp Universal Rain Fix (MIT).
-- **Crash reports:** written to `crashes.log` before stderr and without the heap, so a full launcher pipe or broken heap no longer loses them.
-
-Release 1.3.1-r6 added superhero suits on the trainer's **Wardrobe / Costumes** page (experimental), including a female-cut Colossus suit.
-
-Release 1.3.1-r5 adds a per-user **MSI installer** that updates an existing install in place and keeps settings and saves, and **automatic save pickup**: on the first Preload or Launch with an empty profile, the newest saves from another LARP-family setup are copied in with a backup and receipt (see **Existing saves** below). The backend and trainer are unchanged from r4.
-
-Release 1.3.1-r4 added standalone ports of [VODKA v0.7.3](https://github.com/skuza-oss/vodka/releases/tag/v0.7.3) stability and performance fixes on the same LARP base:
-
-- **Audio:** Opus decoding and reverb run on their own threads (`LARP_AUDIO_ASYNC=0` reverts). Shared XMA context updates are atomic, so concurrent refills are no longer lost. Large audio allocations no longer stall the mixer. Decoded blocks stay inside their ring.
-- **CPU:** subrender workers scale with the CPU threads the game may use (`LARP_SUBRENDER_WORKERS=8` restores the old default). A task-queue callback can no longer deadlock waiting to terminate its own queue.
-- **GPU host:** descriptor views are no longer swept just after publication. Emptied 128 MiB heaps are released on a background thread while memory allows. `LARP_COPY_SLAB=0` disables copy-slab placement. Scoped barriers are opt-in with `VODKA_SCOPED_BARRIERS=1`.
-- **Streaming:** DirectStorage cache writes are batched, mip reads use pooled buffers (`LARP_MIPS_READ_POOL=0` reverts), and a CPU fence wait no longer starts device creation.
-
-These were checked with compiler and CPU unit tests. Their in-game effect on frame time, audio and stability has not yet been measured. VODKA's fast BCPack decoder was not taken because it does not decode identically to this base's decoder.
+Windows x64 with x86-64-v3 CPU features is required. The public build uses translated shaders. Hardware, driver and scene affect frame times. The three included display catalogs contain reviewed names, identifiers, categories and rejection notes. Item availability is checked separately against your installation.
 
 ## Screenshots
 
@@ -153,7 +132,7 @@ SaveGarage integration covers local exported saves; it does not ship someone els
 
 ## Release contents and source
 
-The portable has **one entry point, ProjectMandy.exe, beside Data/**. Its backend, addon, private Python runtime, component notices, versions and hashes are included. Mutable data defaults to `%LOCALAPPDATA%/ProjectMandy`; `PROJECTMANDY_DATA_DIR` selects another single storage root.
+The portable has **one entry point, ProjectMandy_Launcher.exe, beside Data/**; the game runtime is `Data/app/bin/ProjectMandy.exe`. Its backend, addon, private Python runtime, component notices, versions and hashes are included. Mutable data defaults to `%LOCALAPPDATA%/ProjectMandy`; `PROJECTMANDY_DATA_DIR` selects another single storage root.
 
 The release includes a framework source ZIP and a matching runtime/core corresponding-source ZIP, plus checksums. This repository is the reviewed framework snapshot, not our private development history or generated user data. Source-only users build the components listed in the [build guide](docs/GETTING_STARTED.md); they still need compatible external dependencies.
 

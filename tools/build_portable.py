@@ -10,14 +10,14 @@ import shutil
 import subprocess
 from package_source import BUNDLED_MAPPING_FILES,validate_bundled_mapping
 
-from portable_launch import digest,load,member,verify,write,resolve_shader_policy,shader_policy_warnings,resolve_native_bindings_policy,NATIVE_BINDING_POLICIES
+from portable_launch import digest,load,member,verify,write,resolve_shader_policy,shader_policy_warnings,resolve_native_bindings_policy,NATIVE_BINDING_POLICIES,FRONTEND,RUNTIME
 
 # Reviewed helper entry points plus their local-import/subprocess closure.
 # This is deliberately an explicit allowlist, not a tools-directory copy.
 HELPERS=tuple('tools/'+name+'.py' for name in '''native_binding_preparation appearance_active_probe appearance_live_probe
 benchmark_qualification benchmark_reference catalog_preparation installation_catalog installation_mapping metadata_preparation ped_model_metadata installed_weapon_names clothing_audit weapon_audit weapon_qualification feature_catalogue
 feature_vehicle_registry input_profile larp_launch_settings larp_release_registry cached_qualification_catalog
-navigation_qualification vehicle_hop_qualification vehicle_controls_qualification player_transform_qualification physics_impulse_qualification ped_physics_preparation_qualification ped_detach_qualification prop_activation_qualification nearby_doors_qualification power_contact_qualification animal_attack_qualification animal_loadout_qualification pm_addon_qualification pm_larp_addon pm_larp_backend pm_runtime
+navigation_qualification vehicle_hop_qualification vehicle_controls_qualification player_transform_qualification physics_impulse_qualification ped_physics_preparation_qualification ped_detach_qualification prop_activation_qualification nearby_doors_qualification story_stats_qualification power_contact_qualification animal_attack_qualification animal_loadout_qualification pm_addon_qualification pm_larp_addon pm_larp_backend pm_runtime
 portable_launch project_mandy qualify_features qualify_trainer spawn_qualification sandbox_qualification reload_edit research_broker shvi_home
 save_worker import_save install_save_import savegarage_import save_sources start_feature_qualifier trainer_cheat_qualification ui_preferences wardrobe_broker
 wardrobe_catalog_export wardrobe_owned_broker wardrobe_owned_export weapon_names_probe weapon_swap_qualification'''.split())
@@ -197,7 +197,7 @@ def validate_public_payloads(manifest):
         path=row['path']
         if Path(path).suffix.lower()in PUBLIC_BINARY_SUFFIXES and not any(path==prefix.rstrip('/')or path.startswith(prefix.rstrip('/')+'/')for prefix in prefixes):
             raise ValueError('Public executable payload lacks reviewed license/source coverage: '+path)
-    if not any('ProjectMandy.exe'==prefix for prefix in prefixes):raise ValueError('Frontend license/source coverage required')
+    if not any(FRONTEND==prefix for prefix in prefixes):raise ValueError('Frontend license/source coverage required: list '+FRONTEND)
 
 
 def validate_helper_contracts(helpers=None):
@@ -238,8 +238,8 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
                 'addon_compiled_component':value.get('addon_compiled_component'),'frontend_compiled_component':value.get('frontend_compiled_component'),'scope':'Public release with reviewed component notices and corresponding-source references' if public else 'Private user test; external dependencies are not cleared for redistribution'}
     # Avoid developer absolute paths in the relocatable template/provenance.
     provenance={key:({k:v for k,v in item.items() if k in ('compiled_commit','source_commit','sha256','assembly_commit','plugin_sha256','host_compiled_commit','host_sha256','external_core_source_revision','external_core_sha256')} if isinstance(item,dict) else item) for key,item in provenance.items()}
-    runtime=copy(value['engine']['path'],output/'app/bin/larp.exe',value['engine']['sha256'])
-    frontend_row=copy(frontend,package/'ProjectMandy.exe');frontend_row['path']='ProjectMandy.exe'
+    runtime=copy(value['engine']['path'],output/RUNTIME,value['engine']['sha256'])
+    frontend_row=copy(frontend,package/FRONTEND);frontend_row['path']=FRONTEND
     copy(value['original_release']['path'],output/'identity/larp-original.exe',value['original_release']['sha256'])
     for p in sorted((app/'bin').rglob('*.dll')):
         copy(p,output/'app/bin'/p.relative_to(app/'bin'))
@@ -261,7 +261,7 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
     shader_files=[]
     for row in value['shader_files'] if policy=='replacement-pack' else []:
         rel=row['path'];member(output/'payload/shader-replace',rel)
-        if Path(rel).suffix not in ('.dxil','.views','.interface'):raise ValueError('Unexpected external shader pack member')
+        if Path(rel).suffix not in ('.dxil','.views','.interface','.cbvs','.srvs','.tsrvs','.tuavs'):raise ValueError('Unexpected external shader pack member')
         target=output/'payload/shader-replace'/rel
         copied=copy(Path(value['shader_pack'])/rel,target,row['sha256'])
         shader_files.append({'path':rel,'sha256':copied['sha256'],'bytes':copied['bytes']})
@@ -295,15 +295,15 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
     private_files=bundle_private_inputs(output,private_inputs,value) if private_inputs is not None else {}
     for key,row in private_files.items():config[key]=row['path']
     write(output/'portable-settings.json',config)
-    (output/'README.txt').write_text('ProjectMandy private test application\n\nOpen ProjectMandy.exe beside Data. Choose your installed game folder in the app.\nAll settings, caches, catalogs, logs and saves default to %LOCALAPPDATA%/ProjectMandy. Set PROJECTMANDY_DATA_DIR to change that one folder. No CMD or system Python is required.\nMoving both ProjectMandy.exe and Data together is supported. No save or game executable is included.\nQualified native bindings remain a private prerequisite unless explicitly bundled for this private build.\nA different GPU/driver may require rebuilding pipelines; they are not bundled.\nExternal dependencies and optional local metadata are for private testing only. Do not redistribute.\nF4 opens and closes the trainer.\n',encoding='utf-8')
+    (output/'README.txt').write_text('ProjectMandy private test application\n\nOpen ProjectMandy_Launcher.exe beside Data. Choose your installed game folder in the app.\nAll settings, caches, catalogs, logs and saves default to %LOCALAPPDATA%/ProjectMandy. Set PROJECTMANDY_DATA_DIR to change that one folder. No CMD or system Python is required.\nMoving both ProjectMandy_Launcher.exe and Data together is supported. No save or game executable is included.\nQualified native bindings remain a private prerequisite unless explicitly bundled for this private build.\nA different GPU/driver may require rebuilding pipelines; they are not bundled.\nExternal dependencies and optional local metadata are for private testing only. Do not redistribute.\nF4 opens and closes the trainer.\n',encoding='utf-8')
     if public:
-        (output/'README.txt').write_text('ProjectMandy '+reviewed.name+'\n\nOpen ProjectMandy.exe beside Data. Select your installed game folder, click Preload, then Launch.\nThe LARP backend and private Python runtime are included; no CMD file or system Python setup is required.\nSettings, generated catalogs, native metadata, caches, logs and saves default to %LOCALAPPDATA%/ProjectMandy. PROJECTMANDY_DATA_DIR changes that one storage root.\nThe first preparation downloads pinned licensed ScriptHook VI native metadata with attribution, reads your own installation and prepares available item/model catalogs. Internet is required for that first metadata download. Generated data stays outside the application. No game installation, save, private profile or prepared catalog is included.\nF4 opens the trainer. Experimental features and model compatibility require gameplay qualification; metadata presence does not establish compatibility.\nKeep ProjectMandy.exe and Data together. See licenses/components.json for bundled component notices and corresponding source.\n',encoding='utf-8')
+        (output/'README.txt').write_text('ProjectMandy '+product_version+'\n\nOpen ProjectMandy_Launcher.exe beside Data. Select your installed game folder, choose Launch or Preload.\nThe compatibility runtime and Python interpreter are included. No system Python setup is required.\nSettings, generated catalogs, native metadata, caches, logs and saves default to %LOCALAPPDATA%/ProjectMandy. PROJECTMANDY_DATA_DIR changes that one storage root.\nThe first preparation downloads pinned licensed ScriptHook VI native metadata with attribution, reads your own installation and prepares available item/model catalogs. Internet is required for that first metadata download. Generated data stays outside the application. Display mappings for clothing, models and vehicles are included. No game installation, save, private profile or prepared catalog is included.\nF4 opens the trainer. Experimental features and model compatibility require gameplay qualification; metadata presence does not establish compatibility.\nKeep ProjectMandy_Launcher.exe and Data together. See licenses/components.json for bundled component notices and corresponding source.\n',encoding='utf-8')
     environment={key:item for key,item in block.get('environment',{}).items() if key in ('SHVI_MODEL_LOOKUP_TRACE','SHVI_MODEL_IDENTITY_PROBE','PROJECT_MANDY_APPEARANCE','PROJECT_MANDY_EXPERIMENTAL','PROJECT_MANDY_AUTO_FULL_OUTFIT','PROJECT_MANDY_SCENE_CENSUS','PROJECT_MANDY_REPLACEMENT_AUTOSTART','PROJECT_MANDY_REPLACEMENT_REDIRECT','PROJECT_MANDY_ITEM_VM_THUNK','PROJECT_MANDY_ITEM_VM_ZERO_TAIL','SHVI_EXPERIMENTAL_VEHICLE')}
     manifest={'schema':'ProjectMandy.Portable' if public else 'ProjectMandy.PrivatePortable','version':2,'created_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'layout':'app-data','frontend':frontend_row,'private_inputs':private_files,'distribution':'public-release' if public else 'private-only' if private_files else 'external-dependencies-private-test','provenance':provenance,'runtime_sha256':runtime['sha256'],'original_release_sha256':value['original_release']['sha256'],
               'addon_payloads':addon,'addon_environment':environment,'native_bindings_policy':binding_policy,'native_bindings_sha256':block['payloads']['native_bindings']['sha256'] if binding_policy=='required-file' else None,'catalog_reader':reader,
               'shader_policy':policy,'warnings':shader_policy_warnings(policy),'shader_files':shader_files,'shader_fingerprint':hashlib.sha256(json.dumps(shader_files,sort_keys=True).encode()).hexdigest(),
-              'excluded':['game installation','saves','assets','process qualifications','captured images','shader/pipeline cache']+([] if private_files else ['catalogs','localization','native-binding tables']),
+              'excluded':['game installation','saves','assets','process qualifications','captured images','shader/pipeline cache']+([] if private_files else ['generated installation catalogs','localization','native-binding tables']),
               'files':[]}
     if public:
         manifest['release_version']=reviewed.name

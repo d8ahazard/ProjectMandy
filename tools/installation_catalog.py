@@ -21,7 +21,7 @@ from wardrobe_owned_broker import context_lock
 
 SCHEMA = 'ProjectMandy.InstallationCatalog'
 VERSION = 1
-MAPPER_VERSION = 1
+MAPPER_VERSION = 3
 DOMAINS = ('wardrobe', 'weapons', 'vehicles')
 MAX_REPORT = 128 << 20
 ARCHIVE_PREPARATION_FIELDS=('schema','version','title_sha256','locale','generation','status','scan_policy',
@@ -74,7 +74,9 @@ def mapping_identity():
 # A catalog is built once per game content. Code and reader hashes are recorded
 # in each stamp but never invalidate it: bump MAPPER_VERSION when published
 # catalogs must be re-mapped, and SCAN_FORMAT when reader output changes shape.
-SCAN_FORMAT = 1
+SCAN_FORMAT = 2
+# Unmarked scans abandoned by builds before the scan marker existed.
+LEGACY_SCAN_FORMAT = 1
 REGISTRY_LIMIT = 64
 
 
@@ -176,6 +178,8 @@ def _scan_marker(folder):
 
 def _legacy_scan(folder, key, locale, mode):
     """Adopt a completed reader scan that an older build abandoned before mapping."""
+    if SCAN_FORMAT != LEGACY_SCAN_FORMAT:
+        return False
     request = _small_json(folder/'request.private.json', 1 << 20)
     scanned = _small_json(folder/'catalog.private.json', 16 << 20)
     if not request or not scanned or not (folder/'archive-inventory.private.json').is_file():

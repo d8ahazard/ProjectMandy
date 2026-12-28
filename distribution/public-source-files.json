@@ -156,6 +156,10 @@
       "path": "docs/ANIMAL_BROWSER_REVIEW.md"
     },
     {
+      "source": "docs/BODY_SHAPE.md",
+      "path": "docs/BODY_SHAPE.md"
+    },
+    {
       "source": "docs/FEATURE_STATUS.md",
       "path": "docs/FEATURE_STATUS.md"
     },
@@ -624,6 +628,14 @@
       "path": "src/appearance/wardrobe_bridge.hpp"
     },
     {
+      "source": "src/features/body_shape_host.cpp",
+      "path": "src/features/body_shape_host.cpp"
+    },
+    {
+      "source": "src/features/body_shape_host.hpp",
+      "path": "src/features/body_shape_host.hpp"
+    },
+    {
       "source": "src/features/item_thunk_host.cpp",
       "path": "src/features/item_thunk_host.cpp"
     },
@@ -652,6 +664,14 @@
       "path": "src/features/vehicle_reference_host.hpp"
     },
     {
+      "source": "src/features/vehicle_mods_host.cpp",
+      "path": "src/features/vehicle_mods_host.cpp"
+    },
+    {
+      "source": "src/features/vehicle_mods_host.hpp",
+      "path": "src/features/vehicle_mods_host.hpp"
+    },
+    {
       "source": "src/features/vehicle_reference_model.hpp",
       "path": "src/features/vehicle_reference_model.hpp"
     },
@@ -662,6 +682,14 @@
     {
       "source": "src/features/vehicle_task_lookup.hpp",
       "path": "src/features/vehicle_task_lookup.hpp"
+    },
+    {
+      "source": "src/features/wallet_heat_host.cpp",
+      "path": "src/features/wallet_heat_host.cpp"
+    },
+    {
+      "source": "src/features/wallet_heat_host.hpp",
+      "path": "src/features/wallet_heat_host.hpp"
     },
     {
       "source": "src/host/host.cpp",
@@ -718,6 +746,14 @@
     {
       "source": "src/trainer/body_detail.hpp",
       "path": "src/trainer/body_detail.hpp"
+    },
+    {
+      "source": "src/trainer/body_shape.hpp",
+      "path": "src/trainer/body_shape.hpp"
+    },
+    {
+      "source": "src/trainer/body_shape_native.hpp",
+      "path": "src/trainer/body_shape_native.hpp"
     },
     {
       "source": "src/trainer/camera_target_probe.hpp",
@@ -796,6 +832,10 @@
       "path": "src/trainer/garment_controller.hpp"
     },
     {
+      "source": "src/trainer/heat_records.hpp",
+      "path": "src/trainer/heat_records.hpp"
+    },
+    {
       "source": "src/trainer/host_abi.hpp",
       "path": "src/trainer/host_abi.hpp"
     },
@@ -810,6 +850,10 @@
     {
       "source": "src/trainer/json.hpp",
       "path": "src/trainer/json.hpp"
+    },
+    {
+      "source": "src/trainer/live_wallet.hpp",
+      "path": "src/trainer/live_wallet.hpp"
     },
     {
       "source": "src/trainer/location_bookmarks.hpp",
@@ -878,6 +922,10 @@
     {
       "source": "src/trainer/native_prompt_readback.hpp",
       "path": "src/trainer/native_prompt_readback.hpp"
+    },
+    {
+      "source": "tests/live_wallet_heat_tests.cpp",
+      "path": "tests/live_wallet_heat_tests.cpp"
     },
     {
       "source": "tests/powers_kit_tests.cpp",
@@ -1066,6 +1114,38 @@
     {
       "source": "src/trainer/weapon_swap.hpp",
       "path": "src/trainer/weapon_swap.hpp"
+    },
+    {
+      "source": "src/trainer/weather_types.hpp",
+      "path": "src/trainer/weather_types.hpp"
+    },
+    {
+      "source": "src/trainer/classic_cheats.hpp",
+      "path": "src/trainer/classic_cheats.hpp"
+    },
+    {
+      "source": "src/trainer/story_memory.hpp",
+      "path": "src/trainer/story_memory.hpp"
+    },
+    {
+      "source": "src/trainer/story_stats.hpp",
+      "path": "src/trainer/story_stats.hpp"
+    },
+    {
+      "source": "src/trainer/training_levels.hpp",
+      "path": "src/trainer/training_levels.hpp"
+    },
+    {
+      "source": "tools/story_stats_qualification.py",
+      "path": "tools/story_stats_qualification.py"
+    },
+    {
+      "source": "tests/trainer_story_stats_tests.cpp",
+      "path": "tests/trainer_story_stats_tests.cpp"
+    },
+    {
+      "source": "src/trainer/vehicle_mods.hpp",
+      "path": "src/trainer/vehicle_mods.hpp"
     },
     {
       "source": "src/trainer/world_vehicle_controls.hpp",
@@ -1502,6 +1582,10 @@
     {
       "source": "tests/trainer_armor_profile_tests.cpp",
       "path": "tests/trainer_armor_profile_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_body_shape_tests.cpp",
+      "path": "tests/trainer_body_shape_tests.cpp"
     },
     {
       "source": "tests/trainer_cheats_tests.cpp",
@@ -2402,6 +2486,126 @@
     {
       "source": "tests/test_portable_import_closure.py",
       "path": "tests/test_portable_import_closure.py"
+    },
+    {
+      "source": "python/projectmandy_save/import_stage.py",
+      "path": "python/projectmandy_save/import_stage.py"
+    },
+    {
+      "source": "python/projectmandy_save/install_stage.py",
+      "path": "python/projectmandy_save/install_stage.py"
+    },
+    {
+      "source": "src/trainer/mission_scripts.hpp",
+      "path": "src/trainer/mission_scripts.hpp"
+    },
+    {
+      "source": "src/trainer/police_observation.hpp",
+      "path": "src/trainer/police_observation.hpp"
+    },
+    {
+      "source": "src/trainer/timed_weather.hpp",
+      "path": "src/trainer/timed_weather.hpp"
+    },
+    {
+      "source": "tests/police_observation_tests.cpp",
+      "path": "tests/police_observation_tests.cpp"
+    },
+    {
+      "source": "tests/test_qualification_preload_wait.py",
+      "path": "tests/test_qualification_preload_wait.py"
+    },
+    {
+      "source": "tests/test_runtime_bindings_audit.py",
+      "path": "tests/test_runtime_bindings_audit.py"
+    },
+    {
+      "source": "tools/audit_runtime_bindings.py",
+      "path": "tools/audit_runtime_bindings.py"
+    },
+    {
+      "source": "tools/import_save.py",
+      "path": "tools/import_save.py"
+    },
+    {
+      "source": "tools/install_save_import.py",
+      "path": "tools/install_save_import.py"
+    },
+    {
+      "source": "tests/camera_aim_tests.cpp",
+      "path": "tests/camera_aim_tests.cpp"
+    },
+    {
+      "source": "tests/camera_wake_tests.cpp",
+      "path": "tests/camera_wake_tests.cpp"
+    },
+    {
+      "source": "tests/player_handoff_vm_tests.cpp",
+      "path": "tests/player_handoff_vm_tests.cpp"
+    },
+    {
+      "source": "tests/power_crime_tests.cpp",
+      "path": "tests/power_crime_tests.cpp"
+    },
+    {
+      "source": "tests/protected_story_actors_tests.cpp",
+      "path": "tests/protected_story_actors_tests.cpp"
+    },
+    {
+      "source": "tests/replacement_source_reacquisition_tests.cpp",
+      "path": "tests/replacement_source_reacquisition_tests.cpp"
+    },
+    {
+      "source": "tests/reticle_vehicle_entry_tests.cpp",
+      "path": "tests/reticle_vehicle_entry_tests.cpp"
+    },
+    {
+      "source": "tests/test_animal_combat_qualification.py",
+      "path": "tests/test_animal_combat_qualification.py"
+    },
+    {
+      "source": "tests/test_camera_wake_callback.py",
+      "path": "tests/test_camera_wake_callback.py"
+    },
+    {
+      "source": "tests/test_candidate_pair_qualification.py",
+      "path": "tests/test_candidate_pair_qualification.py"
+    },
+    {
+      "source": "tests/test_native_prompt_qualification.py",
+      "path": "tests/test_native_prompt_qualification.py"
+    },
+    {
+      "source": "tests/test_replacement_source_lifecycle.py",
+      "path": "tests/test_replacement_source_lifecycle.py"
+    },
+    {
+      "source": "tests/test_reticle_vehicle_entry_qualification.py",
+      "path": "tests/test_reticle_vehicle_entry_qualification.py"
+    },
+    {
+      "source": "tests/trainer_animal_attack_tests.cpp",
+      "path": "tests/trainer_animal_attack_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_animal_combat_tests.cpp",
+      "path": "tests/trainer_animal_combat_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_force_slam_tests.cpp",
+      "path": "tests/trainer_force_slam_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_nearby_doors_tests.cpp",
+      "path": "tests/trainer_nearby_doors_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_power_contact_tests.cpp",
+      "path": "tests/trainer_power_contact_tests.cpp"
+    },
+    {
+      "source": "assets/screenshots/colossus-suit.png",
+      "path": "assets/screenshots/colossus-suit.png"
     }
   ]
 }

@@ -19,6 +19,33 @@ int main(){try{
     for(std::uint64_t group=0;group<3;++group){check(capture.captured.contains({group,0x4d8fb4c1}),"all distinct groups retain measured movement control");check(capture.captured.contains({group,static_cast<std::uint32_t>(mandy::engine_hash("INPUT_FRONTEND_PAUSE"))}),"pause capture retained");}
     for(std::uint64_t group=0;group<3;++group)for(const auto action:{0xac4bd4f1u,0xe30cd707u,0xe6360a8eu,0x9959a6f0u,0x7f8d09b8u,0x620a6c5eu,0xb73bca77u,0xd0842edfu,0xf78d7337u})check(capture.captured.contains({group,action}),"runtime-registered wheel/reload/pickup/camera/context/weapon-cycle action retained in every group");
     for(std::uint64_t group=0;group<3;++group)for(const auto action:{0xa987235fu,0xd2047988u,0x08f8bc6du,0xa1eb1353u,0xc0651d40u,0x8ed92e16u,0xa6b769e9u,0x27a5ebc0u})check(capture.captured.contains({group,action}),"actual combined/directional/script camera-axis hashes captured in all groups with measured related=true ABI");
+    struct Seat final:mandy::NativePort{
+        bool passenger{},lost{},has_control{true};unsigned reads{};
+        bool available(std::string_view name)const override{return name!="DISABLE_CONTROL_ACTION"||has_control;}
+        mandy::Slots call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
+            ++reads;
+            if(name=="PLAYER_PED_ID")return {7,9};
+            if(name=="GET_VEHICLE_PED_IS_USING")return lost?mandy::Slots{}:mandy::Slots{10,11};
+            if(name=="GET_PED_IN_VEHICLE_SEAT"&&args.size()==3&&args.begin()[2]==UINT64_MAX)return {7,passenger?8u:9u};
+            throw std::runtime_error("unexpected read");
+        }
+    } seat;
+    check(!mandy::confirmed_menu_driver(seat,false)&&!seat.reads,"no driver reads before qualification");
+    check(mandy::confirmed_menu_driver(seat,true),"player confirmed in exact driver seat");
+    seat.passenger=true;check(!mandy::confirmed_menu_driver(seat,true),"owner high word change fails closed");
+    seat.lost=true;check(!mandy::confirmed_menu_driver(seat,true),"vehicle exit fails closed");
+    seat.has_control=false;seat.lost=seat.passenger=false;
+    check(!mandy::confirmed_menu_driver(seat,true),"missing selective control native fails closed");
+    Capture driving;mandy::capture_menu_controls(driving,true);
+    check(driving.direct_calls==117,"driving omits just three controls from each group");
+    for(std::uint64_t group=0;group<3;++group)for(auto name:{"INPUT_VEH_ACCELERATE","INPUT_VEH_BRAKE","INPUT_VEH_MOVE_LR"})
+        check(!driving.captured.contains({group,static_cast<std::uint32_t>(mandy::engine_hash(name))}),"driver axis remains available");
+    mandy::MenuTextInput amount;amount.begin_amount(true);
+    amount.keyboard(13,true);check(!amount.take().submitted,"opening Enter cannot also accept a payment");
+    amount.keyboard(13,false);
+    for(auto key:{0x61,0x6e,0x32})amount.keyboard(key,true);
+    check(amount.take().text=="1?2","keypad digits work and decimals cannot silently become a different amount");
+    amount.keyboard(0x1b,true);check(amount.take().cancelled,"escape cancels amount entry");amount.end();
     Capture fallback;fallback.direct=false;mandy::capture_menu_controls(fallback);check(fallback.fallback_calls==1&&fallback.direct_calls==0,"alias remains available when direct binding is missing");
     Capture absent;absent.direct=absent.fallback=false;mandy::capture_menu_controls(absent);check(absent.fallback_calls==0&&absent.direct_calls==0,"missing bindings never become invented bulk-control calls");
     mandy::MenuInput input;

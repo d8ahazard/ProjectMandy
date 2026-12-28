@@ -39,9 +39,9 @@ class AuditTests(unittest.TestCase):
 
 class GroupTests(unittest.TestCase):
     def test_group_not_name_drives_category(self):
-        group=catalog.weapon_name_hash('group_heavy')
+        group=catalog.weapon_name_hash('group_launcher')
         result=catalog.build({'weapon_groups_verified':True,'rows':[{'key':'0x1','group_key':group}]},'')
-        self.assertEqual(result['entries'][0]['category'],'Launchers & heavy');self.assertEqual(result['entries'][0]['label'],'Weapon 0x00000001')
+        self.assertEqual(result['entries'][0]['category'],'Launchers');self.assertEqual(result['entries'][0]['label'],'Weapon 0x00000001')
         self.assertEqual(catalog.build({'rows':[{'key':'0x1','group_key':group}]},'')['entries'][0]['category'],'registered_weapon')
     def test_capture_refresh_preserves_other_kinds_and_exact_names(self):
         old={'version':1,'build':1794606036,'entries':[{'kind':'weapon','key':'0x1','label':'Synthetic launcher','label_basis':'fixture'},{'kind':'vehicle','key':'0x123456789ABCDEF0','label':'Synthetic vehicle'}]}

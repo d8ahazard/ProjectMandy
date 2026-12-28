@@ -26,6 +26,7 @@ import reticle_vehicle_entry_qualification
 import camera_aim_qualification
 import candidate_pair_qualification
 import nearby_doors_qualification
+import story_stats_qualification
 import prop_activation_qualification
 import ped_physics_preparation_qualification
 import spawn_qualification
@@ -34,6 +35,13 @@ import vehicle_controls_qualification
 import player_transform_qualification
 import player_handoff_vm_qualification
 import animal_loadout_qualification
+
+
+# Keep the study independent of every mutation gate and the animal task contracts.
+POLICE_READS = (power_crime_qualification.OBSERVATION + sandbox_qualification.WORLD_TARGET
+                + vehicle_hop_qualification.DRIVER
+                + tuple(row for row in power_crime_qualification.SPANS + animal_attack_qualification.SPANS
+                        if row[0] in {'GET_PLAYER_WANTED_LEVEL','power-wanted-level-read','GET_ENTITY_HEALTH'}))
 
 
 def prepared_weapon_keys(path):
@@ -132,6 +140,38 @@ ARMOR_INVENTORY_NATIVES={
 WEAPON_AMMO_NATIVES={'GET_PED_AMMO_TYPE_FROM_WEAPON':(0x4a84fb0,3),'GET_PED_AMMO_BY_TYPE':(0x4a84f50,3),'SET_PED_AMMO_BY_TYPE':(0x4a90910,5)}
 DAMAGE_NATIVES={'GET_ENTITY_CAN_BE_DAMAGED':(0x3c09b60,2),'SET_ENTITY_CAN_BE_DAMAGED':(0x3c13310,3),'CLEAR_PED_BLOOD_DAMAGE':(0x4bc7ca0,2)}
 WEATHER_NATIVES={'SET_RANDOM_WEATHER_TYPE':(0x3e91440,2),'CLEAR_OVERRIDE_WEATHER':(0x3e830b0,0),'CLEAR_WEATHER_TYPE_PERSIST':(0x3e83470,0)}
+WEATHER_TYPE_NATIVES={'SET_WEATHER_TYPE':(0x3e920d0,7),'GET_PREV_WEATHER_TYPE_HASH_NAME':(0x3e86ec0,0),'GET_NEXT_WEATHER_TYPE_HASH_NAME':(0x3e86810,0)}
+WEATHER_FREEZE_NATIVES={'_SET_WEATHER_TYPE_FROZEN':(0x3e91fc0,1)}
+# Classic single-player cheats, in independent proof groups so one changed
+# native leaves the others qualified.
+CLASSIC_BODY_NATIVES={'SET_PED_CAN_RAGDOLL':(0x4bd83b0,3),'SET_ENTITY_VISIBLE':(0x3c14f80,3),'IS_ENTITY_VISIBLE':(0x3c0e7d0,2),'SET_PED_MOVE_RATE_OVERRIDE':(0x4bd6370,3)}
+CLASSIC_IGNORE_NATIVES={'SET_POLICE_IGNORE_PLAYER':(0x3e90ff0,3),'SET_EVERYONE_IGNORE_PLAYER':(0x3e90490,3)}
+CLASSIC_WANTED_NATIVES={'GET_PLAYER_WANTED_LEVEL':(0x3e885a0,2),'CLEAR_PLAYER_WANTED_LEVEL':(0x3e83400,2),'VI_RAISE_PLAYER_WANTED_LEVEL':(0x3e91db0,3)}
+CLASSIC_VEHICLE_NATIVES={'SET_ENTITY_INVINCIBLE':(0x3c14370,3),'SET_VEHICLE_CHEAT_POWER_INCREASE':(0x4a92630,3),'MODIFY_VEHICLE_TOP_SPEED':(0x4a8be20,3)}
+CLASSIC_FUEL_NATIVES={'_0x27AF2B2CB362AC7B':(0x4a90d90,3),'_0x6B5AE56CDDA2D72A':(0x4a905b0,3)}
+CLASSIC_NOKEY_NATIVES={'SET_VEHICLE_DOORS_LOCKED':(0x4a92fe0,3),'_0xE0EF4FFB6A7C23C7':(0x4a93ea0,3),'_0xEF7185CF3B34C7C6':(0x4a93f00,3)}
+CLASSIC_WORLD_NATIVES={'SET_TIME_SCALE':(0x3e91720,1),'SET_WIND_SPEED':(0x3e921a0,1),'SET_CREATE_RANDOM_COPS':(0x4bd5f60,1)}
+CLASSIC_CLEAR_NATIVES={'CLEAR_AREA':(0x3e82f40,4)}
+CLASSIC_PRECIP_NATIVES={'SET_TRANSITION_TIMECYCLE_MODIFIER':(0x3c16820,2),'SET_TIMECYCLE_MODIFIER_STRENGTH':(0x3c16580,1),'GET_TIMECYCLE_MODIFIER_INDEX':(0x3c0c9d0,0),'CLEAR_TIMECYCLE_MODIFIER':(0x3c066f0,0)}
+CLASSIC_GROUPS=[('classic_body',CLASSIC_BODY_NATIVES),('classic_ignore',CLASSIC_IGNORE_NATIVES),('classic_wanted',CLASSIC_WANTED_NATIVES),
+                ('classic_vehicle',CLASSIC_VEHICLE_NATIVES),('classic_fuel',CLASSIC_FUEL_NATIVES),('classic_nokey',CLASSIC_NOKEY_NATIVES),
+                ('classic_world',CLASSIC_WORLD_NATIVES),('classic_clear',CLASSIC_CLEAR_NATIVES),('classic_precip',CLASSIC_PRECIP_NATIVES)]
+# Body shape (method: Modmee, built on KLVS and Z-ROX): entity lookup, its resolver, the body-control setter.
+BODY_SHAPE_SPANS=[('body-entity-lookup',0x4d9fa40,27),('body-entity-resolve',0x4d9fa60,119),('body-control-setter',0x4f95310,673)]
+# Live money (src/features/wallet_heat_host.cpp): the first 12 bytes of every
+# game function it calls, as Kerosene (MIT) src/wallet.cpp records them; the
+# host compares the same bytes again before its first call.
+WALLET_SPANS=[('wallet-hud',0xb7ca60,12),('wallet-bank',0xb7c910,12),('wallet-stash',0xb7c990,12),('wallet-cash',0xb7c9e0,12),('wallet-total',0xb7ca30,12),
+ ('wallet-ready',0x129270,12),('wallet-currency',0x3338d40,12),('wallet-foreach',0x2eb7360,12),('wallet-item-lookup',0x2eb6ca0,12),('wallet-copy16',0x8d04c0,12),
+ ('wallet-noop',0x4380,12),('wallet-entity-from-handle',0x50ab0d0,12)]
+WALLET_PAY_SPANS=[('wallet-inventory-cash',0xb7ca10,12),('wallet-pay',0x11fc930,12)]
+WALLET_BANK_SPANS=[('wallet-new-transaction',0x2ec2410,12),('wallet-find-slots',0x8f8c70,12),('wallet-make-change',0x2eba520,12),('wallet-add-change',0x15a4f20,12),
+ ('wallet-free-change',0xbfe920,12),('wallet-commit',0xdaaba0,12),('wallet-free',0x4d9c130,12)]
+# Vehicle customisation (Kerosene, MIT). Handlers disassembled offline against build 1794606036.
+VEHICLE_MODS_NATIVES={'_0x5F92584040AFFA8B':(0x4a82780,3),'_0xF8D9720AB9633C40':(0x4a7e390,3),'_0xBAF45734DD937C4E':(0x4a8cf40,3)}
+VEHICLE_PRESETS_NATIVES={'_0xC16C62D9131B10A7':(0x4a85620,3),'_0x6641A3E95C5A9BCF':(0x4a7e950,3)}
+# 0xF8608BD96BB7A1E7 (nitrous level) is mislabelled SET_NEXT_DESIRED_MOVE_STATE in the binding table.
+VEHICLE_NITROUS_NATIVES={'_0xCAC43A3DF62352DD':(0x4a88170,2),'SET_NEXT_DESIRED_MOVE_STATE':(0x4a907b0,3)}
 RUNTIME_CLOCK_NATIVES={'GET_GAME_TIMER':(0x3e85810,0),'GET_CLOCK_HOURS':(0x3cd0e10,0),'GET_CLOCK_MINUTES':(0x3cd0e60,0)}
 # The complete caller contains loader-rewritten TLS reads. These two exact
 # critical spans prove its delta/sign branch and both reason/call pairs without
@@ -356,7 +396,8 @@ def main():
     if len(log)>8<<20:raise live.Refusal('Log bound exceeded')
     programs=set(int(x,16) for x in re.findall(r'script linked ([0-9A-Fa-f]+) name 0x48391B87\b',log))
     if len(programs)!=1:raise live.Refusal('Unique linked native program is required')
-    size,tails=live.profile(args.exe);spans=original_spans(args.exe);armor_spans=original_spans(args.exe,ARMOR_INVENTORY_NATIVES,[]);ammo_spans=original_spans(args.exe,WEAPON_AMMO_NATIVES,[]);clock_spans=original_spans(args.exe,RUNTIME_CLOCK_NATIVES,[('runtime-timer-read',0x5f2ef0,7)]);damage_spans=original_spans(args.exe,DAMAGE_NATIVES,[]);weather_spans=original_spans(args.exe,WEATHER_NATIVES,[]);process=live.Process(state)
+    size,tails=live.profile(args.exe);spans=original_spans(args.exe);armor_spans=original_spans(args.exe,ARMOR_INVENTORY_NATIVES,[]);ammo_spans=original_spans(args.exe,WEAPON_AMMO_NATIVES,[]);clock_spans=original_spans(args.exe,RUNTIME_CLOCK_NATIVES,[('runtime-timer-read',0x5f2ef0,7)]);damage_spans=original_spans(args.exe,DAMAGE_NATIVES,[]);weather_spans=original_spans(args.exe,WEATHER_NATIVES,[]);weather_type_spans=original_spans(args.exe,WEATHER_TYPE_NATIVES,[]);weather_freeze_spans=original_spans(args.exe,WEATHER_FREEZE_NATIVES,[]);classic_spans=[(label,original_spans(args.exe,natives,[])) for label,natives in CLASSIC_GROUPS];body_shape_spans=original_spans(args.exe,{},BODY_SHAPE_SPANS);vehicle_mods_spans=original_spans(args.exe,VEHICLE_MODS_NATIVES,[]);vehicle_presets_spans=original_spans(args.exe,VEHICLE_PRESETS_NATIVES,[]);vehicle_nitrous_spans=original_spans(args.exe,VEHICLE_NITROUS_NATIVES,[]);process=live.Process(state)
+    wallet_spans=original_spans(args.exe,{},WALLET_SPANS);wallet_pay_spans=original_spans(args.exe,{},WALLET_PAY_SPANS);wallet_bank_spans=original_spans(args.exe,{},WALLET_BANK_SPANS)
     try:
         reader=live.BudgetReader(process.read,8<<20,8192);title=live.find_title(reader,process,args.state,size,tails)
         native_table=json.loads((home/'natives/1794606036.json').read_text(encoding='utf-8-sig'))
@@ -398,6 +439,9 @@ def main():
                             ('ped_detach',ped_detach_qualification.SPANS),
                             ('prop_activation',prop_activation_qualification.SPANS),
                             ('nearby_doors',nearby_doors_qualification.SPANS),
+                            ('criminal_profile',story_stats_qualification.CRIMINAL),
+                            ('relationship',story_stats_qualification.RELATIONSHIP),
+                            ('training_levels',story_stats_qualification.TRAINING),
                             ('power_contact',power_contact_qualification.SPANS),
                             ('power_crime',power_crime_qualification.SPANS),
                             ('reticle_vehicle_entry',reticle_vehicle_entry_qualification.SPANS),
@@ -471,10 +515,17 @@ def main():
                 result.update(weapon_swap_candidate=False,weapon_swap_static_contract=True,weapon_swap_spans=swap_spans,weapon_carry_rules=carry_rules,
                               weapon_swap_reason='Unavailable: live removal transaction processed without removing the captured old GUID; no replacement grant permitted')
             except live.Refusal as error:result['weapon_swap_reason']=str(error)
-        for label,optional in [('player_damage',damage_spans),('weather',weather_spans)]:
+        for label,optional in [('player_damage',damage_spans),('weather',weather_spans),('weather_type',weather_type_spans),('weather_freeze',weather_freeze_spans),('body_shape',body_shape_spans),('vehicle_mods',vehicle_mods_spans),('vehicle_presets',vehicle_presets_spans),('vehicle_nitrous',vehicle_nitrous_spans)]+classic_spans:
             result[label+'_verified']=False;result[label+'_spans']=[]
             try:result[label+'_spans']=optional_native_proof(reader,title,native_table,optional);result[label+'_verified']=True
             except live.Refusal as error:result[label+'_reason']=str(error)
+        for label,optional in [('wallet',wallet_spans),('wallet_pay',wallet_pay_spans),('wallet_bank',wallet_bank_spans)]:
+            result[label+'_verified']=False;result[label+'_spans']=[]
+            try:result[label+'_spans']=optional_native_proof(reader,title,native_table,optional);result[label+'_verified']=True
+            except live.Refusal as error:result[label+'_reason']=str(error)
+        # Heat calls no game code and finds its records by content; this
+        # receipt's live title identity is its build proof.
+        result['heat_records_verified']=True
         result.update(runtime_clock_verified=False,runtime_clock_spans=[])
         try:result.update(runtime_clock_spans=optional_native_proof(reader,title,native_table,clock_spans),runtime_clock_verified=True)
         except live.Refusal as error:result['runtime_clock_reason']=str(error)
@@ -497,6 +548,16 @@ def main():
         if result['armor_parts_verified']:
             try:result.update(armor_profile_spans=armor_profile_proof(reader,title,native_table),armor_profile_candidate=args.item_candidate)
             except live.Refusal as error:result['armor_profile_fallback_reason']=str(error)
+        # Private study proof has its own read budget. Never consume the main
+        # feature budget or enable a normal/public profile to sample actors.
+        env=state['native_environment']
+        result.update(police_observation_verified=False,police_observation_spans=[])
+        if env.get('PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE')=='1' and env.get('PROJECTMANDY_PUBLIC_RELEASE')!='1':
+            try:
+                study_reader=live.BudgetReader(process.read,65536,128)
+                result['police_observation_spans']=sandbox_qualification.verify(study_reader,title,native_table,POLICE_READS)
+                result['police_observation_verified']=True
+            except (ValueError,live.Refusal) as error:result['police_observation_reason']=str(error)
         # Optional animal metadata cannot consume the shared read budget before
         # ordinary feature proofs. Exhaustion leaves this entire capability off.
         result.update(animal_loadout_verified=False,animal_loadout_spans=[],animal_loadout_models=[])

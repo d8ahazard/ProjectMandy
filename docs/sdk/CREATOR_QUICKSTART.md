@@ -16,7 +16,7 @@ python tools/mandy.py demo --execute
 
 In a portable containing the creator tools, use its included interpreter:
 
-You can also open **Advanced → Creator tools** in ProjectMandy.exe, then choose
+You can also open **Advanced → Creator tools** in ProjectMandy_Launcher.exe, then choose
 **Run simulator demo**. The window shows elapsed progress and the actual result.
 This uses the same bundled starter and never starts or attaches to a game.
 

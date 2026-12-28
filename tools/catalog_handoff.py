@@ -66,10 +66,44 @@ def _read_marker(path):
     return read_json(path)
 
 
-def wait_installed(receipt,jobdir,nonce,expected,*,timeout=180,alive=identity,clock=time.monotonic,sleep=time.sleep):
-    """Observe one exact installation receipt; timeout never repeats installation."""
+PLUGIN_STARTED=b'[plugin] Project Mandy: Preparing item catalogs before gameplay'
+# Matches the runtime's warm release limit: the title must load far enough to
+# run the addon's script before anything can be installed.
+START_LIMIT=1200
+
+
+class LogMarker:
+    """Incremental, bounded scan of a growing host log for one exact line."""
+    def __init__(self,path,marker=PLUGIN_STARTED,*,chunk=1<<20):
+        self.path=Path(path);self.marker=marker;self.chunk=chunk;self.offset=0;self.tail=b'';self.found=False
+
+    def __call__(self):
+        if self.found:return True
+        try:
+            with self.path.open('rb')as file:
+                file.seek(self.offset);data=file.read(self.chunk)
+        except FileNotFoundError:return False
+        self.offset+=len(data);window=self.tail+data
+        self.found=self.marker in window;self.tail=window[-len(self.marker):]
+        return self.found
+
+
+def wait_installed(receipt,jobdir,nonce,expected,*,timeout=180,started=None,start_timeout=START_LIMIT,alive=identity,clock=time.monotonic,sleep=time.sleep):
+    """Observe one exact installation receipt; timeout never repeats installation.
+
+    With `started`, the bounded installation deadline begins only once the
+    addon's script is running; until then only the game's liveness and the
+    start limit are checked.
+    """
     expected=_counts(expected);directory=_owned(receipt,jobdir,nonce,alive)
     if type(timeout)not in(int,float)or not 0<timeout<=180:raise ValueError('Catalog installation deadline must be bounded to180 seconds')
+    if type(start_timeout)not in(int,float)or not 0<start_timeout<=START_LIMIT:raise ValueError('Addon start deadline must be bounded to the runtime release limit')
+    if started is not None:
+        start_deadline=clock()+start_timeout
+        while not started() and not (directory/'installed.json').exists():
+            _owned(receipt,directory,nonce,alive)
+            if clock()>=start_deadline:raise TimeoutError('The game did not load far enough to start the addon; no installation or release was resent')
+            sleep(min(.25,max(0,start_deadline-clock())))
     deadline=clock()+timeout
     while clock()<deadline:
         _owned(receipt,directory,nonce,alive)
@@ -96,12 +130,17 @@ def authorize_install_only(receipt,jobdir,nonce,*,alive=identity):
     write_json(path,value);return value
 
 
-def release_installed(receipt,jobdir,nonce,expected,*,alive=identity):
-    """Release input only after rechecking the original exact native receipt."""
+def release_staged(receipt,jobdir,nonce,*,alive=identity):
+    """Release gameplay as soon as staged catalogs are authorized for install.
+
+    The addon can only install once the title has loaded far enough to run its
+    script, and it keeps its own menu closed until then, so holding the game
+    for that acknowledgement only adds a pause. Its receipt is observed after.
+    """
     directory=_owned(receipt,jobdir,nonce,alive)
-    installed=_read_marker(directory/'installed.json')
-    if not _marker(installed,receipt,nonce,'installed') or _counts(installed.get('counts'))!=_counts(expected):
-        raise ValueError('Cannot release gameplay before the matching catalog installation')
+    authorized=directory/'continue.json'
+    if authorized.is_symlink() or not authorized.is_file() or read_json(authorized).get('state')!='continue':
+        raise ValueError('Cannot release gameplay before catalog installation is authorized')
     path=directory/'release.json'
     if path.exists():raise ValueError('Catalog release decision already exists; reconcile it instead of resending')
     # Deliberately five scalar fields: the runtime release parser is strict.

@@ -56,7 +56,7 @@ public:
     void set_max_rise(float seconds){if(std::isfinite(seconds))max_rise_ms_=static_cast<std::uint64_t>(std::clamp(seconds,0.f,10.f)*1000.f);}
     bool rising()const{return thrusting_;}
     // Hand the player to another mover (flight); the next takeoff starts fresh.
-    void stop_rise(){lift_until_=0;stop_thrust();ready_=false;}
+    void stop_rise(){lift_until_=rise_open_until_=0;stop_thrust();ready_=false;}
     void set_float(bool on){float_=on;if(!on)stop_float();}
     bool floating()const{return floating_.has_value();}
     void set_enabled(bool value){
@@ -69,29 +69,45 @@ public:
         if(polled_&&now>=polled_at_&&now-polled_at_<20)return;
         const bool gap=polled_&&(now<polled_at_||now-polled_at_>250);
         polled_=true;polled_at_=now;
-        if(gap){actor_.reset();grounded_=0;ready_=false;lift_until_=0;stop_thrust();}
+        if(gap){actor_.reset();grounded_=0;ready_=false;lift_until_=rise_open_until_=0;stop_thrust();}
         try{
-            if(const auto reason=port_.blocked();!reason.empty()){actor_.reset();grounded_=0;ready_=false;lift_until_=0;stop_thrust();message_=reason;return;}
+            if(const auto reason=port_.blocked();!reason.empty()){actor_.reset();grounded_=0;ready_=false;lift_until_=rise_open_until_=0;stop_thrust();message_=reason;return;}
             const auto state=port_.current();
-            if(!state||!super_jump_eligible(*state)){actor_.reset();grounded_=0;ready_=false;lift_until_=0;stop_thrust();message_="Waiting for a valid on-foot player";return;}
-            if(!actor_||!super_jump_same(*actor_,*state)){actor_=*state;grounded_=0;ready_=false;lift_until_=0;stop_thrust();}
+            if(!state||!super_jump_eligible(*state)){actor_.reset();grounded_=0;ready_=false;lift_until_=rise_open_until_=0;stop_thrust();message_="Waiting for a valid on-foot player";return;}
+            if(!actor_||!super_jump_same(*actor_,*state)){actor_=*state;grounded_=0;ready_=false;lift_until_=rise_open_until_=0;stop_thrust();}
             const bool settled=!state->airborne&&!state->jumping&&!state->falling&&std::abs(state->velocity.z)<.5f;
             // The game's jump overwrites a single velocity write. Each update
             // re-reads the player and re-sends the lift until the game carries
             // it, the player lands, or the window closes.
+            if(jump_held)held_at_=now;
+            // A hold that registers a few updates after the boost still climbs.
+            if(!thrusting_&&jump_held&&now<rise_open_until_&&(!settled||now<boost_at_+climb_grace_ms)){
+                rise_open_until_=0;thrusting_=true;thrust_until_=boost_at_+max_rise_ms_;lift_until_=thrust_until_;climb_at_=boost_at_;unknown_climbs_=0;
+                if(float_){floating_=state->actor;float_at_=now;try{if(!port_.float_climb(state->actor,true))floating_.reset();}catch(...){}}
+            }
             if(lift_until_){
                 lift_peak_=std::max(lift_peak_,state->velocity.z);
                 // Takeoff frames can still read as grounded, so a landing only
                 // ends the climb after a short grace period.
                 if(thrusting_){
-                    const bool landed=settled&&now>=climb_at_+climb_grace_ms;
-                    if(!jump_held||now>=thrust_until_||landed){
-                        stop_thrust();lift_until_=0;
-                        note("Rise ended "+std::string(!jump_held?"when jump was released":landed?"on landing":"at the hold time limit")+", rising at "+std::to_string(state->velocity.z)+" m/s after "+std::to_string(lift_updates_)+" updates");
+                    // A single still reading also happens mid-air when the
+                    // game changes the body's task; a landing stays still.
+                    if(!settled)still_since_=0;else if(!still_since_)still_since_=now;
+                    const bool landed=settled&&now>=climb_at_+climb_grace_ms&&now-still_since_>=still_ms;
+                    const bool released=now-held_at_>=release_ms;
+                    if(released||now>=thrust_until_||landed){
+                        stop_thrust();lift_until_=rise_open_until_=0;
+                        note("Rise ended "+std::string(released?"when jump was released":landed?"on landing":"at the hold time limit")+", rising at "+std::to_string(state->velocity.z)+" m/s after "+std::to_string(lift_updates_)+" updates");
                     }else{
+                        // The game turns gravity back on when the jump hands over
+                        // to falling, so a floating climb restates it.
+                        if(floating_&&now>=float_at_+gravity_ms){float_at_=now;try{port_.float_climb(*floating_,true);}catch(...){}}
                         ++lift_updates_;SuperJumpSubmission sent=SuperJumpSubmission::Unknown;
                         try{sent=port_.climb(*state,speed_,now);}catch(...){}
-                        if(sent!=SuperJumpSubmission::Submitted){stop_thrust();lift_until_=0;note(sent==SuperJumpSubmission::Unknown?"Rise outcome unknown; stopped without retry":"Rise refused by a changed player state; stopped");}
+                        // Each step re-reads the player and only restates a speed,
+                        // so a lone deferred step is safe to follow with the next.
+                        unknown_climbs_=sent==SuperJumpSubmission::Unknown?unknown_climbs_+1:0;
+                        if(sent==SuperJumpSubmission::NotSubmitted||unknown_climbs_>=max_unknown_climbs){stop_thrust();lift_until_=0;note(sent==SuperJumpSubmission::Unknown?"Rise outcomes stayed unknown; stopped":"Rise refused by a changed player state; stopped");}
                         return;
                     }
                 }
@@ -105,6 +121,7 @@ public:
                 }
             }
             if(settled){
+                if(now>=boost_at_+climb_grace_ms)rise_open_until_=0;
                 air_=false;grounded_=std::min(grounded_+1u,2u);ready_=grounded_==2;
                 message_=ready_?"Ready; use the normal jump button":"Confirming grounded player";return;
             }
@@ -123,12 +140,12 @@ public:
             last_=port_.boost(*state,speed_);
             if(*last_==SuperJumpSubmission::NotSubmitted)--boosts_;
             else if(*last_==SuperJumpSubmission::Submitted){
-                lift_until_=now+lift_window_ms;lift_updates_=0;lift_peak_=state->velocity.z;
-                thrusting_=jump_held&&max_rise_ms_>0;
+                lift_until_=now+lift_window_ms;lift_updates_=0;lift_peak_=state->velocity.z;boost_at_=now;unknown_climbs_=0;
+                thrusting_=jump_held&&max_rise_ms_>0;rise_open_until_=!thrusting_&&max_rise_ms_>0?now+lift_window_ms:0;
                 if(thrusting_){
                     thrust_until_=now+max_rise_ms_;lift_until_=thrust_until_;climb_at_=now;
                     // Remember the actor before the call: an uncertain write is still undone.
-                    if(float_){floating_=state->actor;try{if(!port_.float_climb(state->actor,true))floating_.reset();}catch(...){}}
+                    if(float_){floating_=state->actor;float_at_=now;try{if(!port_.float_climb(state->actor,true))floating_.reset();}catch(...){}}
                 }
             }
             note(*last_==SuperJumpSubmission::NotSubmitted?"Takeoff changed before the boost; nothing sent":"Boost to "+std::to_string(static_cast<int>(speed_))+" m/s requested at takeoff");
@@ -137,19 +154,21 @@ public:
                 case SuperJumpSubmission::Submitted:message_="One jump boost requested; physical effect unverified";break;
                 case SuperJumpSubmission::Unknown:message_="Jump boost outcome unknown; no retry during this jump";break;
             }
-        }catch(...){actor_.reset();grounded_=0;ready_=false;lift_until_=0;stop_thrust();message_="Jump observation/submission failed; wait for a fresh landing";}
+        }catch(...){actor_.reset();grounded_=0;ready_=false;lift_until_=rise_open_until_=0;stop_thrust();message_="Jump observation/submission failed; wait for a fresh landing";}
     }
 private:
     // The jump animation can ignore velocity for about half a second before
     // physics takes over, later on uneven ground.
-    static constexpr std::uint64_t climb_grace_ms=150,lift_window_ms=1000;
+    static constexpr std::uint64_t climb_grace_ms=150,lift_window_ms=1000,release_ms=120,still_ms=100,gravity_ms=500;
+    static constexpr unsigned max_unknown_climbs=3;
+    std::uint64_t held_at_{},boost_at_{},rise_open_until_{},still_since_{},float_at_{};unsigned unknown_climbs_{};
     SuperJumpPort& port_;bool enabled_{},ready_{},polled_{},air_{};unsigned grounded_{};std::uint64_t polled_at_{},boosts_{},takeoffs_{},lift_until_{},thrust_until_{},climb_at_{},max_rise_ms_{3000};unsigned lift_updates_{};float speed_{20.f},lift_peak_{};bool thrusting_{};std::string takeoff_;
     void note(std::string text){takeoff_=std::move(text);++takeoffs_;}
     bool float_{};std::optional<Entity> floating_;
     void stop_float(){if(floating_){const auto actor=*floating_;floating_.reset();try{port_.float_climb(actor,false);}catch(...){}}}
-    void stop_thrust(){thrusting_=false;stop_float();}
+    void stop_thrust(){thrusting_=false;still_since_=0;stop_float();}
     std::optional<SuperJumpState> actor_;std::optional<SuperJumpSubmission> last_;std::string message_{"Off"};
-    void reset(){actor_.reset();grounded_=0;ready_=false;polled_=false;air_=false;lift_until_=0;stop_thrust();}
+    void reset(){actor_.reset();grounded_=0;ready_=false;polled_=false;air_=false;lift_until_=rise_open_until_=0;stop_thrust();}
 };
 // Owns player invincibility from a powered launch until the same player has
 // stood still on the ground for a moment. There is no invincibility getter in
@@ -206,6 +225,8 @@ public:
     unsigned owner_ticks()const{return owner_ticks_;}
     unsigned moves()const{return moves_;}
     bool lift_pending()const override{return lift_pending_;}
+    // Horizontal speed the last takeoff launched with.
+    Vec3 launch_carry()const{return carry_;}
     // High jump: also move off owner ticks, where the host can abandon a
     // move mid-update. Each abandoned move ends that jump's climb.
     void set_off_owner_moves(bool on){off_owner_=on;}
@@ -261,6 +282,7 @@ public:
             if(const float moving=std::hypot(desired.x,desired.y);forward_>0&&moving>1.f){
                 const float scale=std::min(moving+forward_,30.f)/moving;desired.x*=scale;desired.y*=scale;
             }
+            carry_={desired.x,desired.y,0};
         }catch(...){return SuperJumpSubmission::NotSubmitted;}
         try{
             // The animated jump ignores velocity. One small lift, only at
@@ -299,6 +321,8 @@ public:
             const auto now=current();
             if(!now||!super_jump_same(*now,expected)||!super_jump_eligible(*now))return SuperJumpSubmission::NotSubmitted;
             desired={now->velocity.x,now->velocity.y,vertical_speed};
+            // Air drag would bleed off the launch's run; hold it for the climb.
+            if(std::hypot(carry_.x,carry_.y)>std::hypot(desired.x,desired.y)){desired.x=carry_.x;desired.y=carry_.y;}
         }catch(...){return SuperJumpSubmission::NotSubmitted;}
         try{
             if(launch_==Launch::Lift&&profile().nudge&&may_move()){
@@ -352,7 +376,7 @@ private:
         ++moves_;
         return send("SET_ENTITY_COORDS_NO_OFFSET",{expected.actor.lo,expected.actor.hi,xy_slot(at),fslot(at.z+metres),1,0,0,fslot(-1.f)});
     }
-    NativePort& port_;Profile profile_;OwnerTick owner_tick_;float forward_{};Launch launch_{Launch::Lift};
+    NativePort& port_;Profile profile_;OwnerTick owner_tick_;float forward_{};Launch launch_{Launch::Lift};Vec3 carry_{};
     bool lift_pending_{},off_owner_{};std::optional<std::uint64_t> stepped_at_;unsigned owner_ticks_{},moves_{};
     SuperJumpQualification profile()const{return profile_?profile_():SuperJumpQualification{};}
 };

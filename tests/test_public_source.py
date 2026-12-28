@@ -45,6 +45,15 @@ class PublicSourceTests(unittest.TestCase):
         self.git('init','-b','main');self.git('config','user.name','Invented Source Tester');self.git('config','user.email','fixture@example.invalid')
         self.git('add','.');self.git('commit','-m','Synthetic clean public snapshot')
 
+    def test_existing_public_gallery_refuses_an_unreviewed_image(self):
+        old=self.base/'old'
+        gallery=old/'assets/screenshots/colossus-suit.png'
+        gallery.parent.mkdir(parents=True)
+        gallery.write_bytes(b'\x89PNG\r\n\x1a\nsynthetic')
+        with self.assertRaisesRegex(public.PackageError,'reviewed original'):
+            public.create_export(self.root,self.output,'a'*40,existing_public_root=old)
+        self.assertFalse(self.output.exists())
+
     def test_exact_export_excludes_unlisted_private_history(self):
         (self.root/'private').mkdir();(self.root/'private/secret.json').write_text('{"invented":"private"}')
         (self.root/'AGENTS.md').write_text('# invented private agent instructions')

@@ -24,7 +24,7 @@ pub(super) fn default_label(key:&str,h:&hardware::Hardware)->String{
     }
 }
 pub(super) fn display(key:&str,value:&str)->String{match value{
-    "dlss"=>"NVIDIA DLSS".into(),"fsr"=>"AMD FSR".into(),"dittosr"=>"DittoSR".into(),"mvfg"=>"MVFG".into(),"native" if key=="upscaler_mode"=>"Native / DLAA".into(),
+    "dlss"=>"NVIDIA DLSS".into(),"fsr"=>"AMD FSR".into(),"xess"=>"Intel XeSS".into(),"native" if key=="upscaler_mode"=>"Native / DLAA".into(),
     "off" if key=="upscaler"=>"Game scaler".into(),"off"=>"Off".into(),"on"=>"On".into(),"auto"=>"Automatic".into(),
     value=>{let mut c=value.chars();match c.next(){None=>String::new(),Some(first)=>first.to_uppercase().collect::<String>()+c.as_str()}}
 }}

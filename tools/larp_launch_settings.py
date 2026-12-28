@@ -43,11 +43,11 @@ CHOICES={
     'console':('series-s','series-x'),
     'resolution':('1280x720','1664x936','1920x1080','2560x1440','3440x1440','3840x2160','5120x1440'),
     'dlss':('off','dlaa','ultra_quality','quality','balanced','performance','ultra_performance'),
-    'framegen':('off','2x','3x','4x','5x','6x'),
+    'framegen':('off','2x','3x','4x'),
     'input':('auto','mnk','pad'),
     'prompts':('auto','keys','xbox','playstation'),
     'frame_rate':('30','40','60'),
-    'frame_generator':('dlss','fsr','mvfg','ditto'),
+    'frame_generator':('dlss','fsr','xess'),
     'character':('off','mandy','vicki'),
 }
 ENV={
@@ -83,6 +83,8 @@ def validate(settings):
     # common selectors and the full catalogue; older callers cannot silently
     # override a contradictory advanced choice with an environment variable.
     graphics=result.get('graphics',{})
+    if graphics.get('menu_key') == graphics.get('panel_key') == 'f1':
+        raise ValueError('Settings and performance cannot both use F1')
     overlaps={'resolution':('resolution',),'dlss':('upscaler','upscaler_mode'),
               'framegen':('frame_generation',),'frame_rate':('frame_rate',),
               'frame_generator':('frame_generator',)}
@@ -94,6 +96,9 @@ def validate(settings):
 def environment(settings):
     settings=validate(settings)
     result={ENV[k]:v for k,v in settings.items() if k in ENV}
+    # OutputSize is launch-only in Continued. An INI assignment is ignored.
+    size=settings.get('graphics',{}).get('resolution')
+    if size and size!='default':result['LARP_RESOLUTION']=size
     mode=settings.get('dlss')
     if mode:
         result['LARP_UPSCALER']='off' if mode=='off' else 'dlss'
@@ -116,6 +121,7 @@ def ini_choices(text,graphics):
     """Change explicit catalogue choices, retaining unrelated lines/comments."""
     known=catalog();lines=text.lstrip('\ufeff').splitlines()
     for key,value in validate_graphics(graphics).items():
+        if key=='resolution':continue
         match=None
         for index,line in enumerate(lines):
             if line.lstrip().startswith((';','#','[')):continue
@@ -166,6 +172,8 @@ def apply_graphics(profile):
     if not graphics:return []
     data=Path(profile['data']).resolve();files=ensure_settings(profile)
     if not files or len(files)>128:raise ValueError('Prepared LARP profile must contain its settings.ini')
+    graphics.pop('resolution',None)
+    if not graphics:return []
     pending=[]
     for path in files:
         if path.is_symlink() or data not in path.resolve().parents or path.stat().st_size>1024*1024:

@@ -11,9 +11,18 @@
 #include "trainer_cheats.hpp"
 #include "location_bookmarks.hpp"
 #include "world_vehicle_controls.hpp"
+#include "weather_types.hpp"
+#include "classic_cheats.hpp"
+#include "live_wallet.hpp"
+#include "heat_records.hpp"
+#include "story_stats.hpp"
+#include "mission_scripts.hpp"
+#include "timed_weather.hpp"
+#include "vehicle_mods.hpp"
 #include "sandbox_motion.hpp"
 #include "user_models.hpp"
 #include "replacement_profile.hpp"
+#include "body_shape.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -155,7 +164,7 @@ public:
                 {"vehicle.enter","Enter last spawned vehicle",Kind::Action,{},true},
                 {"vehicle.status","Read creation status"},
                 {"vehicle.cancel","Stop creation / drain submitted task"},
-                {"vehicle.mods","Vehicle modifications",Kind::Info,{},false,"No verified setter in this preview"}}},
+                {"vehicle.mods","Customize vehicle",Kind::Page}}},
             {"world", {{"world.hour","Hour",Kind::Number,{},false,{},0,23,1},
                 {"world.minute","Minute",Kind::Number,{},false,{},0,59,1},
                 {"world.clock","Apply clock time",Kind::Action,{"SET_CLOCK_TIME","GET_CLOCK_HOURS","GET_CLOCK_MINUTES"}},
@@ -167,7 +176,7 @@ public:
             {"progress", {{"save.inspect","Inspect mapped save data"},
                 {"progress.review","Show last save response"},
                 {"progress.story","Arbitrary mission relocation",Kind::Info,{},false,"Not implemented; percentage is not mission state"},
-                {"progress.stats","Full statistic editing",Kind::Info,{},false,"Mappings available in external save engine; UI expansion pending"},
+                {"story","Story stats",Kind::Page},
                 {"progress.ownership","Vehicle / property ownership",Kind::Info,{},false,"Needs verified ownership graph"}}},
             {"saves", {{"save.snapshot","Capture committed save snapshot"},{"save.inspect","Inspect current snapshot"},
                 {"save.health","Saved health target",Kind::Number,{},false,{},1,250,10},
@@ -175,7 +184,7 @@ public:
                 {"save.owner","Money / ammo owner (0 Lucia / 1 Jason)",Kind::Number,{},false,{},0,1,1},
                 {"save.account","Account (0 cash / 1 checking / 2 savings)",Kind::Number,{},false,{},0,2,1},
                 {"save.money","Money target (engine limits still apply)",Kind::Number,{},false,{},0,999999999,100},
-                {"save.editmoney","Stage selected account edit"},
+                {"save.editmoney","Stage money edit (applies on reload)"},
                 {"save.ammo_index","Ammo record index (from inspection)",Kind::Number,{},false,{},0,63,1},
                 {"save.ammo","Saved ammo target",Kind::Number,{},false,{},0,9999,10},
                 {"save.editammo","Stage selected ammo record edit"},
@@ -199,7 +208,9 @@ public:
                 {"about.host","Independent addon; renderer stays with the host",Kind::Info},
                 {"about.scope","Offline story mode / supported game builds",Kind::Info},
                 {"about.controls","F4 menu; arrows adjust; Enter applies; Back returns",Kind::Info},
-                {"about.release","No global Mandy or persistent-edit claim yet",Kind::Info}}}
+                {"about.release","No global Mandy or persistent-edit claim yet",Kind::Info},
+                {"about.credits.bodyshape","Body shape: method by Modmee, built on KLVS and Z-ROX",Kind::Info},
+                {"about.credits.bodynames","Body control names: SixNG by holdmysocks; port via Kerosene",Kind::Info}}}
         };
         pages_["inspection"]={{"inspection.empty","No save-worker response yet",Kind::Info}};
         numbers_={{"player.health",200},{"wanted.cap",6},{"wanted.level",0},{"weapons.ammo",100},{"teleport.x",0},{"teleport.y",0},{"teleport.z",0},
@@ -295,7 +306,9 @@ public:
         pages_["character.full"]=pages_["character"];
         pages_["character"].push_back({"player.repair","Clean blood",Kind::Action,{"PLAYER_PED_ID","CLEAR_PED_BLOOD_DAMAGE"},true});
         pages_["character.full"].push_back(pages_["character"].back());
-        pages_["world"].push_back({"world.weather.random","Change weather",Kind::Action,{"SET_RANDOM_WEATHER_TYPE"},true});
+        pages_["world"].push_back({"world.weather.types","Set weather",Kind::Page});
+        pages_["world"].push_back({"world.weather.keep","Keep this weather",Kind::Toggle,{"_SET_WEATHER_TYPE_FROZEN"},true});
+        pages_["world"].push_back({"world.weather.random","Random story weather",Kind::Action,{"SET_RANDOM_WEATHER_TYPE"},true});
         pages_["world"].push_back({"world.weather.reset","Resume natural weather",Kind::Action,{"CLEAR_OVERRIDE_WEATHER","CLEAR_WEATHER_TYPE_PERSIST"},true});
         pages_["tools"].push_back({"tools.cheats","Built-in cheat registry",Kind::Info,{},false,"No qualified built-in cheat-unlock registry or reversible setter is available; trainer actions are separate"});
         pages_["character"].push_back({"player.stamina","Unlimited stamina",Kind::Toggle,{},true});
@@ -314,7 +327,7 @@ public:
             {"world.speedapply","Apply game speed"},{"world.normal","Normal game speed"},{"tools.cheats","Built-in game cheats"},{"teleport.cancel","Cancel travel"},
             {"armor.read","Armor protection details"},{"armor.status","Armor action status"},{"armor.profilestatus","Armor profile details"},{"wardrobe_more","Advanced"}};
         for(auto& [page,items]:pages_){(void)page;for(auto& row:items)if(const auto found=labels.find(row.id);found!=labels.end())row.label=found->second;}
-        add_world_vehicle_pages();
+        add_world_vehicle_pages();refresh_vehicle_mods();
         pages_["character"].push_back({"sandbox","Movement & camera",Kind::Page});
         pages_["sandbox"]={{"sandbox.noclip","No-clip",Kind::Toggle,{},true},{"sandbox.free_camera","Free camera",Kind::Toggle,{},true},
             {"sandbox.speed","Move speed (m/s)",Kind::Number,{},true,{},1,100,1},{"sandbox.fov","Camera field of view",Kind::Number,{},true,{},15,110,5},
@@ -352,11 +365,11 @@ public:
         pages_["character"].push_back({"player.super_jump_hold","Super jump hold-to-rise limit (s)",Kind::Number,{},false,{},0,10,.5});numbers_["player.super_jump_hold"]=3;
         pages_["character"].push_back({"player.super_jump_forward","Super jump forward push (m/s)",Kind::Number,{},false,{},0,15,1});numbers_["player.super_jump_forward"]=5;
         pages_["character"].push_back({"player.super_jump_launch","Super jump launch: 0 lift, 1 task, 2 speed, 3 clear, 4 impulse",Kind::Number,{},false,{},0,4,1});numbers_["player.super_jump_launch"]=0;
-        pages_["character"].push_back({"player.super_jump_float","Float while holding jump",Kind::Toggle});
+        pages_["character"].push_back({"player.super_jump_float","Float while holding jump",Kind::Toggle});toggles_["player.super_jump_float"]=true;
         pages_["character"].push_back({"player.super_jump_high","High jump (rare crash risk)",Kind::Toggle});toggles_["player.super_jump_high"]=true;
         pages_["character"].push_back({"player.neo_flight","Neo flight (double press jump in the air)",Kind::Toggle});toggles_["player.neo_flight"]=true;
         pages_["character"].push_back({"player.flight_speed","Flight speed (m/s)",Kind::Number,{},false,{},4,60,2});numbers_["player.flight_speed"]=18;
-        pages_["character"].push_back({"player.flight_mode","Flight movement: 0 velocity only, 1 owner-safe placement",Kind::Number,{},false,{},0,1,1});numbers_["player.flight_mode"]=1;
+        pages_["character"].push_back({"player.flight_mode","Flight movement: 0 velocity only, 1 owner-safe placement, 2 placement with skydive pose",Kind::Number,{},false,{},0,2,1});numbers_["player.flight_mode"]=1;
         pages_["character"].push_back({"player.air_dash","Air dash",Kind::Toggle,{},true});
         pages_["character"].push_back({"player.air_dash_count","Air dashes per jump",Kind::Number,{},false,{},1,10,1});numbers_["player.air_dash_count"]=5;
         pages_["character"].push_back({"player.air_steering","Air steering",Kind::Toggle,{},true});
@@ -366,12 +379,42 @@ public:
         pages_["character.playas"]={{"player.model.unavailable","Player-model switching is not configured",Kind::Info}};
         pages_["world"].push_back({"world.spawn","Spawn entities",Kind::Page});pages_["world.spawn"]={{"world.spawn.empty","Add a private user_models.json before launch",Kind::Info}};
         organize_everyday_pages();
+        add_body_shape_pages();
         pages_["character.full"]=pages_["character"];
         reconcile_navigation();
     }
     Trainer(const Trainer&)=delete;Trainer& operator=(const Trainer&)=delete;
     Trainer(Trainer&&)=delete;Trainer& operator=(Trainer&&)=delete;
-    void update_control_qualification(bool damage,bool weather){damage_qualified_=damage;weather_qualified_=weather;}
+    void update_clock_qualification(bool verified){clock_qualified_=verified;if(!verified)timed_weather_.stop();}
+    void update_control_qualification(bool damage,bool weather){damage_qualified_=damage;weather_qualified_=weather;if(!weather)timed_weather_.stop();}
+    void update_weather_type_qualification(bool type,bool freeze){weather_type_qualified_=type;weather_freeze_qualified_=freeze;}
+    void update_classic_qualification(ClassicCheatProfile profile){classic_.update(profile);}
+    const ClassicCheats& classic()const{return classic_;}
+    void configure_body_shape(BodyShape* body){body_shape_=body;}
+    bool editing_amount()const{return editing_amount_;}
+    void amount_input(std::string_view digits,bool submitted,bool cancelled){
+        if(!editing_amount_)return;
+        if(cancelled||!open_||page_!="money"){
+            editing_amount_=false;last_="Amount unchanged";return;
+        }
+        if(!submitted){last_="Type whole dollars: $"+std::string(digits);return;}
+        editing_amount_=false;
+        if(!live_money_.select_custom(digits)){
+            last_="Enter digits from 1 to 2000000000. Amount unchanged.";return;
+        }
+        last_=wallet_money(live_money_.selected(0))+" selected. Choose a money action to apply it.";
+    }
+    LiveMoney& live_money(){return live_money_;}
+    LiveHeat& live_heat(){return live_heat_;}
+    void update_story_qualification(StoryQualification q){story_.qualify(q);}
+    void configure_story_memory(StoryMemory memory){
+        mission_memory_=memory;missions_={};timed_weather_.stop();story_.configure(std::move(memory));
+    }
+    void configure_mission_scripts(std::string_view text,std::function<bool()> ready){
+        story_.stop_locks();timed_weather_.stop();missions_.configure(mission_memory_,text,std::move(ready));
+    }
+    void update_vehicle_mods_qualification(VehicleModsQualification q){vehicle_mods_.qualify(q);}
+    void configure_vehicle_mods(VehicleModsHost host,std::function<bool(std::uint64_t,void*,std::size_t)> read){vehicle_mods_.configure(std::move(host),std::move(read));}
     const std::vector<std::string>& details_lines()const{return details_lines_;}
     ActionResult details_selected(){
         if(rows().empty())return result(false,"No selection");const auto& row=rows()[cursor_];details_lines_={row.label,row_description(row)};
@@ -444,7 +487,7 @@ public:
     const WaypointTravel& travel() const {return travel_;}
     const TrainerCheats& cheats()const{return cheats_;}
     void update_cheat_capabilities(TrainerCheatProfile profile){cheats_.update_capabilities(profile);}
-    void stop_cheats(std::uint64_t now){cheats_.stop(now);world_vehicle_.stop();toggles_["weapons.clip"]=toggles_["weapons.unlimitedammo"]=toggles_["player.stamina"]=false;for(const auto* key:{"world.controls.traffic.enabled","world.controls.peds.enabled","world.controls.ambient.enabled"})toggles_[key]=false;}
+    void stop_cheats(std::uint64_t now){story_.stop_locks();timed_weather_.stop();toggles_["settings.drive_in_menu"]=false;editing_amount_=false;cheats_.stop(now);classic_.stop(now);snow_prior_weather_.reset();numbers_["player.runspeed"]=numbers_["vehicle.speedmult"]=1;numbers_["world.wind"]=-1;world_vehicle_.stop();toggles_["weapons.clip"]=toggles_["weapons.unlimitedammo"]=toggles_["player.stamina"]=false;for(const auto* key:{"world.controls.traffic.enabled","world.controls.peds.enabled","world.controls.ambient.enabled"})toggles_[key]=false;}
     std::size_t selected_weapon_index()const{return static_cast<std::size_t>(number("weapons.item"));}
     std::uint32_t selected_weapon_key()const{const auto* item=features_.catalogue().at(CatalogueKind::Weapon,selected_weapon_index());return item?static_cast<std::uint32_t>(item->key):0;}
     bool weapon_selection_verified()const{return !pending_equip_&&weapon_selection_verified_;}
@@ -467,7 +510,9 @@ public:
         if(!row.unavailable.empty())return row.unavailable;
         if(row.id=="replacement.models")return "Choose the replacement appearance; current clothing stays in place";
         if(row.id=="replacement.choose.mandy"||row.id=="replacement.choose.vicki")return "Use this character's face, body and hair while preserving the clothing currently being worn";
+        if(row.id.starts_with("story.")){const auto text=story_.describe(row.id);if(!text.empty())return text;}
         const auto& id=row.id;
+        if(id.starts_with("body."))return body_shape_description(id);
         if(id=="sandbox.shortcuts")return "Allow F2 or both stick clicks to toggle telekinesis mode. Disable to restore normal controls and release a held target.";
         if(id=="sandbox.armed")return "Toggle telekinesis controls. The on-screen hints name the buttons that fire each power. Switch off to restore the game bindings.";
         if(id=="sandbox.keyboard")return "Change one keyboard key at a time. Enter, then press the new key. Esc cancels. F and the game's other keys stay with the game.";
@@ -496,7 +541,7 @@ public:
         if(id=="player.super_jump_high")return "Super jump only gains real height by moving you up while you climb. The game's script host occasionally abandons one of those moves; the climb then stops, and rarely the game can crash a few seconds later. Turn this off for a safe, modest jump of about 2.5 m.";
         if(id=="player.neo_flight")return "While airborne with powers on, double press jump to fly: the stick flies along the camera, sprint boosts, hold jump to rise, crouch to sink. Double press jump again, or sink to the ground, to land.";
         if(id=="player.flight_speed")return "Neo flight cruising speed; sprint multiplies it.";
-        if(id=="player.flight_mode")return "How flight moves the player. 1 places her along the flight path only inside the game script's own update, where moves are safe. 0 writes velocity only, which the game ignores while she is on foot.";
+        if(id=="player.flight_mode")return "How flight moves the player. 1 places her along the flight path only inside the game script's own update, where moves are safe. 0 writes velocity only, which the game ignores while she is on foot. 2 is experimental: placement plus the game's skydive body pose, whose fall physics may follow the flight speed smoothly between placements.";
         if(id=="player.super_jump_float")return "Turn gravity off only while you hold jump after a super jump, so the climb holds its speed. Gravity returns when you let go, land, reach the hold limit or switch character.";
         if(id=="player.super_jump_forward")return "Extra speed added in the direction you are already moving when a super jump launches. A standing jump stays straight up. 0 turns it off.";
         if(id=="player.super_jump_hold")return "Keep holding jump after a super jump to keep rising at the launch speed, for up to this many seconds. Let go to coast and fall. 0 turns hold-to-rise off. You stay invincible until you land.";
@@ -534,9 +579,34 @@ public:
         if(id=="teleport.waypoint")return "Travel to your map waypoint after collision is ready.";
         if(id=="teleport.unfreeze")return "Recover a retained player freeze; wait for confirmed release before travelling.";
         if(id=="weapons.audit")return "Read current inventory ownership only; this does not validate every weapon.";
-        if(id=="world.weather.random")return "Request another weather type; the story may override weather.";
+        if(id=="settings.drive_in_menu")return "Allow only steering, throttle and brake while driving with F4 open. Typing and key binding still block driving.";
+        if(id=="world.weather.timer")return "Choose random story weather at the interval below. Known story missions pause the timer. Selecting weather manually stops it.";
+        if(id=="world.weather.hours")return "Game hours between natural weather requests. Changing the interval restarts the countdown.";
+        if(id=="world.weather.random")return "Jump to another weather of the story's own cycle; the cycle carries on from there.";
+        if(id.starts_with("world.weather.type."))return "Switch to this weather now and hold it; story events can still change it unless Keep this weather is on.";
+        if(id=="world.weather.keep")return "Freeze the current weather: the weather cycle and mission scripts stop changing it.";
+        if(LiveMoney::owns(id)){const auto text=LiveMoney::description(id);if(!text.empty())return text;}
+        if(LiveHeat::owns(id)){const auto text=LiveHeat::description(id);if(!text.empty())return text;}
         if(id=="world.doors")return "Open existing nearby doors within 6 m, including while playing an animal. Does not create interiors or unlock story missions. Opened doors follow game state after disabling.";
-        if(id=="world.weather.reset")return "Clear trainer weather overrides and let the game choose weather.";
+        if(id=="world.weather.reset")return "Clear trainer weather overrides, rain, snow and wind, and let the game choose weather.";
+        if(id=="player.noragdoll")return "You stay on your feet when hit or bumped. Held every frame; off gives the game's ragdoll back.";
+        if(id=="player.invisible")return "Hide your character. Off shows her again, retrying for a few seconds if a game script holds her hidden.";
+        if(id=="player.policeignore")return "Police do not react to you. Off restores the game's normal police reactions.";
+        if(id=="player.everyoneignore")return "No one reacts to you. Off restores normal reactions.";
+        if(id=="player.runspeed")return "Plays walking and running faster while above 1.00, applied live. The game ignores rates above 1.15, so this is a modest boost.";
+        if(id=="wanted.lock")return "Keep your current wanted level: stars you gain or lose are set back within a second. Never wanted and setting a level need it off.";
+        if(id=="vehicle.god")return "The vehicle you are using cannot be damaged. Leaving it or switching vehicle makes the old one damageable again.";
+        if(id=="vehicle.speedmult")return "Keep extra engine power and top speed on the vehicle you are using, applied live. 1.0 is off; switching vehicle resets the old one.";
+        if(id=="vehicle.refuel")return "Fill the fuel tank of the vehicle you are using.";
+        if(id=="vehicle.infinitefuel")return "The fuel level of the vehicle you are using cannot drop. Leaving it lets the old one burn fuel again.";
+        if(id=="vehicle.unlock")return "Unlock the vehicle you are using or entering and clear its immobilizer, so it starts without cloning a key.";
+        if(id=="world.freezetime")return "Hold game time at a standstill. Off restores normal game speed.";
+        if(id=="world.wind"||id=="world.wind.apply")return "Choose a wind speed in m/s (-1 lets the weather decide), then Apply wind. Kept until changed or weather is resumed.";
+        if(id=="world.cleararea")return "Remove the ambient people, traffic, fires and projectiles within 300 m once. Story-mission characters may be kept by the game.";
+        if(id=="world.keepclear")return "Clear the 300 m area around you again every 1.5 seconds while on.";
+        if(id=="world.nocops")return "No ambient police patrols are created. Police sent for a wanted level still come.";
+        if(id=="world.weather.rain"||id.starts_with("world.weather.rain."))return "Rain on top of any weather through the game's own rain modules. Weather decides hands it back; rain replaces snow.";
+        if(id=="world.weather.snow"||id.starts_with("world.weather.snow."))return "Falling white flakes (the game's hail effect) on a rainy sky; there is no ground snow. Off returns to the weather before.";
         if(row.kind==Kind::Page)return "Open "+row.label+".";
         if(row.kind==Kind::Toggle)return "Turn "+row.label+" on or off.";
         if(row.kind==Kind::Number)return "Choose a value with Left/Right; use its Apply action to confirm.";
@@ -578,7 +648,7 @@ public:
     bool npc_wardrobe_lab() const { return npc_wardrobe_lab_; }
     void set_feature_transport_busy(bool value){feature_transport_busy_=value;}
     bool appearance_diagnostic_pending() const {return skin_stage_!=SkinStage::Idle||reference_pending_||features_.active()||owned_armor_.active()||armor_profile_.active();}
-    void show(bool on) { open_=on;if(on&&wardrobe_dirty_)refresh_wardrobe(); }
+    void show(bool on) { open_=on;if(!on)editing_amount_=false;if(on&&wardrobe_dirty_)refresh_wardrobe(); }
     bool set_page(const std::string& page) { if(wardrobe_dirty_&&page.starts_with("wardrobe"))refresh_wardrobe();if(!pages_.contains(page))return false;const auto route=logical_route(page);if(!menu_navigation_.route(route))return false;reconcile_navigation();return true; }
     bool open_page(const std::string& page,const std::string& action={}){
         if(!pages_.contains(page))return false;
@@ -591,10 +661,14 @@ public:
     void move(int delta) { auto n=static_cast<int>(rows().size());if(!n)return;cursor_=static_cast<std::size_t>((static_cast<int>(cursor_)+delta+n)%n);remember_navigation_selection(); }
     void back() { if(page_=="root"){open_=false;return;}if(!menu_navigation_.back()){set_page("root");return;}reconcile_navigation(); }
     bool select(const std::string& id) { for(std::size_t i=0;i<rows().size();++i)if(rows()[i].id==id){cursor_=i;remember_navigation_selection();return true;}return false; }
-    bool toggled(const std::string& id) const {if(id=="player.animal.intimidation"&&animal_intimidation_enabled_)return animal_intimidation_enabled_();if(id=="world.doors"&&nearby_doors_enabled_)return nearby_doors_enabled_();if(id=="sandbox.armed"&&sandbox_armed_)return sandbox_armed_();if(id=="player.super_jump"&&super_jump_enabled_)return super_jump_enabled_();if(id=="player.air_dash"&&air_dash_enabled_)return air_dash_enabled_();if(id=="player.air_steering"&&air_steering_enabled_)return air_steering_enabled_();auto i=toggles_.find(id);return i!=toggles_.end()&&i->second; }
-    double number(const std::string& id) const {if(id=="sandbox.distance"&&sandbox_)return sandbox_->hold_distance();if(id=="wardrobe.source")return static_cast<int>(wardrobe_.source());if(id=="wardrobe.body")return static_cast<int>(wardrobe_.body());if(id=="wardrobe.category")return static_cast<double>(wardrobe_.category_index());if(id=="wardrobe.item")return static_cast<double>(wardrobe_.item_index());auto i=numbers_.find(id);return i==numbers_.end()?0:i->second; }
+    bool toggled(const std::string& id) const {
+        if(StoryStats::lock_row(id))return story_.locked(id);
+        if(id=="world.weather.timer")return timed_weather_.enabled();
+        if(const auto classic=classic_toggle(id))return classic_.on(*classic);if(id=="player.animal.intimidation"&&animal_intimidation_enabled_)return animal_intimidation_enabled_();if(id=="world.doors"&&nearby_doors_enabled_)return nearby_doors_enabled_();if(id=="sandbox.armed"&&sandbox_armed_)return sandbox_armed_();if(id=="player.super_jump"&&super_jump_enabled_)return super_jump_enabled_();if(id=="player.air_dash"&&air_dash_enabled_)return air_dash_enabled_();if(id=="player.air_steering"&&air_steering_enabled_)return air_steering_enabled_();auto i=toggles_.find(id);return i!=toggles_.end()&&i->second; }
+    double number(const std::string& id) const {if(id.starts_with("body.slider."))return body_shape_?body_shape_->slider(std::string_view(id).substr(12)):0;if(id=="sandbox.distance"&&sandbox_)return sandbox_->hold_distance();if(id=="wardrobe.source")return static_cast<int>(wardrobe_.source());if(id=="wardrobe.body")return static_cast<int>(wardrobe_.body());if(id=="wardrobe.category")return static_cast<double>(wardrobe_.category_index());if(id=="wardrobe.item")return static_cast<double>(wardrobe_.item_index());auto i=numbers_.find(id);return i==numbers_.end()?0:i->second; }
     bool set_number(const std::string& id, double value) {
         if(!std::isfinite(value))return false;
+        if(id.starts_with("body.slider."))return body_shape_&&body_shape_->set_slider(std::string_view(id).substr(12),value);
         if(id.starts_with("wardrobe.")){
             if(value<0||value!=std::trunc(value)||value>2048)return false;bool changed{};
             if(id=="wardrobe.source"&&value<=2)changed=wardrobe_.set_source(static_cast<WardrobeSource>(static_cast<int>(value)));
@@ -603,10 +677,19 @@ public:
             else if(id=="wardrobe.item")changed=wardrobe_.select_item(static_cast<std::size_t>(value));
             if(changed)refresh_wardrobe();return changed;
         }
-        for(const auto& [p,rs]:pages_){(void)p;for(const auto& r:rs)if(r.id==id&&r.kind==Kind::Number){if(value<r.minimum||value>r.maximum||(r.step>=1&&!id.starts_with("teleport.")&&value!=std::trunc(value)))return false;numbers_[id]=value;if(id=="sandbox.distance"&&sandbox_)sandbox_->hold_distance(static_cast<float>(value));return true;}}
+        for(const auto& [p,rs]:pages_){(void)p;for(const auto& r:rs)if(r.id==id&&r.kind==Kind::Number){if(value<r.minimum||value>r.maximum||(r.step>=1&&!id.starts_with("teleport.")&&value!=std::trunc(value)))return false;numbers_[id]=value;if(id=="world.weather.hours"&&timed_weather_.enabled())timed_weather_.reset_interval(static_cast<unsigned>(value));if(id=="money.amount")live_money_.select_preset();if(id=="sandbox.distance"&&sandbox_)sandbox_->hold_distance(static_cast<float>(value));return true;}}
         return false;
     }
     std::string blocked(const Row& row) const {
+        if(StoryStats::lock_row(row.id)||row.id=="world.weather.timer"){
+            if(toggled(row.id))return {};
+            if(!missions_.installed())return "Needs the private mission list and the verified game script table";
+            if(row.id=="world.weather.timer"){
+                if(!clock_qualified_)return "Current process game clock is not qualified";
+                if(!weather_qualified_)return "Current process weather natives are not qualified";
+                if(explicit_weather())return "Resume natural weather before starting the timer";
+            }
+        }
         if(row.id=="wanted.set"){
             if(!wanted_level_set_)return "Wanted-level control is not configured for this session";
             if(wanted_level_blocked_){const auto why=wanted_level_blocked_();if(!why.empty())return why;}
@@ -656,10 +739,16 @@ public:
                 const auto why=sandbox_->blocked(mode);if(!why.empty())return why;
             }
         }
+        if(row.id.starts_with("vehicle.mods.")&&row.kind!=Kind::Page&&row.kind!=Kind::Info){const auto why=vehicle_mods_.blocked(row.id);if(!why.empty())return why;}
         if(row.id.starts_with("vehicle.controls.")&&row.kind==Kind::Action){const auto why=world_vehicle_.blocked(row.id.substr(17));if(!why.empty())return why;}
         if(row.id.starts_with("world.controls.")&&row.kind==Kind::Toggle&&!toggled(row.id)){
             const auto kind=row.id.find("traffic")!=std::string::npos?"traffic":row.id.find("ambient")!=std::string::npos?"ambient":"peds";
             const auto why=world_vehicle_.blocked(std::string("density.")+kind);if(!why.empty())return why;
+        }
+        if(row.id.starts_with("body.")&&row.kind!=Kind::Page&&row.kind!=Kind::Info){
+            if(!body_shape_)return "Body shape is not configured for this session";
+            if(const auto why=body_shape_->blocked();!why.empty())return why;
+            if(appearance_busy_)return "Wait for the current appearance operation";
         }
         if(!row.unavailable.empty())return row.unavailable;
         const auto cheat_caps=cheats_.capabilities();
@@ -680,6 +769,19 @@ public:
         if(row.id=="mandy.autoreapply"&&!logical_lucia_&&!toggled(row.id))return "Choose logical Lucia before keeping her replacement appearance";
         if(row.id=="player.repair"&&!damage_qualified_)return "Current process damage-control native profile is not qualified";
         if((row.id=="world.weather.random"||row.id=="world.weather.reset")&&!weather_qualified_)return "Current process weather natives are not qualified";
+        if(row.id.starts_with("world.weather.type.")&&!weather_type_qualified_)return "Current process weather type natives are not qualified";
+        if(row.id=="world.weather.keep"&&!toggled(row.id)&&!weather_freeze_qualified_)return "Current process weather freeze native is not qualified";
+        if(const auto classic=classic_toggle(row.id);classic&&!toggled(row.id)&&!classic_.qualified(*classic))return "Current process natives for this cheat are not qualified";
+        const auto& caps=classic_.profile();
+        if((row.id=="player.runspeed"&&!caps.body)||(row.id=="vehicle.speedmult"&&!caps.vehicle)||(row.id=="vehicle.refuel"&&!caps.fuel)||(row.id=="vehicle.unlock"&&!caps.nokey)
+            ||(row.id=="world.cleararea"&&!caps.clear)||((row.id=="world.wind"||row.id=="world.wind.apply")&&!caps.world)||(row.id.starts_with("world.weather.rain.")&&!caps.precip))return "Current process natives for this cheat are not qualified";
+        if(row.id.starts_with("world.weather.snow.")&&row.id!="world.weather.snow.0"&&(!caps.precip||!weather_type_qualified_))return "Snow needs the rain modules and weather type natives qualified";
+        if(row.id=="wanted.lock"&&!toggled(row.id)&&toggled("wanted.never"))return "Never wanted is on and already keeps the level at zero";
+        if(row.id=="wanted.never"&&!toggled(row.id)&&toggled("wanted.lock"))return "Lock wanted level is on; turn it off first";
+        if((row.id=="wanted.set"||row.id=="wanted.clear")&&toggled("wanted.lock"))return "Lock wanted level is on; turn it off to change the level";
+        if(LiveMoney::owns(row.id)){const auto why=live_money_.blocked(row.id,toggled(row.id));if(!why.empty())return why;}
+        if(LiveHeat::owns(row.id)){const auto why=live_heat_.blocked(row.id);if(!why.empty())return why;}
+        if(row.id.starts_with("story.")){const auto why=story_.blocked(row.id);if(!why.empty())return why;}
         if((row.id=="mandy.skin"||row.id=="mandy.skinrestore"||row.id=="mandy.skinjason")&&!model_rebuild_lab_)return "Unavailable: this build leaves model requests unconsumed; explicit model-rebuild research lab required";
         if((row.id=="jason.npc.clear"||row.id=="jason.npc.reset")&&!npc_wardrobe_lab_)return "Jason NPC wardrobe research lab is disabled; normal player wardrobe is separate";
         if(row.id=="weapons.audit"){if(appearance_busy_||appearance_diagnostic_pending()||feature_transport_busy_||travel_.active())return "Another appearance/catalogue or travel operation is pending";const auto why=features_.audit_blocked();if(!why.empty())return why;}
@@ -700,9 +802,20 @@ public:
         return {};
     }
     std::string suffix(const Row& row) const {
+        if(row.id=="world.weather.timer"&&timed_weather_.paused())return "PAUSED";
+        if(row.id=="world.weather.hours")return std::to_string(static_cast<unsigned>(number(row.id)))+" game h";
+        if(LiveMoney::owns(row.id)){const auto text=live_money_.suffix(row.id,static_cast<std::size_t>(number("money.amount")));if(!text.empty())return text;}
+        if(LiveHeat::owns(row.id)){const auto text=live_heat_.suffix(row.id);if(!text.empty())return text;}
         if(row.id=="wanted.current"){const auto value=wanted_level_read_?wanted_level_read_():std::nullopt;return value?std::to_string(*value):"unavailable";}
         if(row.id=="wanted.level"||row.id=="wanted.cap")return std::to_string(static_cast<unsigned>(number(row.id)));
+        if(row.id.starts_with("story.")){if(row.kind==Kind::Number)return std::to_string(static_cast<int>(number(row.id)));if(const auto text=story_.suffix(row.id))return *text;}
         if(row.id=="replacement.models")return number("replacement.model")==0?"Mandy":"Vicki";
+        if(row.id.starts_with("world.weather.rain.")||row.id.starts_with("world.weather.snow.")){
+            const bool rain=row.id.starts_with("world.weather.rain.");const auto level=std::stoi(row.id.substr(std::string_view("world.weather.rain.").size()));
+            return (rain?classic_.rain():classic_.snow())==level?"ON":"";
+        }
+        if(row.id=="player.runspeed"||row.id=="vehicle.speedmult"){char s[16];std::snprintf(s,sizeof(s),"%.2fx",number(row.id));return s;}
+        if(row.id=="world.wind"){if(number(row.id)<0)return "Weather decides";return std::to_string(static_cast<int>(number(row.id)))+" m/s";}
         if(row.id.starts_with("wardrobe.pick.")){
             const auto group=wardrobe_variant_group(row.id);if(group.size()<2)return {};
             const auto found=wardrobe_variants_.find(verified_variant_group(*group.front()));const auto n=found==wardrobe_variants_.end()?0:found->second%group.size();
@@ -714,6 +827,9 @@ public:
         if(row.id=="wardrobe.body")return wardrobe_.body()==WardrobeBody::Current?"All (fit unverified)":wardrobe_.body()==WardrobeBody::Female?"Female":"Male";
         if(row.id.starts_with("sandbox.key.")&&key_caption_){const auto name=key_caption_(row.id);if(!name.empty())return name;}
         if(row.id.starts_with("hints.")&&hint_caption_)return hint_caption_(row.id);
+        if(row.id=="body.status")return body_shape_?body_shape_->status():"unavailable";
+        if(row.id.starts_with("body.slider.")){const auto value=static_cast<int>(std::lround(number(row.id)));return (row.id!="body.slider.size"&&value>0?"+":"")+std::to_string(value)+"%";}
+        if(row.id.starts_with("vehicle.mods."))if(const auto value=vehicle_mods_.suffix(row.id))return *value;
         if(row.kind==Kind::Page)return ">";
         if(row.kind==Kind::Info)return row.unavailable.empty()?"":"unavailable";
         if(row.kind==Kind::Toggle)return toggled(row.id)?"ON":"OFF";
@@ -739,6 +855,11 @@ public:
                     return result(set_number(row.id,static_cast<double>(next)),"Weapon selected; unidentified entries are under Advanced");
             }
             return result(false,"No named weapons; use Unidentified (Advanced)");
+        }
+        if(row.id.starts_with("body.slider.")){
+            if(const auto why=blocked(row);!why.empty())return result(false,why);
+            const auto value=std::clamp(number(row.id)+row.step*dir,row.minimum,row.maximum);
+            return result(set_number(row.id,value),"Applies to "+BodyShape::lead_name(body_shape_->lead().value_or(BodyLead::Lucia))+" now; Reset restores the original body");
         }
         if(row.kind==Kind::Number){const auto id=row.id;const auto value=std::clamp(number(id)+row.step*dir,row.minimum,row.maximum);return result(set_number(id,value),id.starts_with("wardrobe.")?"Wardrobe selection changed; refresh metadata or stage an item":"Value selected; Enter on Apply changes the game");}
         if(row.kind==Kind::Toggle)return activate(row.id);
@@ -817,6 +938,30 @@ public:
                 wardrobe_.select_category(i);const auto clear=wardrobe_.stage_clear_category();refresh_wardrobe();return clear.ok?activate("wardrobe.apply"):result(false,clear.message);
             }return result(false,"Clothing category no longer available");
         }
+        if(id.starts_with("body.")&&row->kind!=Kind::Page){
+            if(row->kind==Kind::Info)return result(true,id=="body.status"&&body_shape_?body_shape_->status():row->label);
+            if(const auto why=blocked(*row);!why.empty())return result(false,why);
+            if(row->kind==Kind::Number)return result(true,"Use Left/Right; body values apply as the slider moves");
+            if(id=="body.reset"){const auto reset=body_shape_->reset(appearance_busy_);return result(reset.ok,reset.message);}
+        }
+        if(StoryStats::lock_row(id)){
+            if(const auto why=blocked(*row);!why.empty())return result(false,why);
+            const auto done=story_.toggle_lock(id,clock_,!story_.locked(id)&&free_play());
+            return result(done.ok,done.message);
+        }
+        if(id=="world.weather.timer"){
+            if(timed_weather_.enabled()){timed_weather_.stop();return result(true,"Weather timer off");}
+            if(const auto why=blocked(*row);!why.empty())return result(false,why);
+            if(!free_play())return result(false,"Wait for free play and a verified mission check");
+            if(!timed_weather_.start(port_,clock_qualified_,clock_,static_cast<unsigned>(number("world.weather.hours"))))
+                return result(false,"Cannot read a valid qualified game clock");
+            return result(true,"Weather timer on. The next change waits one full interval.");
+        }
+        if(id.starts_with("story.")&&row->kind==Kind::Action){
+            if(const auto why=blocked(*row);!why.empty())return result(false,why);
+            if(const auto done=story_.activate(id,[this](const std::string& n){return number(n);},clock_))return result(done->ok,done->message);
+        }
+        if(row->kind==Kind::Page&&id.starts_with("vehicle.mods")){const auto read=vehicle_mods_.open(id);refresh_vehicle_mods();const bool opened=open_page(id,id);return result(opened,opened?(read.message.empty()?"Opened "+page_title():read.message):"Page unavailable or navigation limit reached");}
         if(row->kind==Kind::Page){const bool opened=open_page(id,id);return result(opened,opened?"Opened "+page_title():"Page unavailable or navigation limit reached");}
         if(row->kind==Kind::Info)return result(false,row->unavailable.empty()?row->label:row->unavailable);
         if(id=="replacement.model")return activate(number(id)==0?"mandy.keepclothes":"replacement.preserve.vicki");
@@ -830,6 +975,30 @@ public:
         if(retained_recovery)current_user_request_.clear(); // No new intent/epoch or completion callback.
         if(user_appearance_&&!retained_recovery){if(const auto decision=user_appearance_(id))return result(decision->ok,decision->message);}
         auto why=blocked(*row);if(!why.empty())return result(false,why);
+        if(id.starts_with("world.weather.")||id=="world.wind.apply")timed_weather_.stop();
+        if(const auto classic=classic_toggle(id)){const auto reply=classic_.set(*classic,!toggled(id),clock_);return result(reply.ok,reply.message);}
+        if(id=="vehicle.refuel"||id=="vehicle.unlock"||id=="world.cleararea"){const auto reply=id=="vehicle.refuel"?classic_.refuel():id=="vehicle.unlock"?classic_.unlock():classic_.clear_area();return result(reply.ok,reply.message);}
+        if(id=="world.wind.apply"){const auto reply=classic_.set_wind(static_cast<float>(number("world.wind")),clock_);return result(reply.ok,reply.message);}
+        if(id.starts_with("world.weather.rain.")){
+            const int level=std::stoi(id.substr(std::string_view("world.weather.rain.").size()));
+            if(classic_.snow())end_snow_weather();
+            const auto reply=classic_.set_rain(level,clock_);return result(reply.ok,reply.message);
+        }
+        if(id.starts_with("world.weather.snow.")){
+            const int level=std::stoi(id.substr(std::string_view("world.weather.snow.").size()));
+            if(level<0||level>=static_cast<int>(std::size(kClassicSnow)))return result(false,"Unknown snow level");
+            if(!level){if(!classic_.snow())return result(true,"Snow is already off");end_snow_weather();const auto reply=classic_.set_snow(0,clock_);return result(reply.ok,"Snow off; the weather before it is back");}
+            if(!classic_.snow())snow_prior_weather_=weather_forced_;
+            const auto base=weather_joaat(kClassicSnow[level].weather);
+            if(weather_forced_!=base){const auto forced=force_weather_type(base,kClassicSnow[level].weather);if(!forced.ok){if(!classic_.snow())snow_prior_weather_.reset();return forced;}}
+            const auto reply=classic_.set_snow(level,clock_);return result(reply.ok,reply.message);
+        }
+        if(id=="money.custom"){
+            if(!open_||page_!="money")return result(false,"Open the Money page to type an amount");
+            editing_amount_=true;return result(true,"Type whole dollars and press Enter. Esc cancels.");
+        }
+        if(LiveMoney::owns(id)){const auto reply=live_money_.activate(id,static_cast<std::size_t>(number("money.amount")),clock_);sync_live_toggles();return result(reply.ok,reply.message);}
+        if(LiveHeat::owns(id)){const auto reply=live_heat_.activate(id);sync_live_toggles();return result(reply.ok,reply.message);}
         if(id=="models.favorite.add"||id=="models.favorite.remove"){
             try{const auto player=slot_value<Entity>(port_.call("PLAYER_PED_ID",{}));if(!player)return result(false,"Current player is unavailable");const auto key=port_.call("GET_ENTITY_MODEL",{player.lo,player.hi})[0];if(!set_model_favorite(key,id=="models.favorite.add"))return result(false,"Current model is not in the prepared model browser");return result(true,id=="models.favorite.add"?"Current model added to favorites":"Current model removed from favorites");}
             catch(...){return result(false,"Current model favorite could not be read or saved");}
@@ -858,6 +1027,10 @@ public:
         }
         if(const auto model=user_models_.find(id);model!=user_models_.end())return model_spawn_?model_spawn_(model->second,clock_):result(false,"Fresh spawn task qualification is not available");
         if(sandbox_&&sandbox_->active()&&(id.starts_with("teleport.")||id.starts_with("replacement.")||id.starts_with("wardrobe.")||id.starts_with("mandy.")))return result(false,"Stop sandbox controls and wait for cleanup before changing the player");
+        if(id.starts_with("vehicle.mods.")&&row->kind!=Kind::Number){
+            if(appearance_busy_||appearance_diagnostic_pending()||feature_transport_busy_||travel_.active())return result(false,"Wait for the current player operation before changing the vehicle");
+            const auto reply=vehicle_mods_.activate(id,clock_);refresh_vehicle_mods();reconcile_navigation();return result(reply.ok,reply.message);
+        }
         if(id.starts_with("vehicle.controls.")){
             if(appearance_busy_||appearance_diagnostic_pending()||feature_transport_busy_||travel_.active())return result(false,"Wait for the current player operation before changing the vehicle");
             const auto action=id.substr(17);const float value=static_cast<float>(number(action=="boost"?"vehicle.controls.boost.value":action=="power"?"vehicle.controls.power.value":"vehicle.controls.maxspeed.value"));
@@ -1027,6 +1200,10 @@ public:
         if(id=="player.model.recover")return player_model_recover_?accept(player_model_recover_()):result(false,"No model recovery is configured");
         if(id=="player.model.restore")return player_model_restore_?track_player_model_result(player_model_restore_(),"Original player"):result(false,"No original model has been captured");
         if(const auto choice=player_models_.find(id);choice!=player_models_.end())return player_model_apply_?track_player_model_result(player_model_apply_(choice->second),row->label):result(false,"Player-model switching is unavailable");
+        if(id=="settings.drive_in_menu"){
+            const bool enabled=toggles_[id]=!toggled(id);
+            return result(true,enabled?"Driving with F4 open enabled":"F4 blocks driving controls");
+        }
         if(id=="settings.experimental"){toggles_[id]=!toggled(id);if(!toggled(id)){if(super_jump_set_)super_jump_set_(false);if(air_dash_set_)air_dash_set_(false);if(air_steering_set_)air_steering_set_(false);world_vehicle_.cancel_vehicle();pending_equip_.reset();stop_cheats(clock_);travel_.cancel();if(armor_profile_.active()||armor_profile_.held()){const auto restored=armor_profile_.restore();return result(restored.ok,"Experimental actions disabled; "+restored.message);}}return result(true,toggled(id)?"Experimental actions enabled":"Experimental actions disabled");}
         if(id=="weapons.clip"||id=="weapons.unlimitedammo"||id=="player.stamina"){
             const bool value=!toggled(id);const auto action=id=="weapons.clip"?cheats_.set_clip(value,clock_):id=="player.stamina"?cheats_.set_stamina(value,clock_):cheats_.set_ammo(value,clock_);
@@ -1097,7 +1274,24 @@ public:
         if(id=="player.repair"){port_.call("CLEAR_PED_BLOOD_DAMAGE",{ped.lo,ped.hi});return result(true,"Blood cleanup requested; permanent model damage and clothing changes are separate");}
         if(id=="world.doors"){if(!nearby_doors_set_)return result(false,"Nearby-door service is unavailable");return accept(nearby_doors_set_(!toggled(id)));}
         if(id=="world.weather.random"){port_.call("SET_RANDOM_WEATHER_TYPE",{0,0});return result(true,"Native weather change requested; story weather may override it");}
-        if(id=="world.weather.reset"){port_.call("CLEAR_OVERRIDE_WEATHER",{});port_.call("CLEAR_WEATHER_TYPE_PERSIST",{});return result(true,"Weather overrides cleared");}
+        if(id.starts_with("world.weather.type.")){
+            const auto name=std::string_view(id).substr(std::string_view("world.weather.type.").size());
+            const auto* type=std::find_if(std::begin(kWeatherTypes),std::end(kWeatherTypes),[&](const auto& t){return t.id==name;});
+            if(type==std::end(kWeatherTypes))return result(false,"Unknown weather type");
+            if(classic_.snow()){snow_prior_weather_.reset();classic_.set_snow(0,clock_);}
+            return force_weather_type(weather_joaat(type->id),type->label);
+        }
+        if(id=="world.weather.keep"){
+            const bool on=!toggled(id);port_.call("_SET_WEATHER_TYPE_FROZEN",{on?1ull:0ull});toggles_[id]=on;
+            return result(true,on?"Weather kept: the weather cycle and mission scripts no longer change it":"Weather unfrozen; the weather cycle can change it again");
+        }
+        if(id=="world.weather.reset"){
+            snow_prior_weather_.reset();
+            if(classic_.snow())classic_.set_snow(0,clock_);
+            if(classic_.rain())classic_.set_rain(0,clock_);
+            if(classic_.wind()>=0.f){classic_.set_wind(-1.f,clock_);numbers_["world.wind"]=-1;}
+            return release_weather();
+        }
         if(id=="player.heal"||id=="player.sethealth"){
             int amount=static_cast<int>(number("player.health"));
             if(id=="player.heal")amount=static_cast<int>(port_.call("GET_ENTITY_MAX_HEALTH",{ped.lo,ped.hi,0})[0]);
@@ -1161,6 +1355,7 @@ public:
             if(id=="vehicle.read")return result(true,"Vehicle token "+std::to_string(port_.call("GET_ENTITY_MODEL",{veh.lo,veh.hi})[0])+" engine "+std::to_string(float_value(port_.call("GET_VEHICLE_ENGINE_HEALTH",{veh.lo,veh.hi})[0])));
             return result(true,"Vehicle action requested; effect unverified");
         }
+        if(id=="world.clock"&&timed_weather_.enabled())timed_weather_.reset_interval(static_cast<unsigned>(number("world.weather.hours")));
         if(id=="world.clock")port_.call("SET_CLOCK_TIME",{static_cast<std::uint64_t>(number("world.hour")),static_cast<std::uint64_t>(number("world.minute")),0,0});
         if(id=="world.clock"||id=="world.read")return result(true,"Clock: "+std::to_string(port_.call("GET_CLOCK_HOURS",{})[0])+":"+std::to_string(port_.call("GET_CLOCK_MINUTES",{})[0]));
         if(id=="world.normal"||id=="world.speedapply"){port_.call("SET_TIME_SCALE",{fslot(id=="world.normal"?1.f:static_cast<float>(number("world.speed")))});return result(true,"Time scale requested");}
@@ -1181,6 +1376,13 @@ public:
         sync_player_model_result(now);
         if(sandbox_){toggles_["sandbox.noclip"]=sandbox_->mode()==SandboxController::Mode::Noclip;toggles_["sandbox.free_camera"]=sandbox_->mode()==SandboxController::Mode::FreeCamera;}
         if(damage_restore_pending_&&damage_qualified_)restore_damage_prior();
+        const bool weather_due=timed_weather_.needs_sample(now);
+        const bool safe=(weather_due||story_.locks_due(now))&&free_play();
+        if(weather_due){
+            if(!weather_qualified_||!port_.available("SET_RANDOM_WEATHER_TYPE")||explicit_weather())timed_weather_.stop();
+            else if(timed_weather_.advance(port_,clock_qualified_,now,safe))port_.call("SET_RANDOM_WEATHER_TYPE",{0,0});
+        }
+        {auto tick=story_.advance(now,open_?page_:std::string{},safe);for(const auto& [id,value]:tick.seeds)numbers_[id]=value;if(!tick.message.empty())last_=tick.message;}
         if(now>=character_scope_next_){character_scope_next_=now+500;
             bool lucia=false;if(port_.available("GET_PLAYER_INDEX")&&port_.available("VI_GET_PLAYER_CHARACTER_HASH"))lucia=static_cast<std::uint32_t>(port_.call("VI_GET_PLAYER_CHARACTER_HASH",{port_.call("GET_PLAYER_INDEX",{})[0]})[0])==kLuciaPerschar;
             if(lucia!=logical_lucia_){logical_lucia_=lucia;pages_["character.models"]=pages_["character.models.full"];
@@ -1194,7 +1396,9 @@ public:
         if(features_.active()&&!features_.read_only()&&!toggled("settings.experimental"))features_.cancel();
         const auto feature_message=features_.message();features_.advance(now);if(feature_message!=features_.message())last_=features_.message();
         advance_weapon_selection(now);
+        if(vehicle_mods_.advance(now)){refresh_vehicle_mods();reconcile_navigation();last_=vehicle_mods_.message();}
         cheats_.advance(now,appearance_busy_||travel_.active()||features_.active()||features_.audit_guard_active()||owned_armor_.active()||armor_profile_.active());
+        classic_.advance(now,appearance_busy_||travel_.active()||features_.active()||owned_armor_.active()||armor_profile_.active(),static_cast<float>(number("player.runspeed")),static_cast<float>(number("vehicle.speedmult")));
         if(world_vehicle_.traffic()||world_vehicle_.peds()||world_vehicle_.ambient())world_vehicle_.advance(appearance_busy_||travel_.active()||features_.active(),static_cast<float>(number("world.controls.traffic.value")),static_cast<float>(number("world.controls.peds.value")),static_cast<float>(number("world.controls.ambient.value")));
         if(owned_armor_.active()&&!toggled("settings.experimental"))owned_armor_.cancel();const auto armor_message=owned_armor_.message();owned_armor_.advance(now);if(armor_message!=owned_armor_.message())last_=owned_armor_.message();
         const auto profile_message=armor_profile_.message();armor_profile_.advance(now);if(profile_message!=armor_profile_.message())last_=armor_profile_.message();
@@ -1203,6 +1407,9 @@ public:
         if(benchmark_.active()&&!toggled("settings.experimental"))benchmark_.cancel(travel_);
         const auto benchmark_message=benchmark_.message();benchmark_.advance(travel_,now);if(benchmark_message!=benchmark_.message())last_=benchmark_.message();
         advance_reference(now);
+        if(const auto money=live_money_.advance(now,toggled("settings.experimental"),open_&&page_=="money");!money.empty())last_=money;
+        if(const auto heat=live_heat_.advance(now);!heat.empty())last_=heat;
+        sync_live_toggles();
         if(skin_stage_==SkinStage::Idle||now<skin_poll_at_)return;
         skin_poll_at_=now+100;
         if(!model_rebuild_lab_){finish_skin(false,"Model-rebuild lab disabled; streaming resources released; queued model changes cannot be assumed canceled");return;}
@@ -1404,6 +1611,75 @@ private:
     NativePort& port_; Research research_; Appearance appearance_; AppearanceExperiment experiment_;WardrobeModel wardrobe_;WaypointTravel travel_;BenchmarkScene benchmark_{port_};CatalogueFeatures features_;TrainerCheats cheats_{port_};OwnedArmor owned_armor_;ArmorProfile armor_profile_{port_};bool appearance_busy_{},selective_capability_{},feature_transport_busy_{};
     std::optional<Vec3> casino_roof_;std::function<void(Vec3)> save_casino_;
     static bool valid_casino_roof(Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&std::abs(p.x)<20000&&std::abs(p.y)<20000&&p.z>-1000&&p.z<2000;}
+    MissionScripts missions_;
+    StoryMemory mission_memory_;
+    TimedWeather timed_weather_;bool clock_qualified_{};
+    bool explicit_weather()const{
+        return weather_forced_||toggled("world.weather.keep")||classic_.rain()||classic_.snow()||classic_.wind()>=0;
+    }
+    bool free_play(){
+        if(!toggled("settings.experimental")||appearance_busy_||appearance_diagnostic_pending()||
+           feature_transport_busy_||travel_.active()||benchmark_.active()||wardrobe_.pending()||
+           (player_model_pending_&&player_model_pending_())||!missions_.free_play())return false;
+        for(const auto name:{"GET_PLAYER_INDEX","VI_GET_PLAYER_CHARACTER_HASH","PLAYER_PED_ID","GET_ENTITY_HEALTH"})
+            if(!port_.available(name))return false;
+        const auto lead=static_cast<std::uint32_t>(port_.call("VI_GET_PLAYER_CHARACTER_HASH",{port_.call("GET_PLAYER_INDEX",{})[0]})[0]);
+        if(lead!=TrainingLevels::kCharacters[0]&&lead!=TrainingLevels::kCharacters[1])return false;
+        const auto ped=slot_value<Entity>(port_.call("PLAYER_PED_ID",{}));
+        if(!ped)return false;
+        const auto health=port_.call("GET_ENTITY_HEALTH",{ped.lo,ped.hi})[0];
+        return health>0&&health<=100000;
+    }
+    bool editing_amount_{};
+    bool weather_type_qualified_{},weather_freeze_qualified_{};BodyShape* body_shape_{};std::uint32_t weather_forced_{},weather_story_{};
+    StoryStats story_{port_};
+    LiveMoney live_money_;LiveHeat live_heat_;
+    void sync_live_toggles(){for(const auto* id:{"money.lock","money.lockbank"})toggles_[id]=live_money_.toggled(id);for(const auto* id:{"wanted.heat.clothing","wanted.heat.appearance","wanted.heat.vehicle"})toggles_[id]=live_heat_.toggled(id);}
+    ClassicCheats classic_{port_};std::optional<std::uint32_t> snow_prior_weather_;
+    static std::optional<ClassicToggle> classic_toggle(std::string_view id){
+        static const std::map<std::string_view,ClassicToggle> ids{{"player.noragdoll",ClassicToggle::NoRagdoll},{"player.invisible",ClassicToggle::Invisible},
+            {"player.policeignore",ClassicToggle::PoliceIgnore},{"player.everyoneignore",ClassicToggle::EveryoneIgnore},{"wanted.lock",ClassicToggle::WantedLock},
+            {"vehicle.god",ClassicToggle::VehicleGod},{"vehicle.infinitefuel",ClassicToggle::InfiniteFuel},{"world.freezetime",ClassicToggle::FreezeTime},
+            {"world.keepclear",ClassicToggle::KeepClear},{"world.nocops",ClassicToggle::NoCops}};
+        const auto found=ids.find(id);return found==ids.end()?std::nullopt:std::optional<ClassicToggle>{found->second};
+    }
+    ActionResult force_weather_type(std::uint32_t hash,std::string_view name){
+        std::string label(name);
+        for(const auto& type:kWeatherTypes)if(weather_joaat(type.id)==hash)label=type.label;
+        auto weather=[&](const char* native){return static_cast<std::uint32_t>(port_.call(native,{})[0]);};
+        const auto before=weather("GET_NEXT_WEATHER_TYPE_HASH_NAME");
+        if(!weather_forced_)weather_story_=before;
+        // now, persistent, no override transition, clouds switched at once.
+        port_.call("SET_WEATHER_TYPE",{hash,1,1,0,fslot(0.f),2,0});
+        if(toggled("world.weather.keep"))port_.call("_SET_WEATHER_TYPE_FROZEN",{1});
+        const auto prev=weather("GET_PREV_WEATHER_TYPE_HASH_NAME"),next=weather("GET_NEXT_WEATHER_TYPE_HASH_NAME");
+        if(next!=hash&&prev==before&&next==before)return result(false,label+" was not taken: the game has not loaded this weather type");
+        weather_forced_=hash;
+        if(next!=hash)return result(true,label+" requested; the game substituted weather "+hex32(next));
+        return result(true,label+(toggled("world.weather.keep")?" set and kept":" set; story events can still change it"));
+    }
+    ActionResult release_weather(){
+        if(weather_freeze_qualified_&&port_.available("_SET_WEATHER_TYPE_FROZEN"))port_.call("_SET_WEATHER_TYPE_FROZEN",{0});toggles_["world.weather.keep"]=false;
+        port_.call("CLEAR_OVERRIDE_WEATHER",{});port_.call("CLEAR_WEATHER_TYPE_PERSIST",{});
+        // A forced type outside the story cycle stays persistent through the
+        // clears; setting a cycle weather the cycle's way (now, not
+        // persistent) hands control back.
+        const auto forced=std::exchange(weather_forced_,0u),story=std::exchange(weather_story_,0u);
+        if(forced&&weather_type_qualified_){
+            auto weather=[&](const char* native){return static_cast<std::uint32_t>(port_.call(native,{})[0]);};
+            auto stuck=[&]{return weather("GET_PREV_WEATHER_TYPE_HASH_NAME")==forced&&weather("GET_NEXT_WEATHER_TYPE_HASH_NAME")==forced;};
+            if(stuck()&&story&&story!=forced)port_.call("SET_WEATHER_TYPE",{story,1,0,0,fslot(0.f),0,0});
+            if(stuck()){port_.call("SET_RANDOM_WEATHER_TYPE",{0,0});const auto next=weather("GET_NEXT_WEATHER_TYPE_HASH_NAME");if(next&&next!=forced)port_.call("SET_WEATHER_TYPE",{next,1,0,0,fslot(0.f),0,0});}
+            if(stuck())return result(false,"Weather overrides cleared, but the forced weather is still holding; try again after a moment");
+        }
+        return result(true,"Weather overrides cleared; the story's weather cycle resumes");
+    }
+    // The weather snow forced goes back to what was set before it.
+    void end_snow_weather(){
+        const auto prior=snow_prior_weather_.value_or(0u);snow_prior_weather_.reset();
+        if(prior)force_weather_type(prior,"Previous weather");
+        else if(weather_qualified_)release_weather();
+    }
     bool damage_qualified_{},weather_qualified_{},logical_lucia_{true},damage_restore_pending_{};std::uint64_t damage_next_{},character_scope_next_{};
     struct DamagePrior{Entity ped;std::uint64_t model;bool can_damage;bool restore_sent{};};std::optional<DamagePrior> damage_prior_;
     void restore_damage_prior(){
@@ -1444,6 +1720,32 @@ private:
         const auto folded=[](std::string text){for(auto& c:text)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');return text;};
         std::stable_sort(rows.begin(),rows.end(),[&](const Row& a,const Row& b){const auto x=folded(a.label),y=folded(b.label);return x==y?a.id<b.id:x<y;});
     }
+    // Body shape: method by Modmee, built on KLVS and Z-ROX; control names from SixNG.
+    void add_body_shape_pages(){
+        auto& character=pages_["character"];auto at=std::find_if(character.begin(),character.end(),[](const Row& r){return r.id=="character.models";});
+        character.insert(at==character.end()?character.end():at+1,Row{"character.body","Body shape",Kind::Page});
+        presentation_titles_["character.body"]="Body shape";
+        auto& page=pages_["character.body"];
+        for(const auto& group:kBodyGroups){
+            const auto id="character.body."+std::string(group.key);page.push_back({id,std::string(group.label),Kind::Page});presentation_titles_[id]="Body shape / "+std::string(group.label);
+            for(const auto& control:kBodyControls)if(control.group==group.group)pages_[id].push_back({"body.slider."+std::string(control.key),std::string(control.label),Kind::Number,{},true,{},kBodySliderMin,kBodySliderMax,5});
+        }
+        page.push_back({"body.slider.all_fat","Body fat (all)",Kind::Number,{},true,{},kBodySliderMin,kBodySliderMax,5});
+        page.push_back({"body.slider.all_muscle","Body muscle (all)",Kind::Number,{},true,{},kBodySliderMin,kBodySliderMax,5});
+        page.push_back({"body.slider.size","Body size",Kind::Number,{},true,{},kBodySizeMin,kBodySizeMax,1});
+        page.push_back({"body.reset","Reset to original body",Kind::Action,{},true});
+        page.push_back({"body.status","Status",Kind::Info});
+        page.push_back({"body.credits","Method: Modmee, built on KLVS and Z-ROX; names: SixNG",Kind::Info});
+    }
+    std::string body_shape_description(const std::string& id)const{
+        if(id=="body.slider.all_fat"||id=="body.slider.all_muscle")return std::string("Moves every ")+(id=="body.slider.all_fat"?"fat":"muscle")+" control of the current lead at once. Applies now; each lead keeps its own sliders.";
+        if(id=="body.slider.size")return "Makes the current lead bigger, never smaller than their own size (up to 125%). At large sizes the knees may bend.";
+        if(id=="body.reset")return "Puts the current lead's sliders back to the start and restores the body values the character had.";
+        if(id=="body.status")return body_shape_?body_shape_->status():"Body shape is not configured for this session";
+        if(id=="body.credits")return "Method from the Modmee Character Editor (used with permission), built on the research of KLVS and Z-ROX. Control names from SixNG by holdmysocks. Port via Kerosene.";
+        if(id.starts_with("body.slider."))if(const auto* control=BodyShape::control(std::string_view(id).substr(12)))return "Moves the game's "+std::string(control->label)+" control above or below this character's own value. Applies now; Reset restores the original.";
+        return {};
+    }
     void organize_everyday_pages(){
         // Presentation only: action IDs and their dispatch remain unchanged.
         // Take a copy before regrouping so no legacy action is accidentally lost.
@@ -1452,7 +1754,8 @@ private:
             auto& output=pages_[page];output.clear();presentation_titles_[page]=title;
             for(const auto* id:ids){bool found=false;for(const auto& [source,rows]:original){(void)source;for(const auto& row:rows)if(row.id==id){output.push_back(row);found=true;break;}if(found)break;}}
         };
-        pages_["character"]={{"character.models","Models & animals",Kind::Page},{"character.health","Health & stamina",Kind::Page},{"character.movement","Movement & powers",Kind::Page},{"wanted","Wanted level",Kind::Page},{"character_lab","Advanced",Kind::Page}};
+        pages_["character"]={{"character.models","Models & animals",Kind::Page},{"character.health","Health & stamina",Kind::Page},{"character.movement","Movement & powers",Kind::Page},{"wanted","Wanted level",Kind::Page},{"story","Story stats",Kind::Page},{"character_lab","Advanced",Kind::Page}};
+        story_.install(pages_,presentation_titles_);
         pages_["character.models"]={{"character.playas","Animals & NPCs",Kind::Page},{"replacement.models","Mandy / Vicki (Lucia)",Kind::Page},{"mandy.autoreapply","Keep selected look",Kind::Toggle,{},true},{"player.model.restore","Restore original model",Kind::Action,{},true}};
         pages_["character.models.full"]=pages_["character.models"];
         presentation_titles_["character.models"]="Models & animals";
@@ -1465,7 +1768,21 @@ private:
         group("character.movement","Movement & powers",{"sandbox.telekinesis","player.super_jump","player.super_jump_speed","player.super_jump_hold","player.super_jump_forward","player.super_jump_high","player.super_jump_launch","player.super_jump_float","player.neo_flight","player.flight_speed","player.flight_mode","player.air_dash","player.air_dash_count","player.air_steering","sandbox"});
         for(auto& row:pages_["character.movement"]){if(row.id=="sandbox.telekinesis")row.label="Telekinesis";if(row.id=="sandbox")row.label="Free movement & camera";}
         group("wanted","Wanted level",{"wanted.current","wanted.level","wanted.set","wanted.clear","wanted.never","wanted.cap","wanted.apply"});
-        group("wanted.advanced","Wanted / Details",{"wanted.read"});pages_["wanted"].push_back({"wanted.advanced","Details",Kind::Page});
+        group("wanted.advanced","Wanted / Details",{"wanted.read"});
+        pages_["wanted"].insert(pages_["wanted"].end(),{{"wanted.heat.level","Police search (heat) level",Kind::Info},{"wanted.heat.clear","Clear heat (police search)",Kind::Action,{},true},
+            {"wanted.heat.identity","Clear identification icons",Kind::Action,{},true},{"wanted.heat.clothing","Hide clothing icon",Kind::Toggle,{},true},
+            {"wanted.heat.appearance","Hide appearance icon",Kind::Toggle,{},true},{"wanted.heat.vehicle","Hide vehicle icon",Kind::Toggle,{},true}});
+        pages_["wanted"].push_back({"wanted.advanced","Details",Kind::Page});
+        // Live money beside the save editor's reload-staged money edit.
+        pages_["character"].insert(pages_["character"].end()-1,{"money","Money",Kind::Page});presentation_titles_["money"]="Money";
+        pages_["money"]={{"money.note","Live: changes the running game now",Kind::Info},{"money.cash","Cash",Kind::Info},{"money.bank","Bank",Kind::Info},{"money.stash","Stash",Kind::Info},{"money.total","Total",Kind::Info},
+            {"money.amount","Amount",Kind::Number,{},false,{},0,static_cast<double>(kWalletSteps.size()-1),1},
+            {"money.custom","Type custom amount",Kind::Action},
+            {"money.add","Add cash (live)",Kind::Action,{},true},{"money.remove","Remove cash (live)",Kind::Action,{},true},{"money.set","Set cash (live)",Kind::Action,{},true},
+            {"money.pay","Pay cash through the game (live)",Kind::Action,{},true},{"money.deposit","Deposit into bank (live)",Kind::Action,{},true},
+            {"money.lock","Lock cash (live)",Kind::Toggle,{},true},{"money.lockbank","Lock bank (live)",Kind::Toggle,{},true},{"money.read","Read balances now",Kind::Action},
+            {"saves.advanced","Save-file money (applies on reload)",Kind::Page}};
+        numbers_["money.amount"]=1;
         // The appearance laboratories are still callable, but never intermixed
         // with supported model selection or health controls.
         pages_["character_lab"].clear();
@@ -1487,7 +1804,13 @@ private:
         group("sandbox.advanced","Movement / Advanced",{"sandbox.recover","sandbox.observe"});pages_["sandbox"].push_back({"sandbox.advanced","Advanced",Kind::Page});
         group("sandbox.telekinesis","Telekinesis",{"sandbox.armed","sandbox.hold","sandbox.release","sandbox.pull","sandbox.distance","sandbox.throw","sandbox.blast","sandbox.slam","sandbox.throw_speed","sandbox.stop","sandbox.telek_keys","sandbox.hints","sandbox.gestures","sandbox.keyboard"});pages_["sandbox.telekinesis"].push_back({"sandbox.advanced","Advanced",Kind::Page});
         group("world.time","Time of day",{"world.hour","world.minute","world.clock"});
-        group("world.weather.controls","Weather",{"world.weather.random","world.weather.reset"});
+        group("world.weather.controls","Weather",{"world.weather.types","world.weather.keep","world.weather.random","world.weather.reset"});
+        auto& weather=pages_["world.weather.controls"];
+        weather.insert(weather.end()-1,{{"world.weather.timer","Timed random weather",Kind::Toggle,{"SET_RANDOM_WEATHER_TYPE","GET_GAME_TIMER","GET_CLOCK_HOURS","GET_CLOCK_MINUTES"},true},
+            {"world.weather.hours","Change every",Kind::Number,{},false,{},1,24,1}});
+        numbers_.try_emplace("world.weather.hours",3);
+        presentation_titles_["world.weather.types"]="Set weather";
+        for(const auto& type:kWeatherTypes)pages_["world.weather.types"].push_back({"world.weather.type."+std::string(type.id),std::string(type.label),Kind::Action,{"SET_WEATHER_TYPE","GET_PREV_WEATHER_TYPE_HASH_NAME","GET_NEXT_WEATHER_TYPE_HASH_NAME"},true});
         group("world.speed.controls","Game speed",{"world.speed","world.speedapply","world.normal"});
         pages_["world"]={{"world.time","Time of day",Kind::Page},{"world.weather.controls","Weather",Kind::Page},{"world.speed.controls","Game speed",Kind::Page},{"world.controls.population","Population",Kind::Page},{"world.doors","Open nearby doors",Kind::Toggle},{"world.advanced","Advanced",Kind::Page}};
         group("world.advanced","World / Advanced",{"world.spawn","world.read"});
@@ -1498,6 +1821,7 @@ private:
         group("teleport_coords","Coordinates",{"teleport.x","teleport.y","teleport.z","teleport.apply","teleport.applyground","teleport.note"});
         pages_["tools"]={{"saves","Save tools (experimental)",Kind::Page},{"tools.options","Controls & options",Kind::Page},{"about","About ProjectMandy",Kind::Page},{"tools.advanced","Advanced",Kind::Page}};
         group("tools.options","Controls & options",{"settings.experimental","sandbox.shortcuts"});
+        pages_["tools.options"].push_back({"settings.drive_in_menu","Drive with F4 open",Kind::Toggle,{},true});
         group("tools.advanced","Tools / Advanced",{"diagnostics","tools.live_tests","progress","tools.cheats"});
         std::erase_if(pages_["diagnostics"],[](const Row& row){return row.id=="settings.experimental"||row.id=="sandbox.shortcuts";});
         group("saves","Save tools / Experimental",{"save.snapshot","save.inspect","save.review","save.persistence"});pages_["saves"].push_back({"saves.advanced","Edit snapshot / Advanced",Kind::Page});
@@ -1505,7 +1829,7 @@ private:
         group("weapons.controls","Ammo & equipment",{"weapons.unlimitedammo","weapons.clip","weapons.ammo","weapons.setammo","weapons.identify","weapons.details"});
         pages_["weapons.controls"].insert(pages_["weapons.controls"].begin(),{"weapons.unlimitedammo","Unlimited ammo",Kind::Toggle,{},true});
         pages_["weapons.controls"].push_back({"weapons.advanced","Advanced",Kind::Page});
-        group("vehicle.controls","Current vehicle",{"vehicle.fix","vehicle.clean","vehicle.hop","vehicle.controls.doors","vehicle.controls.lights","vehicle.controls.motion"});
+        group("vehicle.controls","Current vehicle",{"vehicle.fix","vehicle.clean","vehicle.hop","vehicle.mods","vehicle.controls.doors","vehicle.controls.lights","vehicle.controls.motion"});
         pages_["vehicle.controls"].push_back({"vehicle.advanced","Advanced",Kind::Page});
         presentation_titles_["vehicle.advanced"]="Vehicles / Advanced";
         pages_["vehicle.advanced"]={{"vehicle.read","Current vehicle details",Kind::Action,{"PLAYER_PED_ID","GET_VEHICLE_PED_IS_USING","GET_ENTITY_MODEL","GET_VEHICLE_ENGINE_HEALTH"}},
@@ -1526,6 +1850,7 @@ private:
         group("tools.live_tests.powers","Power tests",{"tests.spawn.target","tests.flight.toggle","sandbox.observe","sandbox.telekinesis","sandbox.stop"});
         group("tools.live_tests.travel","Travel tests",{"teleport_coords","teleport.unfreeze","vehicle"});
         pages_["tools.live_tests"]={{"tools.live_tests.models","Models",Kind::Page},{"tools.live_tests.powers","Powers",Kind::Page},{"tools.live_tests.travel","Travel & vehicles",Kind::Page},{"tests.note","Explicit tests only; pending actions are never resent",Kind::Info}};
+        add_classic_cheat_rows();
         // Retain removed presentation rows for typed automation. Moving an
         // action into a cleaner workflow must not silently remove its ID.
         std::set<std::string> retained;for(const auto& [page,rows]:pages_){(void)page;for(const auto& row:rows)retained.insert(row.id);}
@@ -1533,6 +1858,31 @@ private:
         // Legacy automation uses these pages but they are not visible routes.
         pages_["character.full"]=pages_["character"];
         refresh_feature_pages();
+    }
+    void add_classic_cheat_rows(){
+        auto before=[&](const std::string& page,const std::string& anchor,std::initializer_list<Row> rows){
+            auto& output=pages_[page];auto at=std::find_if(output.begin(),output.end(),[&](const Row& row){return row.id==anchor;});
+            output.insert(at,rows);
+        };
+        before("character","character_lab",{{"character.cheats","Classic cheats",Kind::Page}});
+        presentation_titles_["character.cheats"]="Classic cheats";
+        pages_["character.cheats"]={{"player.noragdoll","No ragdoll",Kind::Toggle,{},true},{"player.invisible","Invisible",Kind::Toggle,{},true},
+            {"player.policeignore","Police ignore you",Kind::Toggle,{},true},{"player.everyoneignore","Everyone ignores you",Kind::Toggle,{},true},
+            {"player.runspeed","Run speed (the game caps it at 1.15x)",Kind::Number,{},true,{},1,1.15,.05},{"wanted.lock","Lock wanted level",Kind::Toggle,{},true}};
+        before("wanted","wanted.cap",{{"wanted.lock","Lock wanted level",Kind::Toggle,{},true}});
+        before("vehicle.controls","vehicle.advanced",{{"vehicle.god","Vehicle invincible",Kind::Toggle,{},true},{"vehicle.speedmult","Vehicle speed multiplier",Kind::Number,{},true,{},1,5,.5},
+            {"vehicle.refuel","Refuel",Kind::Action,{},true},{"vehicle.infinitefuel","Infinite fuel",Kind::Toggle,{},true},{"vehicle.unlock","Unlock without key",Kind::Action,{},true}});
+        pages_["world.speed.controls"].push_back({"world.freezetime","Freeze time",Kind::Toggle,{},true});
+        before("world.weather.controls","world.weather.reset",{{"world.weather.rain","Rain",Kind::Page},{"world.weather.snow","Snow",Kind::Page},
+            {"world.wind","Wind strength (-1 lets the weather decide)",Kind::Number,{},true,{},-1,12,1},{"world.wind.apply","Apply wind",Kind::Action,{},true}});
+        presentation_titles_["world.weather.rain"]="Rain";presentation_titles_["world.weather.snow"]="Snow";
+        auto& rain=pages_["world.weather.rain"];rain.clear();
+        for(int level=0;level<static_cast<int>(std::size(kClassicRain));++level)rain.push_back({"world.weather.rain."+std::to_string(level),std::string(kClassicRain[level].label),Kind::Action,{},true});
+        auto& snow=pages_["world.weather.snow"];snow.clear();
+        for(int level=0;level<static_cast<int>(std::size(kClassicSnow));++level)snow.push_back({"world.weather.snow."+std::to_string(level),std::string(kClassicSnow[level].label),Kind::Action,{},true});
+        before("world.controls.population","world.controls.note",{{"world.cleararea","Clear the area (300 m)",Kind::Action,{},true},{"world.keepclear","Keep the area clear",Kind::Toggle,{},true},
+            {"world.nocops","No random police",Kind::Toggle,{},true}});
+        numbers_.try_emplace("player.runspeed",1.);numbers_.try_emplace("vehicle.speedmult",1.);numbers_.try_emplace("world.wind",-1.);
     }
     void refresh_feature_pages(){
         std::erase_if(pages_,[](const auto& page){return page.first.starts_with("weapons.catalog.")||page.first.starts_with("vehicle.catalog.");});
@@ -1553,6 +1903,7 @@ private:
             if(categories.empty())main.push_back({root+".catalog.empty",catalog_preparation_message_,Kind::Info});
             if(kind==CatalogueKind::Weapon)main.push_back({"armor","Body armor",Kind::Page});
             main.push_back({root+".controls",kind==CatalogueKind::Weapon?"Ammo & equipment":"Current vehicle",Kind::Page});
+            if(kind==CatalogueKind::Vehicle)main.push_back({"vehicle.mods","Customize vehicle",Kind::Page});
         }
         reconcile_navigation();
     }
@@ -1668,11 +2019,14 @@ private:
         }
     }
     static std::string fallback_parent(const std::string& page){
+        if(page.starts_with("character.body."))return "character.body";
+        if(page=="character.body")return "character";
         if(page=="replacement.models"||page=="character.playas"||page=="character.models.full")return "character.models";
         if(page.starts_with("character_lab."))return "character_lab";
         if(page=="character.health.advanced")return "character.health";
         if(page=="character.models"||page=="character.health"||page=="character.movement"||page=="player"||page=="character_lab"||page=="character.full"||page=="wanted")return "character";
         if(page=="wanted.advanced")return "wanted";
+        if(page=="money")return "character";
         if(page=="sandbox.telekinesis"||page=="sandbox")return "character.movement";
         if(page=="sandbox.advanced")return "sandbox";
         if(page=="tools.advanced"||page=="tools.options")return "tools";
@@ -1681,6 +2035,9 @@ private:
         if(page=="weapons.inspection"||page=="weapons.manual"||page=="weapons.validation")return "weapons.advanced";
         if(page=="saves.advanced")return "saves";
         if(page=="world.time"||page=="world.weather.controls"||page=="world.speed.controls"||page=="world.advanced")return "world";
+        if(page=="world.weather.types"||page=="world.weather.rain"||page=="world.weather.snow")return "world.weather.controls";
+        if(page=="character.cheats")return "character";
+        if(const auto story=StoryStats::parent(page);!story.empty())return story;
         if(page=="world.spawn")return "world.advanced";
         if(page=="world.spawn.unavailable")return "world.spawn";
         if(page=="teleport.advanced")return "teleport";
@@ -1739,7 +2096,7 @@ private:
     std::string& page_{menu_navigation_.current().page};std::size_t& cursor_{menu_navigation_.current().cursor};
     bool open_{},has_saved_{},model_rebuild_lab_{},npc_wardrobe_lab_{};std::string last_{"Project Mandy ready; F4 opens the menu"};
     PlayerHealthSnapshot health_snapshot_{};std::uint64_t health_revision_{};
-    Vec3 saved_{};float heading_{};int old_cap_{6};std::vector<std::string> summary_;LocationBookmarks bookmarks_;WorldVehicleControls world_vehicle_{port_};
+    Vec3 saved_{};float heading_{};int old_cap_{6};std::vector<std::string> summary_;LocationBookmarks bookmarks_;WorldVehicleControls world_vehicle_{port_};VehicleMods vehicle_mods_{port_};
     SandboxController* sandbox_{};std::function<bool()> sandbox_armed_;std::function<bool(bool)> sandbox_arm_;std::function<std::string(std::string_view)> key_caption_,hint_caption_,hint_description_;std::function<ActionResult(const std::string&,int)> hint_action_;std::function<ActionResult(bool)> gesture_test_;
     static std::vector<Row> control_hint_settings(){
         return {{"hints.file","Hint file",Kind::Info},{"hints.reload","Reload the hint file"},{"hints.contextual","Contextual list",Kind::Toggle},
@@ -1808,6 +2165,10 @@ private:
             pages_["world.controls.population"].push_back({key+".enabled",std::string("Override ")+label,Kind::Toggle,{},true});
         }
         pages_["world.controls.population"].push_back({"world.controls.note","Overrides stop when turned off; scripts may set their own limits",Kind::Info});
+    }
+    void refresh_vehicle_mods(){
+        std::erase_if(pages_,[](const auto& page){return page.first=="vehicle.mods"||page.first.starts_with("vehicle.mods.");});
+        for(const auto& page:vehicle_mods_.pages()){auto& rows=pages_[page.id];presentation_titles_[page.id]=page.title;for(const auto& row:page.rows)rows.push_back({row.id,row.label,static_cast<Kind>(static_cast<int>(row.kind)),{},row.experimental});}
     }
     void refresh_bookmarks(){
         auto& root=pages_["teleport.bookmarks"];root.clear();

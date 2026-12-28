@@ -21,7 +21,7 @@ inline constexpr std::array<unsigned,3> force_blast_sample_capacities{512,512,25
 struct ForceBlastConfig {float radius{60.f},half_angle{85.f},speed{45.f},lift{10.f};unsigned maximum_targets{24};bool spherical{};};
 struct ForceBlastSample {std::vector<Entity> entities;std::size_t population{};bool available{},truncated{};std::string reason;};
 // A coarse point rejects work only; it never supplies mutation authority.
-struct ForceBlastPosition {bool supported{};std::optional<Vec3> position;};
+struct ForceBlastPosition {bool supported{};std::optional<Vec3> position;float extent{};};
 struct ForceBlastOutcome {Entity entity{};std::uint64_t model{};std::string state,reason;Vec3 position_before{};bool position_before_observed{};};
 struct ForceBlastResult {
     std::size_t population{},sampled{},discovered{},considered{},eligible{},attempted{},submitted{},not_submitted{},unknown{},skipped{},unattempted{};
@@ -41,6 +41,9 @@ public:
     virtual ForceBlastSample sample(unsigned kind,unsigned capacity)=0;
     virtual ForceBlastPosition coarse_position(Entity){return {};}
     virtual std::optional<SandboxSubject> inspect(Entity)=0;
+    // Bounding radius of a model, so large hulls are reached by their bounds
+    // rather than their origin; 0 when unknown.
+    virtual float extent(std::uint64_t){return 0;}
     virtual bool permitted(const SandboxSubject&)=0;
     virtual PhysicsPreparationResult prepare(const SandboxSubject&,std::uint64_t,std::uint64_t){return {PhysicsPreparationState::Ready,{}};}
     virtual SandboxSubmission submit(const SandboxSubject&,Vec3)=0;
@@ -131,7 +134,7 @@ private:
                 const auto coarse=port_.coarse_position(e);
                 if(coarse.supported){
                     ++result_.coarse_observed;
-                    if(!coarse.position||!in_cone(*coarse.position)){++result_.coarse_rejected;skip(e,0,"outside cone or unavailable (position-only prefilter)");continue;}
+                    if(!coarse.position||!in_cone(*coarse.position,coarse.extent)){++result_.coarse_rejected;skip(e,0,"outside cone or unavailable (position-only prefilter)");continue;}
                 }
             }
             ++inspected;++result_.fully_inspected;
@@ -140,7 +143,7 @@ private:
             const auto subject=port_.inspect(e);
             if(resumed&&(!subject||!same(*subject,pending->subject))){skip(e,subject?subject->model:0,"prepared NPC identity changed; no impulse sent");continue;}
             if(!subject||subject->process!=actor_.process||!subject->model||
-               (priority?(!same(*subject,*priority_)||!sandbox_position(subject->position)):!in_cone(subject->position))){skip(e,subject?subject->model:0,priority?"priority target identity changed or unavailable":"outside cone or unavailable");continue;}
+               (priority?(!same(*subject,*priority_)||!sandbox_position(subject->position)):!in_cone(subject->position,port_.extent(subject->model)))){skip(e,subject?subject->model:0,priority?"priority target identity changed or unavailable":"outside cone or unavailable");continue;}
             if(subject->frozen){skip(e,subject->model,"entity is frozen");continue;}
             if(subject->collision_disabled){skip(e,subject->model,"entity collision is disabled");continue;}
             if(!port_.permitted(*subject)){auto why=port_.reason();skip(e,subject->model,why.empty()?"not eligible dynamic local physics":std::move(why));continue;}
@@ -172,11 +175,15 @@ private:
     std::vector<Entity> candidates_;std::size_t next_{};bool active_{};std::uint64_t deadline_{},cooldown_until_{},correlation_{};
     static bool same(const SandboxSubject&a,const SandboxSubject&b){return sandbox_same(a.entity,b.entity)&&a.model==b.model&&a.process==b.process;}
     static bool valid(const ForceBlastConfig&c){return std::isfinite(c.radius)&&c.radius>=2&&c.radius<=60&&std::isfinite(c.half_angle)&&c.half_angle>=10&&c.half_angle<=90&&std::isfinite(c.speed)&&c.speed>=1&&c.speed<=50&&std::isfinite(c.lift)&&c.lift>=0&&c.lift<=12&&c.maximum_targets>=1&&c.maximum_targets<=24;}
-    bool in_cone(Vec3 p)const{
+    bool in_cone(Vec3 p,float extent=0)const{
         if(!sandbox_position(p))return false;const Vec3 delta{p.x-actor_.position.x,p.y-actor_.position.y,p.z-actor_.position.z};
-        const float distance=std::sqrt(sandbox_distance(p,actor_.position));if(distance<1.5f||distance>config_.radius)return false;
-        if(config_.spherical)return true;
-        return (delta.x*direction_.x+delta.y*direction_.y+delta.z*direction_.z)/distance>=std::cos(config_.half_angle*.0174532925199433f);
+        extent=std::isfinite(extent)?std::clamp(extent,0.f,40.f):0.f;
+        const float distance=std::sqrt(sandbox_distance(p,actor_.position));if((distance<1.5f&&extent<1.5f)||distance-extent>config_.radius)return false;
+        if(config_.spherical||distance<=extent)return true;
+        // The bounding sphere reaches into the cone when its angular radius
+        // closes the gap to the cone edge.
+        const float angle=std::acos(std::clamp((delta.x*direction_.x+delta.y*direction_.y+delta.z*direction_.z)/distance,-1.f,1.f));
+        return angle<=config_.half_angle*.0174532925199433f+std::asin(extent/distance);
     }
     Vec3 velocity(Vec3 position)const{
         // Shockwave travels outward from the player for EACH target, instead

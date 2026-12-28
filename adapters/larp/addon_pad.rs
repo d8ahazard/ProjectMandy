@@ -7,6 +7,19 @@ const PADS: usize = 4;
 // GameInput's normalized digital bits, not XInput wButtons values. Deliberately
 // excludes Menu/View, D-pad, triggers and all analog axes.
 const ALLOWED: u32 = 0x4 | 0x8 | 0x10 | 0x20 | 0x400 | 0x800 | 0x1000 | 0x2000;
+type Context = unsafe extern "C" fn(u32) -> i32;
+static CONTEXT: std::sync::OnceLock<Context> = std::sync::OnceLock::new();
+
+/// Settings and vehicle ownership are read by the addon's keyboard callback.
+/// Without the pinned companion export or a fresh grant all axes remain blocked.
+pub(super) fn context(settings: bool, seated: bool) -> bool {
+    if CONTEXT.get().is_none() { let _ = callback(); }
+    CONTEXT.get().is_some_and(|publish| {
+        // SAFETY: the exact, process-pinned export below, flags only, no pointers.
+        unsafe { publish(u32::from(settings) | (u32::from(seated) << 1)) == 1 }
+    })
+}
+
 type Callback = unsafe extern "C" fn(u32, *const u32, *mut u32, u32) -> i32;
 
 #[derive(Default)]
@@ -32,21 +45,18 @@ impl Lookup {
     }
 }
 
-/// Runtime overlays/preload retain priority. Still notify the addon when UI
-/// owns input, so its mode and held-button latches drain without stealing keys.
-pub(super) fn masks(raw: [u32; PADS + 1], ui_owned: bool) -> [u32; PADS + 1] {
-    normalized_masks(raw, ui_owned, callback())
+/// The buttons of the title's one gamepad the addon takes. Runtime overlays
+/// and preload retain priority; the addon is still told while UI owns input,
+/// so its mode and held-button latches drain without stealing keys.
+pub(super) fn mask(pad: u32, ui_owned: bool) -> u32 {
+    joined_mask(pad, ui_owned, callback())
 }
 
-/// The title has four physical slots and a keyboard-only logical slot. The
-/// callback ABI remains four words: with no physical pad, the stand-in is
-/// represented by callback slot zero. Masks return to their original logical
-/// slots; an absent physical pad never acquires the stand-in's mask.
-fn normalized_masks(raw: [u32; PADS + 1], ui_owned: bool, callback: Option<Callback>) -> [u32; PADS + 1] {
-    let mut routed = std::array::from_fn(|slot| raw[slot]);
-    routed[0] |= raw[PADS];
-    let owned = route(routed, ui_owned, callback);
-    std::array::from_fn(|slot| owned[if slot == PADS { 0 } else { slot }] & raw[slot])
+/// The host's pads, the script and the keyboard are already one gamepad
+/// (`merged`, `with_keys`); the callback ABI keeps its four words, the
+/// joined pad in word zero and the others empty.
+fn joined_mask(pad: u32, ui_owned: bool, callback: Option<Callback>) -> u32 {
+    route([pad, 0, 0, 0], ui_owned, callback)[0]
 }
 
 fn route(raw: [u32; PADS], ui_owned: bool, callback: Option<Callback>) -> [u32; PADS] {
@@ -106,6 +116,11 @@ fn callback() -> Option<Callback> {
             if unsafe { GetModuleHandleExW(1, name.as_ptr(), &mut pinned) } == 0 || pinned != module
             {
                 return None;
+            }
+            // SAFETY: the same pinned module owns this versioned scalar-only export.
+            if let Some(context) = unsafe { GetProcAddress(module, c"pm_trainer_input_context_v1".as_ptr().cast()) } {
+                // SAFETY: exact extern C signature in ProjectMandy's plugin.cpp.
+                let _ = CONTEXT.set(unsafe { std::mem::transmute::<unsafe extern "system" fn(), Context>(context) });
             }
             // SAFETY: exact optional C ABI declared above; exported original
             // addon code, with the module now pinned for process lifetime.
@@ -212,35 +227,35 @@ mod tests {
         assert_eq!(route([u32::MAX; 4], false, Some(overrun)), [0; 4]);
     }
     #[test]
-    fn final_keyboard_standin_and_each_real_pad_reach_one_callback_without_cross_slot_masks() {
+    fn the_joined_pad_reaches_the_callback_in_word_zero() {
         use std::sync::Mutex;
         static SEEN: Mutex<Vec<[u32; 4]>> = Mutex::new(Vec::new());
-        unsafe extern "C" fn record(count:u32, raw:*const u32, out:*mut u32, flags:u32)->i32 {
-            assert_eq!((count,flags),(4,0));
-            let words=std::array::from_fn(|i|unsafe{*raw.add(i)});
+        unsafe extern "C" fn record(count: u32, raw: *const u32, out: *mut u32, flags: u32) -> i32 {
+            assert_eq!((count, flags), (4, 0));
+            let words = std::array::from_fn(|i| unsafe { *raw.add(i) });
             SEEN.lock().unwrap().push(words);
-            for i in 0..4 { unsafe{*out.add(i)=words[i]}; }
+            for i in 0..4 {
+                unsafe { *out.add(i) = words[i] };
+            }
             0
         }
-        assert_eq!(normalized_masks([0,0,0,0,4],false,Some(record)),[0,0,0,0,4]);
-        // The keyboard is already combined with each connected real pad.
-        assert_eq!(normalized_masks([0,4|16,0,4|32,0],false,Some(record)),[0,4|16,0,4|32,0]);
-        assert_eq!(*SEEN.lock().unwrap(),vec![[4,0,0,0],[0,4|16,0,4|32]]);
+        assert_eq!(joined_mask(4 | 16, false, Some(record)), 4 | 16);
+        assert_eq!(*SEEN.lock().unwrap(), vec![[4 | 16, 0, 0, 0]]);
     }
     #[test]
     fn a_buffered_keyboard_tap_is_owned_once_and_cannot_replay_after_release() {
-        use super::super::{PadState,taps::Taps};
-        let mut taps=Taps::default();
-        let press=PadState{buttons:4,..Default::default()};
-        taps.poll(press,true,8_000);
-        // Physical release between polls: the final normalized sample still
-        // contains the buffered tap and must reach the addon before the title.
-        let buffered=taps.poll(PadState::default(),true,16_000);
-        assert_eq!(buffered.buttons,4);
-        let mask=normalized_masks([0,0,0,0,buffered.buttons],false,Some(consume_all));
-        taps.consume_buttons(mask[4]);
-        assert_eq!(buffered.buttons&!mask[4],0);
-        assert_eq!(taps.poll(PadState::default(),true,24_000).buttons,0);
+        use super::super::{PadState, taps::Taps};
+        let mut taps = Taps::default();
+        let press = PadState { buttons: 4, ..Default::default() };
+        taps.poll(press, true, 8_000);
+        // Physical release between polls: the final sample still contains
+        // the buffered tap and must reach the addon before the title.
+        let buffered = taps.poll(PadState::default(), true, 16_000);
+        assert_eq!(buffered.buttons, 4);
+        let mask = joined_mask(buffered.buttons, false, Some(consume_all));
+        taps.consume_buttons(mask);
+        assert_eq!(buffered.buttons & !mask, 0);
+        assert_eq!(taps.poll(PadState::default(), true, 24_000).buttons, 0);
     }
     #[test]
     fn ui_priority_drains_mapped_hold_until_release_before_a_new_action() {
@@ -261,12 +276,12 @@ mod tests {
                 }
             });0
         }
-        assert_eq!(normalized_masks([0,0,0,0,4],true,Some(quarantine)),[0;5]);
-        assert_eq!(normalized_masks([0,0,0,0,4],false,Some(quarantine)),[0,0,0,0,4]);
-        OWNER.with(|owner|assert_eq!(owner.borrow().actions,0));
-        normalized_masks([0;5],false,Some(quarantine));
-        normalized_masks([0,0,0,0,4],false,Some(quarantine));
-        OWNER.with(|owner|assert_eq!(owner.borrow().actions,1));
+        assert_eq!(joined_mask(4, true, Some(quarantine)), 0);
+        assert_eq!(joined_mask(4, false, Some(quarantine)), 4);
+        OWNER.with(|owner| assert_eq!(owner.borrow().actions, 0));
+        joined_mask(0, false, Some(quarantine));
+        joined_mask(4, false, Some(quarantine));
+        OWNER.with(|owner| assert_eq!(owner.borrow().actions, 1));
     }
     #[test]
     fn absent_symbol_is_retried_at_most_once_a_second_then_pinned_callback_is_reused() {

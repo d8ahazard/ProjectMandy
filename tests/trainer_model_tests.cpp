@@ -26,6 +26,8 @@ public:
     std::uint64_t model{0x95460bfdb3907738ull};
     mandy::Entity persistent{0x9988776655443322ull,0x123456789abcdef0ull},reference_ped{};
     bool preexisting_reference{true},persistent_valid{true},frozen{},damageable{true},defer_thaw{},ignore_health_write{},ignore_damage_write{};
+    std::uint32_t weather_prev{0x11111111u},weather_next{0x11111111u};bool weather_loaded{true},weather_frozen{};
+    mandy::Entity vehicle{};std::vector<mandy::Entity> others;bool visible{true},hide_back{};int timecycle{-1},timecycle_next{7};
     bool available(std::string_view name)const override{return !missing.contains(std::string(name));}
     mandy::Slots call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
         calls.push_back({std::string(name),args});auto& a=calls.back().args;mandy::Slots s{};
@@ -55,9 +57,21 @@ public:
         if(name=="VI_GET_PERSCHAR_CHARACTER_HASH")s[0]=0x03a885e6;
         if(name=="_GET_PERSCHAR_PED_INDEX")std::memcpy(s.data(),&reference_ped,sizeof(reference_ped));
         if(name=="DOES_ENTITY_EXIST"||name=="IS_ENTITY_A_PED")s[0]=(a.size()>=2&&a[0]==ped.lo&&a[1]==ped.hi&&ped)||reference_ped?1:0;
+        if(name=="DOES_ENTITY_EXIST"&&a.size()>=2){auto is=[&](mandy::Entity e){return e&&a[0]==e.lo&&a[1]==e.hi;};if(is(vehicle)||std::any_of(others.begin(),others.end(),is))s[0]=1;}
+        if(name=="GET_VEHICLE_PED_IS_USING")std::memcpy(s.data(),&vehicle,sizeof(vehicle));
+        if(name=="IS_ENTITY_VISIBLE")s[0]=visible;
+        if(name=="SET_ENTITY_VISIBLE"&&!(a.at(2)&&hide_back))visible=a.at(2)!=0;
+        if(name=="VI_RAISE_PLAYER_WANTED_LEVEL")wanted=static_cast<int>(a.at(2));
+        if(name=="SET_TRANSITION_TIMECYCLE_MODIFIER")timecycle=timecycle_next++;
+        if(name=="CLEAR_TIMECYCLE_MODIFIER")timecycle=-1;
+        if(name=="GET_TIMECYCLE_MODIFIER_INDEX")s[0]=static_cast<std::uint64_t>(static_cast<std::int64_t>(timecycle));
         if(name=="_IS_ENTITY_FROZEN")s[0]=frozen;
         if(name=="FREEZE_ENTITY_POSITION"&&(a.at(2)||!defer_thaw))frozen=a.at(2)!=0;
         if(name=="HAS_COLLISION_LOADED_AROUND_ENTITY")s[0]=1;
+        if(name=="SET_WEATHER_TYPE"&&weather_loaded)weather_prev=weather_next=static_cast<std::uint32_t>(a.at(0));
+        if(name=="GET_PREV_WEATHER_TYPE_HASH_NAME")s[0]=weather_prev;
+        if(name=="GET_NEXT_WEATHER_TYPE_HASH_NAME")s[0]=weather_next;
+        if(name=="_SET_WEATHER_TYPE_FROZEN")weather_frozen=a.at(0)!=0;
         if(name=="GET_PLAYER_INDEX")s[0]=0;
         if(name=="VI_GET_PLAYER_CHARACTER_HASH")s[0]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(character)));
         if(name=="_GET_PERSCHAR_OUTFIT")s[0]=static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(outfit)));
@@ -136,7 +150,28 @@ void character_menu_contract_tests(){
     mandy::Trainer menu(port,{},{},[&](const std::string& id){actions.push_back(id);return mandy::ActionResult{id!="replacement.preserve.vicki",id=="replacement.preserve.vicki"?"Preserving Vicki clothes is unqualified":"accepted"};});
     menu.activate("settings.experimental");menu.activate("character");
     const auto has=[&](const char* id){return std::any_of(menu.rows().begin(),menu.rows().end(),[&](const auto& row){return row.id==id;});};
-    check(menu.rows().size()==5&&menu.rows()[0].id=="character.models"&&has("character.health")&&has("character.movement")&&has("wanted")&&has("character_lab"),"Character presents Models first, then Health, Movement, Wanted and Advanced");
+    check(menu.rows().size()==9&&menu.rows()[0].id=="character.models"&&menu.rows()[1].id=="character.body"&&has("character.health")&&has("character.movement")&&has("wanted")&&has("character.cheats")&&has("money")&&has("story")&&has("character_lab"),"Character presents Models first, then Body shape, Health, Movement, Wanted and Advanced");
+    menu.activate("money");
+    menu.show(true);
+    check(menu.activate("money.custom").ok&&menu.editing_amount(),"Custom money editor opens from Money");
+    menu.amount_input("456",true,false);
+    check(!menu.editing_amount()&&menu.live_money().selected(1)==456&&!menu.activate("money.add").ok,"Typing selects an amount without bypassing qualification");
+    menu.activate("money.custom");menu.amount_input("2.1",true,false);
+    check(!menu.editing_amount()&&menu.live_money().selected(1)==456,"Invalid custom amount leaves previous selection");
+    menu.activate("money.custom");menu.amount_input("999",false,true);
+    check(!menu.editing_amount()&&menu.live_money().selected(1)==456,"Cancel preserves the prior selection");
+    menu.activate("money.custom");menu.show(false);menu.amount_input("777",true,false);
+    check(!menu.editing_amount()&&menu.live_money().selected(1)==456,"Closing F4 discards unsubmitted text");
+    menu.show(true);menu.select("money.amount");menu.adjust(1);
+    check(menu.live_money().selected(2)==100000,"Left or Right selects a preset again");
+    check(has("money.add")&&has("money.deposit")&&has("money.lock")&&has("saves.advanced")&&menu.page()=="money","Money holds the live rows and links the reload-applied save money editor");
+    check(!menu.blocked(*std::find_if(menu.rows().begin(),menu.rows().end(),[](const auto& row){return row.id=="money.add";})).empty(),"live money stays blocked until the host and the receipt qualify it");
+    menu.back();
+    {const auto story=std::find_if(menu.rows().begin(),menu.rows().end(),[](const auto& row){return row.id=="story";});
+     const auto& relationship=menu.rows("story.relationship");
+     check(story!=menu.rows().end()&&menu.blocked(*story).empty()&&relationship.size()==4&&relationship.back().id=="story.relationship.lock"&&!menu.blocked(relationship[2]).empty()&&menu.rows("story.training.lucia").size()==8,"Story stats opens; unqualified edits explain why");
+     const auto& progress=menu.rows("progress");
+     check(std::none_of(progress.begin(),progress.end(),[](const auto& row){return row.id=="progress.stats";})&&std::any_of(progress.begin(),progress.end(),[](const auto& row){return row.id=="story";}),"Progress links the real story stats instead of the placeholder");}
     check(menu.activate("character.models").ok&&has("replacement.models")&&!has("replacement.model")&&has("mandy.autoreapply")&&!has("replacement.restoreoutfit"),"Models groups readable appearance selection and Keep selected look; legacy numeric selector stays hidden");
     check(menu.activate("replacement.models").ok&&has("replacement.choose.mandy")&&has("replacement.choose.vicki")&&menu.page_title()=="Lucia appearance","native replacement picker contains named choices with no renderer-specific numeric names");
     check(menu.activate("replacement.choose.mandy").ok&&actions.back()=="mandy.keepclothes","named Mandy picker preserves existing clothing-backed action semantics");
@@ -455,13 +490,33 @@ void outfit_preview_tests(){
 }
 void runtime_control_tests(){
     using namespace mandy;Mock native;Trainer trainer(native);trainer.activate("settings.experimental");
+    check(!trainer.toggled("settings.drive_in_menu")&&trainer.activate("settings.drive_in_menu").ok&&trainer.toggled("settings.drive_in_menu"),"F4 driving is an opt-in");
+    trainer.activate("settings.experimental");
+    check(!trainer.toggled("settings.drive_in_menu")&&!trainer.activate("settings.drive_in_menu").ok,"Revoking experimental access disarms driving");
+    trainer.activate("settings.experimental");
+    check(trainer.number("world.weather.hours")==3&&trainer.set_number("world.weather.hours",24)&&!trainer.set_number("world.weather.hours",0)&&!trainer.set_number("world.weather.hours",25),"Weather interval bounded to 1-24 game hours");
     check(!trainer.activate("world.weather.random").ok&&native.count("SET_RANDOM_WEATHER_TYPE")==0,"weather cannot run from native-name presence alone");
     check(!trainer.activate("player.repair").ok&&native.count("CLEAR_PED_BLOOD_DAMAGE")==0,"cosmetic cleanup requires exact process native proof");
     trainer.update_control_qualification(true,true);
+    trainer.update_clock_qualification(true);
+    check(!trainer.activate("world.weather.timer").ok&&!trainer.toggled("world.weather.timer"),"No private mission data prevents timed weather");
+    trainer.update_story_qualification({true,true,true});
+    check(!trainer.activate("story.criminal.lucia.lock").ok&&!trainer.toggled("story.criminal.lucia.lock"),"Unverified mission state blocks locks");
     check(trainer.activate("world.weather.random").ok,"qualified weather action available");
     const auto weather=std::find_if(native.calls.begin(),native.calls.end(),[](const auto& call){return call.name=="SET_RANDOM_WEATHER_TYPE";});
     check(weather!=native.calls.end()&&weather->args==std::vector<std::uint64_t>{0,0},"weather uses actual two-boolean wrapper rather than a guessed weather-name ABI");
     check(trainer.activate("world.weather.reset").ok&&native.count("CLEAR_OVERRIDE_WEATHER")==1&&native.count("CLEAR_WEATHER_TYPE_PERSIST")==1,"natural weather clears actual override controls");
+    check(!trainer.activate("world.weather.type.am_rain").ok&&native.count("SET_WEATHER_TYPE")==0,"weather types need their own span qualification");
+    check(!trainer.activate("world.weather.keep").ok&&native.count("_SET_WEATHER_TYPE_FROZEN")==0,"keeping weather needs the freeze native qualified");
+    trainer.update_weather_type_qualification(true,true);
+    constexpr auto rain=mandy::weather_joaat("am_rain");
+    check(trainer.activate("world.weather.type.am_rain").ok&&native.weather_next==rain,"weather type is forced and read back");
+    const auto set=std::find_if(native.calls.begin(),native.calls.end(),[](const auto& call){return call.name=="SET_WEATHER_TYPE";});
+    check(set!=native.calls.end()&&set->args==std::vector<std::uint64_t>{rain,1,1,0,mandy::fslot(0.f),2,0},"weather type is set now and persistent with its clouds");
+    check(trainer.activate("world.weather.keep").ok&&native.weather_frozen,"keep this weather freezes the cycle");
+    check(trainer.activate("world.weather.reset").ok&&!native.weather_frozen&&!trainer.toggled("world.weather.keep")&&native.weather_next==0x11111111u,"resume unfreezes and hands back the story weather the cycle's way");
+    native.weather_loaded=false;
+    check(!trainer.activate("world.weather.type.am_fog").ok,"a weather type the game did not take is reported as not taken");
     check(trainer.activate("player.repair").ok&&native.count("CLEAR_PED_BLOOD_DAMAGE")==1,"blood cleanup uses current full-width player handle");
     check(trainer.activate("player.god").ok&&!native.damageable,"invincibility also suppresses physical damage through qualified flag setter");
     check(trainer.activate("player.god").ok&&native.damageable,"disabling restores captured can-be-damaged value");
@@ -477,6 +532,111 @@ void runtime_control_tests(){
     trainer.set_page("character.health");check(trainer.select("player.heal"),"health controls remain available on any logical player");
     check(!trainer.activate("replacement.vicki").ok,"hidden compatibility route still rejects non-Lucia appearance requests");
     trainer.set_page("character.movement");check(trainer.select("player.air_steering"),"actor-specific Character refresh preserves grouped Air steering");
+}
+void classic_cheat_tests(){
+    using namespace mandy;using Args=std::vector<std::uint64_t>;
+    Mock native;Trainer trainer(native);trainer.activate("settings.experimental");
+    const Entity car{0x5566000000000001ull,0x7788000000000001ull},other_car{0x5566000000000002ull,0x7788000000000002ull};native.vehicle=car;
+    auto last=[&](std::string_view name){for(auto it=native.calls.rbegin();it!=native.calls.rend();++it)if(it->name==name)return it->args;return Args{};};
+    std::uint64_t now=10000;auto tick=[&](std::uint64_t ms){now+=ms;trainer.advance(now);};
+    for(const char* id:{"player.noragdoll","player.invisible","player.policeignore","player.everyoneignore","wanted.lock","vehicle.god","vehicle.infinitefuel","world.freezetime","world.keepclear","world.nocops",
+        "vehicle.refuel","vehicle.unlock","world.cleararea","world.wind.apply","world.weather.rain.4","world.weather.snow.2"})check(!trainer.activate(id).ok&&!trainer.toggled(id),"classic cheats need their exact span qualification");
+    trainer.set_number("player.runspeed",1.15);trainer.set_number("vehicle.speedmult",3);tick(1000);
+    for(const char* name:{"SET_PED_CAN_RAGDOLL","SET_ENTITY_VISIBLE","SET_POLICE_IGNORE_PLAYER","SET_PED_MOVE_RATE_OVERRIDE","CLEAR_PLAYER_WANTED_LEVEL","SET_ENTITY_INVINCIBLE","SET_VEHICLE_CHEAT_POWER_INCREASE","_0x6B5AE56CDDA2D72A","_0x27AF2B2CB362AC7B","SET_VEHICLE_DOORS_LOCKED","SET_TIME_SCALE","CLEAR_AREA","SET_WIND_SPEED","SET_CREATE_RANDOM_COPS","SET_TRANSITION_TIMECYCLE_MODIFIER","SET_WEATHER_TYPE"})
+        check(native.count(name)==0,"unqualified classic cheats issue no natives, including live multipliers");
+    trainer.set_number("player.runspeed",1);trainer.set_number("vehicle.speedmult",1);
+    check(!trainer.set_number("player.runspeed",1.5)&&!trainer.set_number("vehicle.speedmult",6)&&!trainer.set_number("world.wind",13),"classic numbers stay inside their bounded ranges");
+    trainer.update_control_qualification(true,true);trainer.update_weather_type_qualification(true,true);trainer.update_classic_qualification({true,true,true,true,true,true,true,true,true});
+    check(trainer.set_page("character.cheats")&&trainer.select("player.noragdoll")&&trainer.set_page("vehicle.controls")&&trainer.select("vehicle.god")&&trainer.set_page("world.weather.controls")&&trainer.select("world.weather.snow")&&trainer.set_page("world.controls.population")&&trainer.select("world.keepclear"),"classic cheats appear on their everyday pages");
+
+    // Character
+    check(trainer.activate("player.noragdoll").ok&&trainer.toggled("player.noragdoll")&&last("SET_PED_CAN_RAGDOLL")==Args{native.ped.lo,native.ped.hi,0},"no ragdoll turns ragdoll off on the full player handle");
+    auto ragdolls=native.count("SET_PED_CAN_RAGDOLL");tick(16);check(native.count("SET_PED_CAN_RAGDOLL")>ragdolls,"no ragdoll is re-applied every tick");
+    check(trainer.activate("player.noragdoll").ok&&!trainer.toggled("player.noragdoll")&&last("SET_PED_CAN_RAGDOLL")==Args{native.ped.lo,native.ped.hi,1},"no ragdoll off hands ragdoll back");
+    ragdolls=native.count("SET_PED_CAN_RAGDOLL");tick(600);check(native.count("SET_PED_CAN_RAGDOLL")==ragdolls,"no ragdoll stops after off");
+    check(trainer.activate("player.invisible").ok&&!native.visible&&last("SET_ENTITY_VISIBLE")==Args{native.ped.lo,native.ped.hi,0},"invisible hides the player");
+    native.visible=true;tick(600);check(!native.visible,"invisible is re-applied when a script shows the player");
+    native.hide_back=true;check(trainer.activate("player.invisible").ok&&!native.visible&&trainer.classic().show_pending(),"showing again is retried while the game keeps her hidden");
+    const auto shows=native.count("SET_ENTITY_VISIBLE");tick(600);check(native.count("SET_ENTITY_VISIBLE")==shows+1,"show retry repeats on the slow cadence");
+    native.hide_back=false;tick(600);tick(600);check(native.visible&&!trainer.classic().show_pending(),"show retry ends once the player is visible");
+    native.visible=false;trainer.activate("player.invisible");check(trainer.activate("player.invisible").ok&&!native.visible&&!trainer.classic().show_pending(),"a player hidden before the cheat stays hidden");native.visible=true;
+    check(trainer.activate("player.policeignore").ok&&last("SET_POLICE_IGNORE_PLAYER")==Args{native.ped.lo,native.ped.hi,1},"police ignore passes the player ped");
+    check(trainer.activate("player.everyoneignore").ok&&last("SET_EVERYONE_IGNORE_PLAYER")==Args{native.ped.lo,native.ped.hi,1},"everyone ignores passes the player ped");
+    const auto old_ped=native.ped;native.ped={0x0102030405060708ull,0x1112131415161718ull};native.others.push_back(old_ped);tick(600);
+    check(last("SET_POLICE_IGNORE_PLAYER")==Args{native.ped.lo,native.ped.hi,1},"a player change moves police ignore to the new ped");
+    check(std::any_of(native.calls.begin(),native.calls.end(),[&](const Call& c){return c.name=="SET_POLICE_IGNORE_PLAYER"&&c.args==Args{old_ped.lo,old_ped.hi,0};}),"the previous player gets police ignore handed back");
+    native.others.clear();
+    check(trainer.activate("player.policeignore").ok&&last("SET_POLICE_IGNORE_PLAYER")==Args{native.ped.lo,native.ped.hi,0},"police ignore off restores");
+    check(trainer.activate("player.everyoneignore").ok&&last("SET_EVERYONE_IGNORE_PLAYER")==Args{native.ped.lo,native.ped.hi,0},"everyone ignores off restores");
+    trainer.set_number("player.runspeed",1.15);tick(600);tick(16);check(last("SET_PED_MOVE_RATE_OVERRIDE")==Args{native.ped.lo,native.ped.hi,fslot(1.15f)},"run speed uses the move-rate override up to the game's cap");
+    trainer.set_number("player.runspeed",1);tick(600);check(last("SET_PED_MOVE_RATE_OVERRIDE")==Args{native.ped.lo,native.ped.hi,fslot(1.f)},"run speed back at 1 restores the normal rate");
+    const auto rates=native.count("SET_PED_MOVE_RATE_OVERRIDE");tick(600);check(native.count("SET_PED_MOVE_RATE_OVERRIDE")==rates,"normal run speed is not re-sent");
+
+    // Wanted lock
+    native.wanted=2;check(trainer.activate("wanted.lock").ok&&trainer.classic().locked_wanted()==2,"wanted lock captures the current level");
+    check(!trainer.activate("wanted.never").ok,"wanted lock and never wanted are exclusive");
+    native.wanted=4;tick(1000);check(native.wanted==2&&last("VI_RAISE_PLAYER_WANTED_LEVEL")==Args{native.ped.lo,native.ped.hi,2},"a raised wanted level is cleared and put back to the locked level");
+    native.wanted=0;tick(1000);check(native.wanted==2,"a cleared wanted level is raised back");
+    check(trainer.activate("wanted.lock").ok&&!trainer.classic().locked_wanted(),"wanted lock off");native.wanted=5;tick(1000);check(native.wanted==5,"the wanted level is free after the lock");
+
+    // Vehicle
+    check(trainer.activate("vehicle.god").ok&&last("SET_ENTITY_INVINCIBLE")==Args{car.lo,car.hi,1},"vehicle invincible targets the current vehicle");
+    native.vehicle=other_car;native.others.push_back(car);tick(600);
+    check(std::any_of(native.calls.begin(),native.calls.end(),[&](const Call& c){return c.name=="SET_ENTITY_INVINCIBLE"&&c.args==Args{car.lo,car.hi,0};})&&last("SET_ENTITY_INVINCIBLE")==Args{other_car.lo,other_car.hi,1},"changing vehicles releases the old car and protects the new one");
+    check(trainer.activate("vehicle.god").ok&&last("SET_ENTITY_INVINCIBLE")==Args{other_car.lo,other_car.hi,0},"vehicle invincible off releases the car");
+    native.vehicle=car;native.others.clear();
+    trainer.set_number("vehicle.speedmult",3);tick(600);
+    check(last("SET_VEHICLE_CHEAT_POWER_INCREASE")==Args{car.lo,car.hi,fslot(3.f)}&&last("MODIFY_VEHICLE_TOP_SPEED")==Args{car.lo,car.hi,fslot(200.f)},"speed multiplier sets power and top speed");
+    const auto powers=native.count("SET_VEHICLE_CHEAT_POWER_INCREASE");tick(600);check(native.count("SET_VEHICLE_CHEAT_POWER_INCREASE")==powers+1,"speed multiplier persists on its cadence");
+    trainer.set_number("vehicle.speedmult",1);tick(600);
+    check(last("SET_VEHICLE_CHEAT_POWER_INCREASE")==Args{car.lo,car.hi,fslot(1.f)}&&last("MODIFY_VEHICLE_TOP_SPEED")==Args{car.lo,car.hi,fslot(0.f)},"speed multiplier at 1 restores power and top speed");
+    check(trainer.activate("vehicle.refuel").ok&&last("_0x27AF2B2CB362AC7B")==Args{car.lo,car.hi,fslot(1.f)},"refuel fills the tank fraction");
+    check(trainer.activate("vehicle.infinitefuel").ok&&last("_0x6B5AE56CDDA2D72A")==Args{car.lo,car.hi,fslot(1.f)},"infinite fuel holds a full minimum level");
+    const auto fuel=native.count("_0x6B5AE56CDDA2D72A");tick(600);check(native.count("_0x6B5AE56CDDA2D72A")==fuel,"infinite fuel is not re-sent before its reassert time");
+    tick(5000);check(native.count("_0x6B5AE56CDDA2D72A")==fuel+1,"infinite fuel is reasserted");
+    check(trainer.activate("vehicle.infinitefuel").ok&&last("_0x6B5AE56CDDA2D72A")==Args{car.lo,car.hi,fslot(0.f)},"infinite fuel off releases the minimum level");
+    check(trainer.activate("vehicle.unlock").ok&&last("SET_VEHICLE_DOORS_LOCKED")==Args{car.lo,car.hi,1}&&last("_0xE0EF4FFB6A7C23C7")==Args{car.lo,car.hi,0}&&last("_0xEF7185CF3B34C7C6")==Args{car.lo,car.hi,0},"unlock opens doors and clears both key requirements");
+    native.vehicle={};check(!trainer.activate("vehicle.refuel").ok&&!trainer.activate("vehicle.unlock").ok,"vehicle actions need a vehicle");native.vehicle=car;
+
+    // World
+    check(trainer.activate("world.freezetime").ok,"freeze time on");tick(16);check(last("SET_TIME_SCALE")==Args{fslot(0.f)},"freeze time sets time scale 0");
+    const auto scales=native.count("SET_TIME_SCALE");tick(16);check(native.count("SET_TIME_SCALE")==scales+1,"freeze time is re-applied every tick");
+    check(trainer.activate("world.freezetime").ok&&last("SET_TIME_SCALE")==Args{fslot(1.f)},"freeze time off restores normal speed");
+    check(trainer.activate("world.nocops").ok&&last("SET_CREATE_RANDOM_COPS")==Args{0},"no random police");
+    check(trainer.activate("world.nocops").ok&&last("SET_CREATE_RANDOM_COPS")==Args{1},"random police come back");
+    check(trainer.activate("world.cleararea").ok&&last("CLEAR_AREA")==Args{xy_slot(native.pos),fslot(native.pos.z),fslot(300.f),0x0B5C0583},"clear area uses position, 300 m and the reference flags");
+    const auto clears=native.count("CLEAR_AREA");check(trainer.activate("world.keepclear").ok&&native.count("CLEAR_AREA")==clears+1,"keep clear clears at once");
+    tick(600);check(native.count("CLEAR_AREA")==clears+1,"keep clear waits for its cadence");tick(1000);check(native.count("CLEAR_AREA")==clears+2,"keep clear repeats");
+    trainer.activate("world.keepclear");tick(2000);check(native.count("CLEAR_AREA")==clears+2,"keep clear stops");
+    trainer.set_number("world.wind",8);check(trainer.activate("world.wind.apply").ok&&last("SET_WIND_SPEED")==Args{fslot(8.f)},"wind strength is held");
+    const auto winds=native.count("SET_WIND_SPEED");tick(5000);check(native.count("SET_WIND_SPEED")==winds+1,"wind is reasserted");
+    trainer.set_number("world.wind",-1);check(trainer.activate("world.wind.apply").ok&&last("SET_WIND_SPEED")==Args{fslot(-1.f)}&&trainer.classic().wind()<0,"negative wind hands it back");
+
+    // Weather
+    constexpr auto heavy=weather_joaat("w_mod_precip_100_rain");
+    check(trainer.activate("world.weather.rain.4").ok&&last("SET_TRANSITION_TIMECYCLE_MODIFIER")==Args{heavy,fslot(1.f)}&&trainer.classic().rain()==4,"rain applies its precipitation module");
+    native.timecycle=-1;tick(2000);check(last("SET_TRANSITION_TIMECYCLE_MODIFIER")==Args{heavy,fslot(.5f)},"a cleared rain module is re-applied");
+    const auto clears_tc=native.count("CLEAR_TIMECYCLE_MODIFIER");check(trainer.activate("world.weather.rain.0").ok&&native.count("CLEAR_TIMECYCLE_MODIFIER")==clears_tc+1&&native.timecycle==-1,"rain handed back clears its own module");
+    trainer.activate("world.weather.rain.2");native.timecycle=99;check(trainer.activate("world.weather.rain.0").ok&&native.count("CLEAR_TIMECYCLE_MODIFIER")==clears_tc+1&&native.timecycle==99,"a mission's modifier is left alone");native.timecycle=-1;
+    const auto story=native.weather_next;
+    check(trainer.activate("world.weather.snow.2").ok&&native.weather_next==weather_joaat("am_drizzle")&&last("SET_TRANSITION_TIMECYCLE_MODIFIER")==Args{weather_joaat("w_mod_misc_hail"),fslot(1.f)},"snow forces a precipitating weather and the hail module");
+    check(trainer.activate("world.weather.snow.5").ok&&native.weather_next==weather_joaat("am_heavyrain")&&last("SET_WIND_SPEED")==Args{fslot(12.f)},"blizzard adds strong wind");
+    check(trainer.activate("world.weather.snow.0").ok&&native.weather_next==story&&last("SET_WIND_SPEED")==Args{fslot(-1.f)}&&trainer.classic().snow()==0,"snow off returns the earlier weather and wind");
+    trainer.activate("world.weather.type.am_fog");trainer.activate("world.weather.snow.3");
+    check(trainer.activate("world.weather.rain.3").ok&&native.weather_next==weather_joaat("am_fog")&&trainer.classic().snow()==0,"rain replaces snow and restores the weather chosen before it");
+    check(trainer.activate("world.weather.reset").ok&&trainer.classic().rain()==0,"resume weather also hands back rain");
+
+    // Stop everything
+    trainer.activate("player.noragdoll");trainer.activate("vehicle.god");trainer.activate("world.freezetime");trainer.activate("world.nocops");trainer.set_number("vehicle.speedmult",2);tick(600);
+    trainer.set_number("world.wind",4);trainer.activate("world.wind.apply");trainer.activate("world.weather.rain.5");
+    trainer.stop_cheats(now);
+    check(last("SET_PED_CAN_RAGDOLL")==Args{native.ped.lo,native.ped.hi,1}&&last("SET_ENTITY_INVINCIBLE")==Args{car.lo,car.hi,0}&&last("SET_TIME_SCALE")==Args{fslot(1.f)}&&last("SET_CREATE_RANDOM_COPS")==Args{1}
+        &&last("SET_VEHICLE_CHEAT_POWER_INCREASE")==Args{car.lo,car.hi,fslot(1.f)}&&last("SET_WIND_SPEED")==Args{fslot(-1.f)}&&native.timecycle==-1,"stopping cheats hands every classic cheat back");
+    check(!trainer.toggled("player.noragdoll")&&!trainer.toggled("vehicle.god")&&trainer.number("vehicle.speedmult")==1&&trainer.classic().rain()==0,"stopped classic cheats read as off");
+    const auto after=native.calls.size();tick(600);tick(600);
+    check(std::none_of(native.calls.begin()+static_cast<std::ptrdiff_t>(after),native.calls.end(),[](const Call& c){return c.name=="SET_PED_CAN_RAGDOLL"||c.name=="SET_TIME_SCALE"||c.name=="SET_ENTITY_INVINCIBLE";}),"nothing is re-applied after stop");
+    trainer.activate("world.freezetime");tick(16);check(last("SET_TIME_SCALE")==Args{fslot(0.f)},"freeze time on again after stop");trainer.update_classic_qualification({});tick(600);
+    check(!trainer.toggled("world.freezetime")&&last("SET_TIME_SCALE")==Args{fslot(1.f)},"a lost qualification turns a classic cheat off and restores it");
 }
 void character_model_scope_tests(){
     Mock native;mandy::Trainer menu(native);menu.activate("settings.experimental");
@@ -878,4 +1038,4 @@ void startup_catalog_gate_tests(){
     check(input.pads(held)&&input.pads(neutral)&&!input.pads(held),"Controller shortcuts require a neutral input boundary after loading");
 }
 
-int main(int argc,char** argv){try{model_metadata_refresh_tests();startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}
+int main(int argc,char** argv){try{model_metadata_refresh_tests();startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();classic_cheat_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

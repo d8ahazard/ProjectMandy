@@ -77,7 +77,10 @@ impl<'a> Archive<'a> {
         // stored span; the declared decoded size counts every part.
         let limit=entry.decoded_size.unwrap_or(MAX_DECODED as u64);
         if limit>MAX_DECODED as u64{bail!("entry #{} decoded size exceeds bounded reader limit",entry.index);}
-        let blocks = inflate_zlib_chain_sized(raw,limit as usize,entry.decoded_size.map(|v|v as usize))?;
+        // Compact records carry the decoded length in their first word.
+        let expected=entry.decoded_size.map(|v|v as usize)
+            .or_else(||(entry.size_hint!=0).then_some(entry.size_hint as usize).filter(|&n|n<=MAX_DECODED));
+        let blocks = inflate_zlib_chain_sized(raw,limit as usize,expected)?;
         let total: usize = blocks.iter().map(Vec::len).sum();
         if let Some(d) = entry.decoded_size.filter(|&d| d != total as u64) {
             bail!("entry #{} inflates to {total:#x} bytes in {} parts, but its record declares {d:#x}", entry.index, blocks.len());
@@ -123,8 +126,27 @@ fn complete_pso(prefix:&[Vec<u8>],tail:&[u8])->bool {
 fn inflate_zlib_chain_sized(data:&[u8],limit:usize,expected:Option<usize>)->Result<Vec<Vec<u8>>> {
     use flate2::{Decompress,FlushDecompress,Status};
     let mut out=Vec::new();let mut pos=0usize;let mut total=0usize;
+    // Every group but the last inflates to the first group's size; a group
+    // that does not compress is stored raw at a 16-byte boundary.
+    let mut group=0usize;let mut short_group=false;let mut stored_raw=false;
     while pos<data.len(){
-        if !entry::zlib_head(&data[pos..]){bail!("invalid zlib chain header at {pos:#x}");}
+        if !entry::zlib_head(&data[pos..]){
+            let Some(remaining)=expected.and_then(|n|n.checked_sub(total)).filter(|_|pos>0) else {
+                if pos==0{bail!("invalid zlib chain header at {pos:#x}");}
+                bail!("non-padding or missing zlib stream after decoded block at {pos:#x}");
+            };
+            if group<1<<16||group%(1<<16)!=0||short_group||pos%16!=0||remaining==0{bail!("non-padding or missing zlib stream after decoded block at {pos:#x}");}
+            if remaining<=group {
+                if remaining.next_multiple_of(16)!=data.len()-pos||!data[pos+remaining..].iter().all(|byte|*byte==0){
+                    bail!("raw final group at {pos:#x} differs from the declared extent");
+                }
+                out.push(data[pos..pos+remaining].to_vec());total+=remaining;pos=data.len();
+            }else{
+                if pos+group>data.len(){bail!("raw group at {pos:#x} overruns the stored extent");}
+                out.push(data[pos..pos+group].to_vec());total+=group;pos+=group;
+            }
+            stored_raw=true;continue;
+        }
         let mut decoder=Decompress::new(true);let mut chunk=Vec::new();
         loop {
             let before_in=decoder.total_in();let before_out=decoder.total_out();
@@ -138,6 +160,8 @@ fn inflate_zlib_chain_sized(data:&[u8],limit:usize,expected:Option<usize>)->Resu
         }
         let consumed=decoder.total_in()as usize;
         if consumed==0{bail!("zlib stream made no progress");}
+        if group==0{group=chunk.len();}
+        short_group|=chunk.len()!=group;
         total+=chunk.len();out.push(chunk);pos+=consumed;
         if pos==data.len(){break;}
         // Streams may be contiguous. Never skip a valid unaligned next header.
@@ -160,8 +184,9 @@ fn inflate_zlib_chain_sized(data:&[u8],limit:usize,expected:Option<usize>)->Resu
                 out.push(data[pos..pos+remaining].to_vec());pos=data.len();continue;
             }
         }
-        bail!("non-padding or missing zlib stream after decoded block at {pos:#x}");
+        if expected.is_none(){bail!("non-padding or missing zlib stream after decoded block at {pos:#x}");}
     }
+    if stored_raw&&expected!=Some(total){bail!("raw groups inflate to {total:#x} bytes, not the declared extent");}
     Ok(out)
 }
 
@@ -194,6 +219,31 @@ mod chain_tests {
         assert_eq!(inflate_zlib_chain_sized(&stored,expected,Some(expected)).unwrap().concat(),decoded);
         assert!(inflate_zlib_chain_sized(&stored,expected,None).is_err());
         let last=stored.len()-1;stored[last]=1;assert!(inflate_zlib_chain_sized(&stored,expected,Some(expected)).is_err());
+    }
+    fn pad(mut v:Vec<u8>)->Vec<u8>{v.resize(v.len().next_multiple_of(16),0);v}
+    fn noise(n:usize,seed:u32)->Vec<u8>{let mut x=seed;(0..n).map(|_|{x^=x<<13;x^=x>>17;x^=x<<5;x as u8}).collect()}
+    #[test]fn raw_final_and_middle_groups_follow_the_group_size(){
+        let group=1<<16;let first=vec![7u8;group];let raw_tail=noise(0x1978,1);
+        let mut stored=pad(compressed(&first));stored.extend(pad(raw_tail.clone()));
+        let mut decoded=first.clone();decoded.extend(&raw_tail);
+        assert_eq!(inflate_zlib_chain_sized(&stored,1<<20,Some(decoded.len())).unwrap().concat(),decoded);
+        assert!(inflate_zlib_chain_sized(&stored,1<<20,None).is_err());
+        assert!(inflate_zlib_chain_sized(&stored,1<<20,Some(decoded.len()+16)).is_err());
+        let raw_middle=noise(group,2);let last=vec![9u8;0x3920];
+        let mut stored=pad(compressed(&first));stored.extend(&raw_middle);stored.extend(pad(compressed(&last)));
+        let mut decoded=first.clone();decoded.extend(&raw_middle);decoded.extend(&last);
+        assert_eq!(inflate_zlib_chain_sized(&stored,1<<20,Some(decoded.len())).unwrap().concat(),decoded);
+        assert!(inflate_zlib_chain_sized(&stored,1<<20,Some(decoded.len()-1)).is_err());
+    }
+    #[test]fn resource_system_pages_may_precede_a_raw_tail(){
+        let pages=vec![5u8;0x30000];let tail=noise(0x8d50,4);
+        let mut stored=pad(compressed(&pages));stored.extend(pad(tail.clone()));
+        let mut decoded=pages;decoded.extend(&tail);
+        assert_eq!(inflate_zlib_chain_sized(&stored,1<<20,Some(decoded.len())).unwrap().concat(),decoded);
+    }
+    #[test]fn raw_group_after_a_short_stream_is_rejected(){
+        let short=vec![7u8;0x8000];let mut stored=pad(compressed(&short));stored.extend(pad(noise(0x100,3)));
+        assert!(inflate_zlib_chain_sized(&stored,1<<20,Some(0x8100)).is_err());
     }
     #[test]fn decoded_budget_covers_all_streams(){
         let mut chain=compressed(b"invented");chain.extend(compressed(b"second"));
