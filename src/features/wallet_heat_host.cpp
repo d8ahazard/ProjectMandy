@@ -7,6 +7,7 @@
 // any call; every call, raw read and write is SEH-guarded in an isolated
 // function, and a fault switches the feature off for the session.
 #include "wallet_heat_host.hpp"
+#include <bit>
 #include "../trainer/live_wallet.hpp"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -218,7 +219,7 @@ struct Engine {
 };
 Engine engine;mandy::WalletCore<Engine> wallet{engine};
 
-// ---- heat: in-place search of private writable memory, compare-and-swap writes ----
+// Heat records can be in ordinary private allocations or anonymous XMem views.
 int guarded_scan(std::uintptr_t at,std::size_t bytes,std::uint32_t* hits,int max)noexcept{
     int n=0;
     __try{
@@ -239,13 +240,31 @@ struct Memory {
     bool region(std::uintptr_t at,std::uintptr_t& end,bool& searchable){
         MEMORY_BASIC_INFORMATION info{};if(!VirtualQuery(reinterpret_cast<const void*>(at),&info,sizeof(info)))return false;
         end=reinterpret_cast<std::uintptr_t>(info.BaseAddress)+info.RegionSize;
-        searchable=info.State==MEM_COMMIT&&info.Type==MEM_PRIVATE&&(info.Protect&(PAGE_READWRITE|PAGE_EXECUTE_READWRITE))&&!(info.Protect&(PAGE_GUARD|PAGE_NOACCESS));
+        searchable=false;
+        if(info.State==MEM_COMMIT&&info.Protect==PAGE_READWRITE){
+            if(info.Type==MEM_PRIVATE)searchable=true;
+            else if(info.Type==MEM_MAPPED){
+                WIN32_MEMORY_REGION_INFORMATION region{};
+                using QueryRegion=decltype(&QueryVirtualMemoryInformation);
+                static const auto query=[](){
+                    for(auto module:{L"kernelbase.dll",L"kernel32.dll"}){
+                        const auto loaded=GetModuleHandleW(module);if(!loaded)continue;
+                        if(const auto fn=GetProcAddress(loaded,"QueryVirtualMemoryInformation"))
+                            return std::bit_cast<QueryRegion>(fn);
+                    }
+                    return QueryRegion{};
+                }();
+                searchable=query&&query(GetCurrentProcess(),info.BaseAddress,MemoryRegionInfo,
+                    &region,sizeof(region),nullptr)&&region.MappedPageFile&&!region.MappedImage&&!region.MappedDataFile;
+            }
+        }
         return end>at;
     }
     int scan(std::uintptr_t at,std::size_t bytes,std::uint32_t* hits,int max){return guarded_scan(at,bytes,hits,max);}
     bool peek(std::uintptr_t at,void* out,std::size_t bytes){return guarded_peek(at,out,bytes);}
     int swap32(std::uintptr_t at,std::uint32_t want,std::uint32_t put){
-        if(!writable(at,4))return 1;  // never written: memory the game has since released or protected
+        std::uintptr_t end{};bool eligible{};
+        if(!region(at,end,eligible)||!eligible||end-at<4||!writable(at,4))return 1;  // never written: memory the game has since released or protected
         return guarded_swap32(at,want,put);
     }
     std::uint64_t now_us(){LARGE_INTEGER c{},f{};QueryPerformanceCounter(&c);QueryPerformanceFrequency(&f);return f.QuadPart?static_cast<std::uint64_t>(c.QuadPart)*1000000ull/static_cast<std::uint64_t>(f.QuadPart):0;}
@@ -279,7 +298,7 @@ int pay(bool bank,std::int64_t amount,std::int64_t* before,std::int64_t* paid)no
 }
 std::uint32_t heat_capability()noexcept{PreserveError error;std::lock_guard guard(lock);return heat_usable()?1u:0u;}
 int heat_request(std::uint32_t op,std::uint32_t mask)noexcept{
-    PreserveError error;std::lock_guard guard(lock);if(!heat_usable()||(op!=1&&op!=2))return 2;
+    PreserveError error;std::lock_guard guard(lock);if(!heat_usable()||(op!=1&&op!=2&&op!=3))return 2;
     return heat.request(static_cast<mandy::HeatOp>(op),mask);
 }
 void heat_step(std::uint64_t budget)noexcept{PreserveError error;std::lock_guard guard(lock);if(heat_usable())heat.step(budget>20000?20000:budget);}

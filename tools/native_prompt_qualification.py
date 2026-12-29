@@ -50,7 +50,7 @@ SPANS = (
     ('prompt-glyph-binding', 0xBB75B0, None, 559, 'a1be7d75fc62591868ce63bc021f3050cf526622e3c10e31538885b084b254c1'),
 ) + CONTEXTUAL_SPANS
 
-LABEL_KEYS = tuple(range(0x71E00001, 0x71E00012))
+LABEL_KEYS = tuple(range(0x71E00001, 0x71E00013))
 
 
 def validate_marker(value, pid, created):
@@ -58,7 +58,7 @@ def validate_marker(value, pid, created):
         raise ValueError('Native prompt labels handshake is missing')
     expected = dict(schema='ProjectMandy.NativePromptLabels', version=1,
                     pid=pid, creation_filetime=created,
-                    text_lookup_arity=4, label_version=4, text_copy_version=1)
+                    text_lookup_arity=4, label_version=5, text_copy_version=1)
     for key, item in expected.items():
         actual = value.get(key)
         if type(actual) is not type(item) or actual != item:
@@ -68,7 +68,7 @@ def validate_marker(value, pid, created):
         raise ValueError('Native prompt label keys are malformed')
     if len(labels) != len(LABEL_KEYS) or set(labels) != set(LABEL_KEYS):
         raise ValueError('Native prompt authored label table differs')
-    return dict(label_version=4, text_lookup_arity=4, text_copy_version=1, label_keys=list(LABEL_KEYS))
+    return dict(label_version=5, text_lookup_arity=4, text_copy_version=1, label_keys=list(LABEL_KEYS))
 
 
 def marker(path, pid, created):

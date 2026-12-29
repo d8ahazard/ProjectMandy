@@ -172,6 +172,24 @@ int enter_context(std::uint32_t program){if(context_not_ready)return -2;++enters
 unsigned owner_requests{};int unblocked(){return 0;} int owner_ok(){++owner_requests;return 0;}
 }
 int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
+    {
+        using H=SandboxHotkeys;
+        constexpr auto chord=H::PadLB|H::PadB;
+        for(auto first:{H::PadB,H::PadLB,0u})for(auto last:{H::PadB,H::PadLB,0u}){
+            H r;r.set_armed(true);r.lightning_enabled(true);
+            check(r.gamepad(0,first)==first&&r.armed()&&r.take()==H::None,"either first edge is owned without holstering");
+            check(r.gamepad(0,chord)==chord&&r.take()==H::Lightning&&r.armed(),"LB+B fires only lightning");
+            check(r.lightning_chord_active()&&r.gamepad(0,chord)==chord&&r.take()==H::None&&r.distance_axis()==0,"held strike never repeats or adjusts distance");
+            check(r.gamepad(0,last)==last&&r.take()==H::None&&r.armed()&&r.distance_axis()==0,"release either edge without holstering or adjusting distance");
+            r.gamepad(0,0);check(!r.lightning_chord_active()&&r.take()==H::None&&r.armed(),"complete release retains powers");
+        }
+        H r;r.set_armed(true);r.lightning_enabled(true);
+        r.gamepad(0,H::PadB);r.gamepad(1,H::PadLB);check(r.take()==H::None,"separate devices cannot create a strike");
+        r.gamepad(0,0);check(r.take()==H::Disarm&&!r.armed(),"solo B holsters on release");
+        r.gamepad(1,0);r.set_armed(true);r.gamepad(0,H::PadB);r.configure(true,false);r.configure(true,true);r.gamepad(0,0);
+        check(r.armed()&&r.take()==H::None,"menu interruption cancels a pending B tap");
+        r.gamepad(0,chord|H::PadX);r.gamepad(0,0);check(r.armed()&&r.take()==H::None,"ambiguous buttons do not chain another power");
+    }
     check(power_dispatch_delay(true,true,true,false,false)==0,"qualified physical gameplay has no artificial delay");
     for(unsigned missing=0;missing<5;++missing)check(power_dispatch_delay(missing!=0,missing!=1,missing!=2,missing==3,missing==4)==250,"API, focus, input and menu paths preserve release barrier");
     {
@@ -224,6 +242,21 @@ int main(){try{fresh_acquisition_distance();dynamic_hold_tests();
     }
 
     {
+        SandboxHotkeys blast;
+        check(!blast.keyboard('B',true),"B passes through when unequipped");blast.keyboard('B',false);blast.set_armed(true);
+        check(blast.keyboard('B',true)&&blast.take()==SandboxHotkeys::ForcePush,"keyboard B invokes force blast");
+        blast.keyboard('B',true);check(blast.take()==SandboxHotkeys::None,"held B cannot retrigger");
+        blast.keyboard('B',false);
+        check(!blast.keyboard('Q',true)&&blast.keyboard('B',true)&&blast.take()==SandboxHotkeys::ForceSlam,"Q+B only slams and Q stays available to the runtime");
+        blast.keyboard('B',true);blast.keyboard('Q',false);check(blast.take()==SandboxHotkeys::None,"held B cannot leak a second power on Q release");
+        blast.keyboard('B',false);
+        blast.keyboard('Q',true);blast.set_armed(false);blast.set_armed(true);
+        check(blast.keyboard('B',true)&&blast.take()==SandboxHotkeys::ForcePush,"old modifier cannot cross an equip boundary");
+        blast.keyboard('Q',false);blast.keyboard('B',false);auto bindings=KeyboardBindings::defaults();
+        bindings.keys[static_cast<unsigned>(KeyboardAction::Grab)]='B';blast.set_keyboard_bindings(bindings);
+        check(blast.keyboard('B',true)&&blast.take()==SandboxHotkeys::HoldRelease,"explicit bindings win over B");
+        blast.keyboard('B',false);bindings=KeyboardBindings::defaults();bindings.keys[static_cast<unsigned>(KeyboardAction::Push)]='Z';blast.set_keyboard_bindings(bindings);
+        check(!blast.keyboard('B',true)&&blast.take()==SandboxHotkeys::None,"remapped push respects user choice");
         SandboxHotkeys keys;check(!keys.keyboard(0x7a,true)&&keys.take()==SandboxHotkeys::None,"F11 passes through with powers holstered");keys.keyboard(0x7a,false);keys.set_armed(true);
         check(keys.keyboard(0x7a,true)&&keys.take()==SandboxHotkeys::ReticleTeleport,"F11 emits the equipped reticle action");keys.keyboard(0x7a,true);check(keys.take()==SandboxHotkeys::None,"held F11 cannot replay teleport");keys.keyboard(0x7a,false);
         SandboxHotkeys pad;pad.set_armed(true);SandboxHotkeys::PadButtons raw{};raw[0]=SandboxHotkeys::PadLB|SandboxHotkeys::PadY;const auto mask=pad.pads(raw);check(mask[0]==raw[0]&&pad.take()==SandboxHotkeys::ReticleTeleport,"LB plus Y is owned and routed to teleport before pull");pad.pads(raw);check(pad.take()==SandboxHotkeys::None,"held controller teleport chord cannot repeat");

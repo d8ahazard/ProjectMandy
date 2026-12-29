@@ -13,7 +13,7 @@ import sandbox_qualification
 def fixture():
     return dict(schema='ProjectMandy.NativePromptLabels', version=1, pid=42,
                 creation_filetime=123456789012345678, text_lookup_arity=4,
-                label_version=4, text_copy_version=1, labels=list(LABEL_KEYS))
+                label_version=5, text_copy_version=1, labels=list(LABEL_KEYS))
 
 
 class PromptQualificationTests(unittest.TestCase):
@@ -74,7 +74,7 @@ class PromptQualificationTests(unittest.TestCase):
             validate_marker(value, 42, 123456789012345678)
 
     def test_old_label_version(self):
-        for version in (1,2,3):
+        for version in (1,2,3,4):
             value=fixture();value["label_version"]=version
             with self.assertRaises(ValueError):validate_marker(value,42,123456789012345678)
 
@@ -87,9 +87,9 @@ class PromptQualificationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_marker(value, 42, 123456789012345678)
 
-    def test_force_slam_key_is_required(self):
-        self.assertEqual(len(LABEL_KEYS),17)
-        self.assertEqual(LABEL_KEYS[-1],0x71E00011)
+    def test_lightning_key_is_required(self):
+        self.assertEqual(len(LABEL_KEYS),18)
+        self.assertEqual(LABEL_KEYS[-1],0x71E00012)
         value=fixture();value["labels"].pop()
         with self.assertRaises(ValueError):validate_marker(value,42,123456789012345678)
 

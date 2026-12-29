@@ -159,6 +159,11 @@ struct FakeMemory {
 };
 template<class H> void run(H& heat){for(int i=0;i<10000&&heat.status().scanning;++i)heat.step(0);}
 void heat_records(){
+    {FakeMemory m(0x40000);m.put_record(0x2000,4);HeatRecords<FakeMemory> h(m,m.base,m.end());
+     check(h.request(HeatOp::Observe)==0,"read-only red-star observation begins");h.step(10000);
+     check(!h.status().scanning&&h.status().level==4&&m.swaps==0,"observe measures a tier without clearing or hiding it");
+     check(h.request(HeatOp::Clear)==0,"clear after observation");h.step(10000);
+     check(h.status().cleared==1&&h.status().level==0&&m.swaps==1,"one confirmed tier deletion after discovery");}
     {FakeMemory m(0x80000);const auto a=m.put_record(0x1000,3),b=m.put_record(0x41230,5);
         const auto decoy=m.base+0x60000;m.u32(decoy+kHeatTierOffset)=kHeatTiers[0];m.u32(decoy+kHeatTierOffset+4)=kHeatTierTag;  // tier and tag, but no record head
         HeatRecords<FakeMemory> h(m,m.base,m.end());

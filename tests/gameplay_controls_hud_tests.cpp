@@ -49,6 +49,10 @@ int main(){try{
   observed=expected;throws=true;{NativePromptContextScope scope(hooks,9);check(!scope);}check(leaves==5);throws=false;
   {NativePromptContextScope scope(hooks,9,expected);check(bool(scope));}check(leaves==6);
  }
+ {
+  constexpr auto dot=reticle_dot(.002f,.0036f);
+  check(dot.x+dot.width*.5f==.5f&&dot.y+dot.height*.5f==.5f);
+ }
  GameplayControlsHud s;
  check(gameplay_controls_hud(s).front().find("F2")!=std::string::npos);
  auto hints=gameplay_control_hints(s);check(hints.count==2);check(hints.controls()[0].key=="F2");
@@ -107,11 +111,78 @@ int main(){try{
  check(!unavailable.synchronize(owner,contract,wanted,true,true));check(!unavailable.visible());
  check(unavailable.clear(true));check(rejected_binding.deleted==1);
  auto invalid_type=contract;invalid_type.gameplay_type=32;PromptFixture bad_type;NativeGameplayPrompts invalid_prompt(bad_type);check(!invalid_prompt.synchronize(owner,invalid_type,wanted,true,true)&&bad_type.begun==0);
- using F=HintFlag;const auto profile=default_hint_profile();
+ using F=HintFlag;const auto profile=previous_hint_profile();
  const auto hash=[](std::string_view name){return static_cast<std::uint32_t>(engine_hash(name));};
  const auto bits=[](std::initializer_list<HintFlag> flags){std::uint32_t out{};for(const auto f:flags)out|=hint_bit(f);return out;};
- const auto pick=[&](std::initializer_list<HintFlag> flags,std::uint32_t qualified=0xffffffffu){return select_hints(profile,bits(flags),qualified,1).specs;};
+ {
+  const auto base=default_hint_profile();
+  auto old=profile;migrate_power_hints(old);check(hint_profile_text(base)==hint_profile_text(old));
+  auto own=profile;own.rows.front().enabled=false;migrate_power_hints(own);check(!own.rows.front().enabled);
+  const auto choose=[&](std::initializer_list<F> flags){return select_hints(base,bits(flags),~0u,1).specs;};
+  const auto floor=choose({F::Equipped});
+  check(floor.size()==4&&floor[0].label.key==0x71e00004&&floor[1].label.key==0x71e0000f&&
+        floor[2].label.key==0x71e00001&&floor[3].label.key==0x71e00012);
+  const auto air=choose({F::Equipped,F::Airborne,F::CanFly,F::DashReady});
+  const auto hover=choose({F::Equipped,F::Airborne,F::CanFly,F::DashReady,F::Flying});
+  check(air.size()==6&&std::equal(floor.begin(),floor.end(),air.begin()));
+  check(air[4].action==hash("INPUT_FRONTEND_LB")&&air[4].additional_actions[0]==hash("INPUT_FRONTEND_RB"));
+  check(air[5].action==hash("INPUT_FRONTEND_ACCEPT")&&air[5].label.key==0x71e0000c&&hover[5].label.key==0x71e0000d);
+  check(air[4].contextual_coexist&&!air[5].contextual_coexist);
+  check(!floor[2].contextual_coexist&&floor[2].independent_grip);
+  check(air[2].action==hash("INPUT_FRONTEND_Y")&&air[5].additional_actions[0]==0);
+  auto forged=air;forged[2].action=hash("INPUT_FRONTEND_X");
+  PromptFixture invalid_grip;NativeGameplayPrompts denied(invalid_grip);
+  check(!denied.synchronize(owner,contract,forged,true,true)&&invalid_grip.begun==0);
+  check(choose({F::Equipped,F::AimGrabbable,F::AimSurface,F::JumpReady})==floor);
+  for(unsigned m=0;m<(1u<<hint_flag_names.size());++m){
+   const auto all=select_hints(base,m,~0u,1).specs;
+   for(std::size_t j=0;j<all.size();++j)
+    check(std::none_of(all.begin(),all.begin()+j,[&](const auto& other){return other.action==all[j].action;}));
+   check(all.size()<=6&&std::count_if(all.begin(),all.end(),[](const auto& a){return a.contextual_coexist;})<=4);
+  }
+  PromptFixture native;NativeGameplayPrompts rows(native);
+  check(rows.synchronize(owner,contract,floor,true,true));
+  const auto initial=rows.registrations();
+  for(int tick=0;tick<50;++tick)check(rows.synchronize(owner,contract,tick%2?air:hover,true,true));
+  check(native.begun==6&&native.deleted==0);
+  check(rows.synchronize(owner,contract,floor,true,true)&&native.deleted==2);
+  for(unsigned j=0;j<4;++j)check(rows.registrations()[j].handle==initial[j].handle);
+  check(rows.clear(true)&&native.deleted==6);
+  const auto held=choose({F::Equipped,F::Holding,F::Airborne,F::Flying,F::DashReady});
+  check(held.size()==6&&held.front().label.key==0x71e00002);
+  check(held[4].action==hash("INPUT_FRONTEND_RDOWN")&&held[4].additional_actions[0]==0);
+  check(held.front().independent_grip&&held[4].contextual_coexist);
+  check(rows.synchronize(owner,contract,held,true,true)&&rows.owned_count()==6);
+  check(rows.clear(true));
+  const auto five=choose({F::Equipped,F::Airborne,F::Flying});
+  check(five.size()==5&&rows.synchronize(owner,contract,five,true,true));
+  const auto land=rows.registrations().back().handle;
+  native.reject_action=hash("INPUT_FRONTEND_RB");
+  check(rows.synchronize(owner,contract,hover,true,true)&&rows.owned_count()==5);
+  check(rows.registrations().back().handle==land&&native.handles[land]);
+  const auto rejected_calls=native.calls;
+  check(rows.synchronize(owner,contract,hover,true,true)&&native.calls==rejected_calls);
+  check(rows.clear(true)&&std::none_of(native.handles.begin(),native.handles.end(),[](auto p){return p.second;}));
+  std::string error;const auto parsed=parse_hint_profile(hint_profile_text(base),error);
+  check(parsed&&hint_profile_text(*parsed)==hint_profile_text(base));
+ }
+ // Retain coverage for installations where only earlier powers qualify.
+ const auto pick=[&](std::initializer_list<HintFlag> flags,std::uint32_t qualified=~power_binding_bit(PowerBindingId::Lightning)){return select_hints(profile,bits(flags),qualified,1).specs;};
  const auto row_of=[&](std::string_view id){for(std::size_t i=0;i<profile.rows.size();++i)if(profile.rows[i].id==id)return i;throw std::runtime_error("no hint row "+std::string(id));};
+ {
+  const auto row=row_of("lightning");
+  check(hint_buttons(profile.rows[row])=="B + LB"&&hint_label_name(profile.rows[row].label)=="Lightning strike");
+  for(const auto flags:{bits({F::Equipped}),bits({F::Equipped,F::AimSurface,F::AimGrabbable,F::JumpReady}),bits({F::Equipped,F::Airborne,F::DashReady})}){
+   const auto active=select_hints(profile,flags,0xffffffffu,1);
+   check(active.specs.size()==4&&std::count_if(active.specs.begin(),active.specs.end(),[&](const auto& spec){
+    return spec.label.key==0x71e00012&&spec.action==hash("INPUT_FRONTEND_CANCEL")&&spec.additional_actions[0]==hash("INPUT_FRONTEND_LB");
+   })==1);
+  }
+  auto legacy=profile;legacy.rows.erase(legacy.rows.begin()+row);
+  include_lightning_hint(legacy);check(legacy.rows.size()==profile.rows.size()&&legacy.rows[row].id=="lightning");
+  legacy.rows[row].enabled=false;include_lightning_hint(legacy);
+  check(legacy.rows.size()==profile.rows.size()&&!legacy.rows[row].enabled);
+ }
  // Grab and teleport appear only when the aim has something to act on.
  const auto powers=pick({F::Equipped,F::AimGrabbable,F::AimSurface});check(powers.size()==4);
  check(powers[0].action==hash("INPUT_FRONTEND_Y")&&powers[0].label.key==0x71e00001);
@@ -135,15 +206,15 @@ int main(){try{
  wide.options.one_per_button=true;const auto unique=select_hints(wide,bits({F::Equipped,F::Holding}),0xffffffffu,1);check(unique.specs.size()==5&&unique.reasons[row_of("pull")]=="button already shown by drop"&&unique.reasons[row_of("push")]=="button already shown by throw");
  const auto jump=pick({F::Equipped,F::JumpReady});check(jump.size()==4&&jump[0].action==hash("INPUT_JUMP")&&jump[0].label.key==0x71e00010&&jump[1].label.key==0x71e00004);
  const auto aimed_jump=pick({F::Equipped,F::JumpReady,F::AimGrabbable,F::AimSurface});check(aimed_jump.size()==4&&aimed_jump[2].label.key==0x71e00010);
- const auto refused=select_hints(profile,bits({F::Equipped,F::JumpReady}),0xffffffffu,1,{hash("INPUT_JUMP")});check(refused.specs.size()==3&&refused.reasons[row_of("jump")]=="the game refused this button");
+ const auto refused=select_hints(profile,bits({F::Equipped,F::JumpReady}),~power_binding_bit(PowerBindingId::Lightning),1,{hash("INPUT_JUMP")});check(refused.specs.size()==3&&refused.reasons[row_of("jump")]=="the game refused this button");
  // The hint file round-trips and refuses rows that would show a button the power does not use.
  std::string error;const auto parsed=parse_hint_profile(hint_profile_text(profile),error);check(parsed&&error.empty()&&parsed->rows.size()==profile.rows.size());
  for(std::size_t i=0;i<profile.rows.size();++i)check(parsed->rows[i].id==profile.rows[i].id&&parsed->rows[i].require==profile.rows[i].require&&parsed->rows[i].forbid==profile.rows[i].forbid&&parsed->rows[i].label==profile.rows[i].label&&parsed->rows[i].order==profile.rows[i].order);
  check(parsed->options.max_visible==6&&parsed->options.contextual_limit==4&&parsed->options.contextual&&parsed->options.poll_ms==150);
- auto raised=profile;raised.options.contextual_limit=6;const auto six=select_hints(raised,bits({F::Equipped,F::Holding}),0xffffffffu,1);check(six.specs.size()==6&&six.specs.back().contextual_coexist);
+ auto raised=profile;raised.options.contextual_limit=6;const auto six=select_hints(raised,bits({F::Equipped,F::Holding}),0xffffffffu,1);check(six.specs.size()==4&&six.specs.back().contextual_coexist);
  const auto limited=select_hints(profile,bits({F::Equipped,F::Holding}),0xffffffffu,1);check(limited.reasons[row_of("pull")]=="over the contextual limit of 4");
  check(!parse_hint_profile(R"({"hints":[{"action":"grab","input":"INPUT_JUMP"}]})",error)&&error.find("fires the power")!=std::string::npos);
- check(!parse_hint_profile(R"({"hints":[{"action":"fly"}]})",error)&&error.find("unknown action")!=std::string::npos);
+ check(!parse_hint_profile(R"({"hints":[{"action":"unbound"}]})",error)&&error.find("unknown action")!=std::string::npos);
  check(!parse_hint_profile(R"({"hints":[{"action":"grab","when":["aiming"]}]})",error)&&error.find("unknown condition")!=std::string::npos);
  check(!parse_hint_profile(R"({"hints":[{"action":"grab"},{"action":"grab"}]})",error)&&error.find("used twice")!=std::string::npos);
  check(!parse_hint_profile(R"({"hints":[{"action":"grab","label":"Grab it"}]})",error));
@@ -201,7 +272,7 @@ int main(){try{
  auto capacity_set=ordinary;while(capacity_set.size()<12)capacity_set.push_back({static_cast<std::uint32_t>(1000+capacity_set.size()),{0x71e0000b,1,true},{},false});check(complete_prompts.synchronize(owner,contract,capacity_set,true,true)&&complete_prompts.owned_count()==12);check(complete_prompts.clear(true)&&complete_fixture.deleted==16);
  auto too_many=capacity_set;too_many.push_back(ordinary.front());check(!complete_prompts.synchronize(owner,contract,too_many,true,true)&&complete_fixture.begun==16);
  auto five=holding;five.push_back({hash("INPUT_FRONTEND_CANCEL"),{0x71e00008,1,true},{},true});check(five.size()==5&&!complete_prompts.synchronize(owner,contract,five,true,true)&&complete_fixture.begun==16);
- complete_prompts.set_contextual_limit(6);check(complete_prompts.synchronize(owner,contract,five,true,true)&&complete_prompts.owned_count()==5);check(complete_prompts.clear(true));
+ complete_prompts.set_contextual_limit(6);check(!complete_prompts.synchronize(owner,contract,five,true,true)&&complete_prompts.owned_count()==0);check(complete_prompts.clear(true));
  const auto unavailable_hints=pick({F::Equipped,F::Holding},power_binding_bit(PowerBindingId::Unequip));check(unavailable_hints.size()==1&&unavailable_hints[0].label.key==0x71e00008);
  const auto background_animal=native_animal_availability(true,true,false);check(background_animal.hud&&!background_animal.physical_input);
  const auto foreground_animal=native_animal_availability(true,true,true);check(foreground_animal.hud&&foreground_animal.physical_input);

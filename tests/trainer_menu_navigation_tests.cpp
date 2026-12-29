@@ -21,7 +21,11 @@ void state_tests(){
     nav.route({MenuNavigation::Frame{"root"}});for(unsigned i=0;i<MenuNavigation::max_depth;++i)check(nav.open("child"+std::to_string(i)),"Finite stack level accepted");check(!nav.open("overflow"),"Stack overflow is rejected without losing its parent");
 }
 void trainer_tests(){
-    NoGame native;Trainer trainer(native);trainer.show(true);check(trainer.rows().size()==7,"Seven primary sections stay unchanged");
+    NoGame native;Trainer trainer(native);trainer.show(true);check(trainer.rows().size()==8,"Eight primary sections including Character behavior");
+    check(trainer.select("behavior")&&trainer.activate("behavior").ok&&trainer.activate("behavior.fun").ok,"Presets open from Character behavior");
+    check(trainer.breadcrumb_pages()==std::vector<std::string>{"root","behavior","behavior.fun"},"Behavior route owns the presets page");
+    trainer.back();trainer.back();
+    check(trainer.page()=="root"&&trainer.rows()[trainer.cursor()].id=="behavior","Return to Character behavior");
     check(trainer.select("weapons")&&trainer.activate("weapons").ok,"Root weapon section opens");check(trainer.select("armor")&&trainer.activate("armor").ok,"Body armor is a child page");
     trainer.select("armor.more");trainer.set_menu_viewport(1);check(trainer.activate("armor.more").ok,"Advanced armor opens one more level");
     check(trainer.breadcrumb_pages()==std::vector<std::string>{"root","weapons","armor","armor.more"}&&trainer.navigation_frames().back().page==trainer.page(),"Demand-read breadcrumbs reflect the actual shared stack");
@@ -49,7 +53,7 @@ void imported_page_tests(){
     check(trainer.set_page("vehicle.controls.doors")&&trainer.rows().size()==5,"vehicle door controls share one concise submenu");
     trainer.back();check(trainer.page()=="vehicle.controls","vehicle child retains actual parent");
     check(trainer.set_page("vehicle.controls.lights")&&trainer.rows().size()==9,"vehicle lighting controls have direct actions");
-    check(trainer.set_page("world.controls.population")&&trainer.rows().size()==10,"population has three values/toggles, area cheats and one explanation");
+    check(trainer.set_page("world.controls.population")&&trainer.rows().size()==9,"population keeps area controls, police spawning moved to Police behavior");
     check(!trainer.toggled("world.controls.traffic.enabled")&&!trainer.toggled("world.controls.peds.enabled"),"population overrides default off");
     check(native.calls==0,"imported menu browsing constructs no assets or calls game natives");
 }

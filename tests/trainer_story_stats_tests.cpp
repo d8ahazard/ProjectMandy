@@ -261,6 +261,8 @@ void pages(){
 }
 
 int main(){try{
+    check(Relationship::kGet==engine_hash("_0x90E741FD01D39097")&&CriminalProfile::kGetScore==engine_hash("_0xDBC5FD94E329B1B7")&&
+        TrainingLevels::kCharacterId==engine_hash("_0x0CDE8ACB5D22736D"),"unnamed native bindings use the registered engine name");
     criminal();relationship();training();pages();locks();mission_checks();weather_timer();
     std::cout<<checks<<" story-stat checks passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -25,13 +25,14 @@ public:
     std::uint32_t character{0xd058819fu},outfit{0x80000001u};int alias_mode{};bool accept_outfit{true},model_valid{true},model_loaded{true};
     std::uint64_t model{0x95460bfdb3907738ull};
     mandy::Entity persistent{0x9988776655443322ull,0x123456789abcdef0ull},reference_ped{};
-    bool preexisting_reference{true},persistent_valid{true},frozen{},damageable{true},defer_thaw{},ignore_health_write{},ignore_damage_write{};
+    bool preexisting_reference{true},persistent_valid{true},frozen{},damageable{true},invincible_masks_damage{},defer_thaw{},ignore_health_write{},ignore_damage_write{};
     std::uint32_t weather_prev{0x11111111u},weather_next{0x11111111u};bool weather_loaded{true},weather_frozen{};
     mandy::Entity vehicle{};std::vector<mandy::Entity> others;bool visible{true},hide_back{};int timecycle{-1},timecycle_next{7};
     bool available(std::string_view name)const override{return !missing.contains(std::string(name));}
     mandy::Slots call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
         calls.push_back({std::string(name),args});auto& a=calls.back().args;mandy::Slots s{};
         if(name=="PLAYER_PED_ID")std::memcpy(s.data(),&ped,sizeof(ped));
+        if(name=="SET_ENTITY_INVINCIBLE"&&a.at(2)&&invincible_masks_damage)damageable=false;
         if(name=="GET_ENTITY_CAN_BE_DAMAGED")s[0]=damageable;
         if(name=="SET_ENTITY_CAN_BE_DAMAGED"&&!ignore_damage_write)damageable=a.at(2)!=0;
         if(name=="GET_ENTITY_HEALTH")s[0]=static_cast<std::uint64_t>(health);
@@ -89,10 +90,10 @@ void attack_loadout_menu_tests(){
 }
 void model_tests(){
     Mock m;std::string request;int value{};mandy::Trainer t(m,[&](const std::string& op,int v){request=op;value=v;return mandy::ActionResult{true,"queued"};});
-    check(!t.open(),"default closed");check(t.page()=="root","root page");check(t.rows().size()==7,"Character combines player and appearance in seven primary categories");
-    check(t.rows()[0].id=="character"&&t.rows()[1].id=="wardrobe"&&t.rows()[6].id=="tools","stable focused primary routes");
+    check(!t.open(),"default closed");check(t.page()=="root","root page");check(t.rows().size()==8,"eight primary categories");
+    check(t.rows()[0].id=="character"&&t.rows()[1].id=="wardrobe"&&t.rows()[6].id=="behavior"&&t.rows()[6].label=="Character behavior"&&t.rows()[7].id=="tools","stable focused primary routes");
     check(t.activate("tools").ok&&t.activate("diagnostics").ok,"settings under Tools");t.back();check(t.page()=="tools.advanced","diagnostics returns to Tools / Advanced");t.back();check(t.page()=="tools","Advanced returns to Tools");t.set_page("root");
-    t.move(-1);check(t.cursor()==6,"wrap backwards");t.move(1);check(t.cursor()==0,"wrap forwards");
+    t.move(-1);check(t.cursor()==7,"wrap backwards");t.move(1);check(t.cursor()==0,"wrap forwards");
     check(!t.set_page("unknown"),"unknown page refused");check(t.activate("player").ok&&t.page()=="player","page activation");
     check(t.select("player.health"),"select number");t.adjust(1);check(t.number("player.health")==210,"adjust numeric");
     check(!t.set_number("player.health",-5),"negative health refused");check(!t.set_number("player.health",std::nan("")),"nan refused");
@@ -119,7 +120,9 @@ void model_tests(){
     check(t.activate("player.god").ok&&t.toggled("player.god"),"god enabled");t.activate("player.god");check(!t.toggled("player.god"),"god disabled");
     before=m.calls.size();t.held_tick();check(m.calls.size()==before,"inactive hold calls nothing");
     check(t.set_number("wanted.cap",3),"wanted setting");check(t.activate("wanted.apply").ok&&m.cap==3,"wanted cap readback");
-    t.activate("wanted.never");check(m.cap==0&&m.wanted==0,"never wanted applies");t.activate("wanted.never");check(m.cap==3,"previous cap restored exactly");
+    check(!t.activate("wanted.never").ok,"no immunity claim without player-specific natives");
+    t.update_classic_qualification({true,true,true,true,true,true,true,true,true});
+    check(t.activate("wanted.never").ok,"Never wanted activated");check(m.cap==3&&m.wanted==0,"never wanted clears only the player");t.activate("wanted.never");check(m.cap==3,"previous cap restored exactly");
     check(!t.activate("teleport.restore").ok,"experimental gate");check(m.count("SET_ENTITY_COORDS")==0,"blocked teleport makes no mutation");
     t.activate("settings.experimental");check(!t.activate("teleport.restore").ok,"no position refused");t.activate("teleport.save");
     t.set_number("teleport.x",100);t.set_number("teleport.y",200);t.set_number("teleport.z",300);
@@ -150,7 +153,7 @@ void character_menu_contract_tests(){
     mandy::Trainer menu(port,{},{},[&](const std::string& id){actions.push_back(id);return mandy::ActionResult{id!="replacement.preserve.vicki",id=="replacement.preserve.vicki"?"Preserving Vicki clothes is unqualified":"accepted"};});
     menu.activate("settings.experimental");menu.activate("character");
     const auto has=[&](const char* id){return std::any_of(menu.rows().begin(),menu.rows().end(),[&](const auto& row){return row.id==id;});};
-    check(menu.rows().size()==9&&menu.rows()[0].id=="character.models"&&menu.rows()[1].id=="character.body"&&has("character.health")&&has("character.movement")&&has("wanted")&&has("character.cheats")&&has("money")&&has("story")&&has("character_lab"),"Character presents Models first, then Body shape, Health, Movement, Wanted and Advanced");
+    check(menu.rows().size()==8&&menu.rows()[0].id=="character.models"&&menu.rows()[1].id=="character.body"&&has("character.health")&&has("character.movement")&&!has("wanted")&&has("character.cheats")&&has("money")&&has("story")&&has("character_lab"),"Character presents Models first, then Body shape, Health, Movement and Advanced");
     menu.activate("money");
     menu.show(true);
     check(menu.activate("money.custom").ok&&menu.editing_amount(),"Custom money editor opens from Money");
@@ -173,14 +176,15 @@ void character_menu_contract_tests(){
      const auto& progress=menu.rows("progress");
      check(std::none_of(progress.begin(),progress.end(),[](const auto& row){return row.id=="progress.stats";})&&std::any_of(progress.begin(),progress.end(),[](const auto& row){return row.id=="story";}),"Progress links the real story stats instead of the placeholder");}
     check(menu.activate("character.models").ok&&has("replacement.models")&&!has("replacement.model")&&has("mandy.autoreapply")&&!has("replacement.restoreoutfit"),"Models groups readable appearance selection and Keep selected look; legacy numeric selector stays hidden");
-    check(menu.activate("replacement.models").ok&&has("replacement.choose.mandy")&&has("replacement.choose.vicki")&&menu.page_title()=="Lucia appearance","native replacement picker contains named choices with no renderer-specific numeric names");
+    check(menu.activate("replacement.models").ok&&has("replacement.choose.mandy")&&has("replacement.choose.vicki")&&has("replacement.choose.lucia")&&menu.page_title()=="Lucia appearance","native replacement picker contains named choices with no renderer-specific numeric names");
     check(menu.activate("replacement.choose.mandy").ok&&actions.back()=="mandy.keepclothes","named Mandy picker preserves existing clothing-backed action semantics");
+    menu.activate("replacement.choose.lucia");check(actions.back()=="replacement.choose.lucia","direct Lucia return bypasses the binary replacement selector");
     const auto alias_count=actions.size();check(!menu.activate("replacement.choose.vicki").ok&&actions.size()==alias_count+1&&actions.back()=="replacement.preserve.vicki","named Vicki picker retains exact supported-backend failure without fallback");
-    menu.activate("wardrobe");check(has("replacement.restoreoutfit"),"Restore Original Outfit is available under Wardrobe");menu.activate("character");
+    menu.activate("wardrobe");check(!has("replacement.restoreoutfit"),"Retired original outfit action is hidden under Wardrobe");menu.activate("character");
     check(!has("mandy.preview")&&!has("replacement.vicki")&&!has("replacement.off")&&!has("replacement.resolve")&&!has("mandy.persiststatus"),"Duplicate direct model/routing/details actions are hidden from Character");
     check(menu.set_number("replacement.model",0)&&menu.activate("replacement.model").ok&&actions.back()=="mandy.keepclothes","Default Mandy selection requests the source-backed preserving-clothes path");
     const auto count=actions.size();check(menu.set_number("replacement.model",1)&&!menu.activate("replacement.model").ok&&actions.size()==count+1&&actions.back()=="replacement.preserve.vicki","Unqualified Vicki preserves failure without silent Mandy or full-outfit fallback");
-    check(menu.activate("replacement.restoreoutfit").ok&&actions.back()=="replacement.restoreoutfit","Restore Original Outfit has its own captured-outfit route");
+    {const auto prior=actions.size();check(!menu.activate("replacement.restoreoutfit").ok&&actions.size()==prior,"Retired original outfit cannot dispatch through a saved command");}
     check(menu.activate("replacement.off").ok&&actions.back()=="replacement.off","Hidden legacy resolver-off transport ID remains accepted");
     check(menu.activate("mandy.preview").ok&&actions.back()=="mandy.preview","Hidden legacy Mandy transport ID is preserved");
     check(port.calls.empty(),"Selecting menu actions alone does not perform native mutations in the model layer");
@@ -243,6 +247,7 @@ void npc_wardrobe_gate_tests(){
     check(m.calls.empty()&&!t.model_rebuild_lab(),"NPC UI forwarding never changes player models or grants model-rebuild permission");
     forwarded.clear();check(!t.activate("outfit.wear.colossus").ok&&forwarded.empty(),"costume rows need experimental consent");
     t.activate("settings.experimental");check(t.activate("outfit.wear.colossus").ok&&forwarded==std::vector<std::string>{"outfit.wear.colossus"}&&m.calls.empty(),"costume rows forward the exact preset ID to the live clothing backend");
+    check(t.activate("outfit.wear.colossus_light").ok&&forwarded.back()=="outfit.wear.colossus_light","light suit has its own explicit action");
     Mock missing;mandy::Trainer no_backend(missing);no_backend.set_npc_wardrobe_lab(true);no_backend.activate("settings.experimental");check(!no_backend.activate("jason.npc.clear").ok&&missing.calls.empty(),"absent NPC backend is unavailable without guessed native calls");
 }
 void skin_tests(){
@@ -518,6 +523,7 @@ void runtime_control_tests(){
     native.weather_loaded=false;
     check(!trainer.activate("world.weather.type.am_fog").ok,"a weather type the game did not take is reported as not taken");
     check(trainer.activate("player.repair").ok&&native.count("CLEAR_PED_BLOOD_DAMAGE")==1,"blood cleanup uses current full-width player handle");
+    native.invincible_masks_damage=true;
     check(trainer.activate("player.god").ok&&!native.damageable,"invincibility also suppresses physical damage through qualified flag setter");
     check(trainer.activate("player.god").ok&&native.damageable,"disabling restores captured can-be-damaged value");
     native.damageable=false;trainer.activate("player.god");trainer.activate("player.god");
@@ -572,6 +578,26 @@ void classic_cheat_tests(){
     trainer.set_number("player.runspeed",1);tick(600);check(last("SET_PED_MOVE_RATE_OVERRIDE")==Args{native.ped.lo,native.ped.hi,fslot(1.f)},"run speed back at 1 restores the normal rate");
     const auto rates=native.count("SET_PED_MOVE_RATE_OVERRIDE");tick(600);check(native.count("SET_PED_MOVE_RATE_OVERRIDE")==rates,"normal run speed is not re-sent");
 
+    // Never wanted must work before the slow refresh and survive handoff.
+    native.wanted=3;const auto initial_cap=native.cap;
+    check(trainer.activate("wanted.never").ok&&!native.wanted&&native.cap==initial_cap,"protect only the player");
+    check(last("_SET_DISABLE_PLAYER_WANTED_LEVEL")==Args{native.ped.lo,native.ped.hi,1}&&
+          last("SET_POLICE_IGNORE_PLAYER")==Args{native.ped.lo,native.ped.hi,1},"suppression and ignore enabled together");
+    const auto suppressions=native.count("_SET_DISABLE_PLAYER_WANTED_LEVEL");
+    const auto player_clears=native.count("CLEAR_PLAYER_WANTED_LEVEL");
+    tick(16);tick(16);tick(16);
+    check(native.count("_SET_DISABLE_PLAYER_WANTED_LEVEL")==suppressions+3&&native.count("CLEAR_PLAYER_WANTED_LEVEL")==player_clears,
+          "assert suppression every tick without repeatedly clearing zero stars");
+    native.wanted=1;tick(16);check(!native.wanted,"clear residual player star on next script tick");
+    const auto previous=native.ped;native.others.push_back(previous);native.ped={56,88};tick(16);
+    check(last("_SET_DISABLE_PLAYER_WANTED_LEVEL")==Args{56,88,1}&&last("SET_POLICE_IGNORE_PLAYER")==Args{56,88,1},"handoff covered immediately");
+    check(std::any_of(native.calls.begin(),native.calls.end(),[&](const Call& c){return c.name=="_SET_DISABLE_PLAYER_WANTED_LEVEL"&&c.args==Args{previous.lo,previous.hi,0};}),"previous player released");
+    check(trainer.activate("player.policeignore").ok&&trainer.activate("wanted.never").ok&&
+        last("SET_POLICE_IGNORE_PLAYER")==Args{56,88,1}&&last("_SET_DISABLE_PLAYER_WANTED_LEVEL")==Args{56,88,0},"manual ignore survives");
+    trainer.activate("wanted.never");trainer.activate("player.policeignore");
+    check(last("SET_POLICE_IGNORE_PLAYER")==Args{56,88,1},"manual off cannot drop protection");
+    trainer.activate("wanted.never");check(last("SET_POLICE_IGNORE_PLAYER")==Args{56,88,0},"last owner releases ignore");
+    native.ped=previous;native.others.clear();tick(600);
     // Wanted lock
     native.wanted=2;check(trainer.activate("wanted.lock").ok&&trainer.classic().locked_wanted()==2,"wanted lock captures the current level");
     check(!trainer.activate("wanted.never").ok,"wanted lock and never wanted are exclusive");
@@ -642,7 +668,7 @@ void character_model_scope_tests(){
     Mock native;mandy::Trainer menu(native);menu.activate("settings.experimental");
     native.character=0x072b3ff4;menu.advance(1);menu.set_page("character.models");
     check(!menu.select("replacement.models")&&!menu.select("mandy.autoreapply")&&menu.select("player.model.restore"),"Jason hides Lucia appearance controls but retains generic model restoration");
-    check(!menu.activate("replacement.models").ok&&!menu.activate("mandy.autoreapply").ok,"hidden Lucia controls cannot be re-enabled through stable action IDs on Jason");
+    check(!menu.activate("replacement.models").ok&&!menu.activate("replacement.choose.lucia").ok&&!menu.activate("mandy.autoreapply").ok,"hidden Lucia controls cannot be re-enabled through stable action IDs on Jason");
     native.character=0xd058819f;menu.advance(501);menu.set_page("character.models");
     check(menu.select("replacement.models")&&menu.select("mandy.autoreapply"),"returning to logical Lucia restores her appearance routes");
     check(menu.activate("replacement.models").ok&&menu.select("replacement.choose.vicki"),"Lucia can navigate to the nested picker before handoff");
@@ -774,12 +800,16 @@ void telekinesis_menu_contract_tests(){
     menu.configure_powers([&](){++blasts;return ActionResult{true,"One test pulse queued"};},[]{return std::string{};},[&]{return jumping;},[&](bool on){jumping=on;return ActionResult{true,on?"Jump enabled":"Jump off"};},[]{return std::string{};});
     check(menu.set_page("character.movement")&&menu.activate("sandbox.telekinesis").ok&&menu.page_title()=="Telekinesis","telekinesis opens in Character movement and powers");
     const auto row=[&](std::string_view id)->const Row*{for(const auto& r:menu.rows())if(r.id==id)return &r;return nullptr;};
-    check(menu.rows().size()==15&&row("sandbox.gestures")&&row("sandbox.blast")&&row("sandbox.slam")&&row("sandbox.slam")->label=="Force slam","one ordinary Force slam action joins the stable Telekinesis hierarchy");
+    check(menu.rows().size()==16&&row("sandbox.lightning")&&row("sandbox.gestures")&&row("sandbox.blast")&&row("sandbox.slam")&&row("sandbox.slam")->label=="Force slam","one ordinary Force slam action joins the stable Telekinesis hierarchy");
     {check(menu.activate("sandbox.gestures").ok&&menu.page_title()=="Power gestures","power gestures open under Telekinesis");check(menu.toggled("gesture.enabled")&&menu.number("gesture.ms")==450&&row("gesture.test")&&row("gesture.mode"),"power gestures default on with tunable timing");
      check(!menu.activate("gesture.test").ok,"the gesture test reports unavailable without a plugin hook");
      bool slam=false;menu.configure_gesture_test([&](bool s){slam=s;return ActionResult{true,"played"};});check(menu.activate("gesture.test_slam").ok&&slam,"the slam test reaches the plugin hook");
      check(menu.activate("gesture.enabled").ok&&!menu.toggled("gesture.enabled"),"gestures switch off from the menu");menu.activate("gesture.enabled");menu.back();}
     check(row("sandbox.hints")&&row("sandbox.hints")->kind==Kind::Page&&row("sandbox.keyboard"),"control hints and keyboard pages sit under Telekinesis");
+    unsigned strikes{};
+    check(!menu.activate("sandbox.lightning").ok,"unconfigured lightning never dispatches");
+    menu.configure_lightning([&]{++strikes;return ActionResult{true,"Checking lightning aim"};},[]{return std::string{};});
+    check(!menu.activate("sandbox.lightning").ok&&!strikes,"lightning requires experimental opt-in");
     check(!menu.activate("sandbox.slam").ok&&slams==0,"unconfigured slam never dispatches");
     menu.configure_force_slam([&]{++slams;return ActionResult{true,"One slam queued"};},[&]{return slam_blocker;});
     check(!menu.activate("sandbox.slam").ok&&slams==0,"slam requires explicit experimental opt-in");
@@ -792,12 +822,15 @@ void telekinesis_menu_contract_tests(){
     check(menu.set_number("sandbox.distance",150)&&controller.hold_distance()==150.f,"F4 preserves long-range hold distances instead of snapping them to40metres");
     check(!menu.activate("sandbox.hold").ok&&!port.held,"starting telekinesis still requires experimental permission");
     menu.activate("settings.experimental");menu.advance(100);
+    check(menu.activate("sandbox.lightning").ok&&strikes==1&&menu.last()=="Checking lightning aim","one menu action starts a single lightning request");
     slam_blocker="Finish the current slam first";
     check(!menu.activate("sandbox.slam").ok&&slams==0&&menu.last()==slam_blocker,"slam callback blocker refuses without a second intent");
     slam_blocker.clear();menu.set_appearance_busy(true);
     check(!menu.activate("sandbox.slam").ok&&slams==0,"slam respects current player-operation exclusion");menu.set_appearance_busy(false);
     check(menu.activate("sandbox.slam").ok&&slams==1&&menu.last()=="One slam queued","stable slam action invokes its callback once and publishes one result");
-    check(menu.activate("sandbox.blast").ok&&blasts==1&&menu.last()=="One test pulse queued","force blast submits once through the shared menu action and updates its footer");
+    menu.set_appearance_busy(true);check(!menu.activate("sandbox.blast").ok&&!blasts,"clothing in progress still excludes blast");
+    menu.set_appearance_busy(true,true);
+    check(menu.activate("sandbox.blast").ok&&blasts==1&&menu.last()=="One test pulse queued","force blast submits once after clothing timeout and updates its footer");menu.set_appearance_busy(false);
     check(menu.activate("player.super_jump").ok&&jumping&&menu.toggled("player.super_jump"),"normal-jump boost exposes the authoritative enabled state");
     check(menu.activate("sandbox.hold").ok&&port.held&&armed,"stable automation grab action arms the input mode and starts the controller");
     controller.advance(116);controller.hold_distance(12.25f);
@@ -850,6 +883,47 @@ void powers_menu_integration_tests(){
         Mock native;mandy::Trainer wanted(native);check(wanted.set_page("wanted"),"wanted controls have one stable menu route");
         const auto find=[&](std::string_view id)->const mandy::Row*{for(const auto& row:wanted.rows())if(row.id==id)return &row;return nullptr;};
         check(find("wanted.current")&&find("wanted.current")->label=="Current wanted level"&&find("wanted.level")&&find("wanted.set")&&find("wanted.cap"),"actual current level, desired level, Apply and maximum cap are distinct controls");
+        check(find("wanted.transfer")&&find("wanted.transfer")->label=="Transfer Heat","transfer on standard Wanted page");
+        wanted.back();check(wanted.page()=="behavior"&&find("npc")&&find("behavior.fun")&&find("behavior.police"),"shared behavior menu");
+        check(wanted.activate("behavior.police").ok&&find("npc.offduty")&&find("player.policeignore")&&find("world.nocops")&&find("wanted.responders")&&find("wanted.patrol"),"police controls together");
+        check(!wanted.activate("wanted.responders").ok,"group action needs qualification");
+        check(wanted.set_page("behavior.fun")&&find("npc.riot")&&find("npc.mutiny")&&find("npc.manhunt"),"presets together");
+        int marks=0;
+        unsigned stars=0;bool patrol=false;
+        wanted.configure_mark_npc([&](unsigned level,bool filter){stars=level;patrol=filter;++marks;return mandy::ActionResult{true,"NPC requested"};});
+        check(find("wanted.mark")&&wanted.activate("wanted.mark").ok&&marks==1&&stars==1&&!patrol,"separate NPC incident can be requested without player heat");
+        check(find("wanted.five")&&wanted.activate("wanted.five").ok&&marks==2&&stars==5&&!patrol,"five star ambient NPC");
+        check(wanted.activate("wanted.patrol").ok&&marks==3&&stars==5&&patrol,"one patrol model only");
+        int batch=0;
+        wanted.configure_mark_responders([&](bool nearby){batch+=nearby?10:1;return mandy::ActionResult{true,"Started"};});
+        check(wanted.activate("wanted.responders").ok&&batch==1&&marks==3,"group command has a separate handler");
+        check(wanted.activate("wanted.nearby").ok&&batch==11,"one nearby report pass");
+        wanted.configure_conflict([&](bool suspects,bool rogue){batch+=rogue?10000:suspects?100:1000;return mandy::ActionResult{true,"Fight"};});
+        check(wanted.activate("wanted.crossfire").ok&&batch==1011,"responder pairs");
+        check(wanted.activate("wanted.resist").ok&&batch==1111,"wanted NPC versus responder");
+        check(wanted.activate("wanted.rogue").ok&&batch==11111,"split responders");
+        check(wanted.set_page("npc")&&find("npc.stop"),"NPC menu reachable");
+        int issued=0;
+        wanted.configure_npc_control([&](std::string_view action,unsigned scope,unsigned level,unsigned aggression){
+            check(action=="npc.both"&&scope==2&&level==3&&aggression==1,"NPC controls independent");
+            ++issued;return mandy::ActionResult{true,"queued"};
+        });
+        wanted.set_number("npc.scope",2);wanted.set_number("npc.stars",3);wanted.set_number("npc.intensity",1);
+        check(wanted.activate("npc.both").ok&&issued==1&&wanted.set_page("wanted"),"issue one combined command");
+        wanted.back();wanted.back();check(wanted.page()=="root"&&wanted.rows()[wanted.cursor()].id=="behavior","Back selects Character behavior");
+        check(wanted.activate("behavior").ok&&wanted.activate("npc").ok,"root to NPC controls");
+        wanted.back();check(wanted.page()=="behavior"&&wanted.rows()[wanted.cursor()].id=="npc","NPC Back preserves selection");
+        std::vector<std::string> calls;
+        wanted.configure_npc_control([&](std::string_view action,unsigned scope,unsigned level,unsigned aggression){
+            check(level==5&&aggression==2,"preset fixes level and aggression");
+            calls.push_back(std::string(action)+std::to_string(scope));return mandy::ActionResult{true,"issued"};
+        });
+        for(auto id:{"npc.riot","npc.manhunt","npc.mutiny","npc.offduty"})check(wanted.activate(id).ok,"preset dispatch");
+        check(calls==std::vector<std::string>{"npc.attack1","npc.both1","npc.both2","npc.retire2"}&&wanted.number("npc.stars")==3&&wanted.number("npc.intensity")==1,"presets keep custom selections");
+        wanted.set_page("wanted");
+        int transfers=0;
+        wanted.configure_transfer_heat([&]{++transfers;return mandy::ActionResult{true,"Checking pursuit"};});
+        check(wanted.activate("wanted.transfer").ok&&transfers==1,"one menu activation submits once");
         check(!wanted.activate("wanted.set").ok,"unconfigured explicit wanted setter is unavailable rather than a successful no-op");
         unsigned requests{},desired=99;std::optional<unsigned> observed=2;std::string blocked;
         wanted.configure_wanted_level([&](unsigned value){++requests;desired=value;return mandy::ActionResult{true,"Wanted request queued once"};},[&]{return observed;},[&]{return blocked;});
@@ -956,11 +1030,12 @@ mandy::json::Value::Array review_menu_tree(mandy::Trainer& trainer){
 void whole_menu_presentation_tests(){
     check(mandy::suggested_model_favorite({"ped","Wolf",0x123456789ABC1001ull,"Animals / Mammals"}),"wolf labels receive an initial favorite suggestion without an embedded model key");
     check(mandy::suggested_model_favorite({"ped","Skunk Ape",0x123456789ABC1002ull,"Animals / Special creatures"}),"Bigfoot folklore labels can be suggested using local metadata only");
-    Mock port;mandy::Trainer menu(port);const auto pages=review_menu_tree(menu);check(pages.size()>40,"all seven primary menu trees are walked");check(port.calls.empty(),"browsing every menu invokes no gameplay natives");
+    Mock port;mandy::Trainer menu(port);const auto pages=review_menu_tree(menu);check(pages.size()>40,"all eight primary menu trees are walked");check(port.calls.empty(),"browsing every menu invokes no gameplay natives");
     menu.set_page("character");check(menu.rows().front().id=="character.models","animal and model controls come first");menu.activate("character.models");check(menu.rows().front().id=="character.playas","animal browser is the first model control");
     menu.set_page("tools");check(!menu.select("tools.live_tests")&&!menu.select("diagnostics")&&!menu.select("progress"),"research and diagnostics stay under Tools Advanced");
     std::set<std::string> preserved;for(const auto& [page,rows]:menu.menu_pages()){(void)page;for(const auto& row:rows)preserved.insert(row.id);}
     for(const auto* id:{"teleport.read","vehicle.item","vehicle.spawn","weapons.giveall","mandy.skin","save.apply"})check(preserved.contains(id),"legacy action ID remains available after regrouping");
+    menu.set_page("weapons.manual");check(!menu.activate("weapons.giveall").ok&&port.calls.empty(),"bulk action cannot queue inventory drops");
     menu.set_page("weapons.controls");check(menu.select("weapons.unlimitedammo")&&menu.select("weapons.clip"),"both ammunition cheats survive presentation regrouping");
     menu.load_feature_catalogue(R"({"version":1,"build":1794606036,"entries":[{"kind":"weapon","key":"0x11111111","label":"zebra","category":"Rifles","source":"fixture"},{"kind":"weapon","key":"0x22222222","label":"Alpha","category":"Rifles","source":"fixture"}]})");
     menu.set_page("weapons.catalog.0");check(menu.rows().size()==2&&menu.rows()[0].label=="Alpha"&&menu.rows()[1].label=="zebra","indexed equipment is alphabetized case-insensitively");menu.set_page("weapons.controls");check(menu.select("weapons.unlimitedammo"),"catalog refresh preserves grouped cheats");
@@ -985,7 +1060,7 @@ void public_presentation_tests(){
     Mock native;mandy::Trainer trainer(native,{},{});trainer.hide_developer_controls();
     check(trainer.set_page("tools"),"Public Tools opens");
     for(const auto& row:trainer.rows())check(row.id!="tools.advanced"&&!row.id.starts_with("tools.live_tests")&&row.id!="diagnostics","Public Tools hides development routes");
-    check(trainer.set_page("root")&&trainer.rows().size()==7,"Public trainer retains seven ordinary sections");
+    check(trainer.set_page("root")&&trainer.rows().size()==8,"Public trainer retains eight ordinary sections");
     check(trainer.set_page("weapons.advanced"),"Advanced recovery remains callable");
     for(const auto& row:trainer.rows())check(row.id!="weapons.validation"&&row.id!="weapons.manual","Public weapons omit audit/manual research controls");
     check(native.calls.empty(),"Hiding developer UI invokes no gameplay actions");

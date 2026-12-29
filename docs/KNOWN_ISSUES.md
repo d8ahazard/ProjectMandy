@@ -23,11 +23,20 @@ proof that a particular model, item or scene works.
   vehicles and absent physics can refuse selection. Reticle color is a status cue.
 - **Powers:** blast samples are bounded. A submitted impulse is not observed
   motion. Jump, dash, steering and hop are separate.
-- **Neo flight:** tested on open ground and over the beach and town. Flight
-  passes through thin obstacles when the game places you past them; when the
-  world blocks you by more than 5 m it continues from where you are. The pose is
-  the game's falling animation; a dedicated flying pose and hand effects are not
-  available yet.
+- **Neo flight** is experimental. With powers equipped, hold Space or A to
+  climb, then release to coast. A single tap in the air dashes after the
+  300 ms double-tap window. Double tap to fly or drop. Release the movement
+  controls to hover. Reticle targeting brakes the mover and a successful
+  teleport hands movement back to travel. Mode 3 leans and banks the body
+  and requests trailing hand positions. Arm gestures and grabs take priority.
+  Mode 4 is the default. It levels the torso at rest, keeps heading and trailing hands, and limits tilt in motion. Mode 3 retains full lean but the motor can snap upright. Hover floats 6 cm either side
+  of a fixed height. Aiming pauses the vertical motion. The approach levels
+  the body and limits descent with measured clearance before releasing it
+  to game gravity. Verify the transitions over slopes and roofs in game.
+  Mode 1 keeps placement without the lean. Mode 2 requests the existing
+  skydive task. No standalone jetpack clip or per-bone lock is verified.
+  Check shoulder, neck, arm and leg alignment in game. Obstruction braking
+  reacts to lost motion and cannot guarantee collision against thin objects.
 - **High jump:** during a jump the game's animation ignores upward speed, so real
   super jump height comes from moving the player up while the jump is held.
   The script host occasionally abandons one of those moves (logged as a faulted

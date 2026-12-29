@@ -9,10 +9,43 @@
 #include <string>
 namespace mandy {
 struct PowerCrimeProfile {std::uint64_t process{};bool verified{},never_wanted{};};
+// Each distinct use contributes at most once, regardless of crowd size.
+// Charge dissipates with time. Never carry it through an actor or session change.
+class PowerSuspicion {
+    Entity player_{};std::uint64_t model_{},session_{},last_{},first_{},raised_{};
+    bool primed_{},cooling_{};
+public:
+    void clear(){*this={};}
+    bool observe(Entity e,std::uint64_t model,std::uint64_t session,std::uint64_t id,std::uint64_t now){
+        if(!session||!id||!e||!model)return false;
+        if(session!=session_||model!=model_||e.lo!=player_.lo||e.hi!=player_.hi){
+            clear();player_=e;session_=session;model_=model;
+        }
+        if(id<=last_)return false;
+        last_=id;
+        if(cooling_&&now-raised_<12000)return false;
+        if(!primed_||now-first_>30000){primed_=true;first_=now;return false;}
+        primed_=false;cooling_=true;raised_=now;return true;
+    }
+};
 class PowerCrime {
 public:
     PowerCrime(NativePort& port,std::function<PowerCrimeProfile()> profile):port_(port),profile_(std::move(profile)){}
     bool active()const{return active_;}
+    void reset_suspicion(){suspicion_.clear();}
+    // Called only after a confirmed submission to a revalidated actor or vehicle.
+    bool effect(std::uint64_t pulse,std::uint64_t now){
+        try{
+            const auto q=profile_?profile_():PowerCrimeProfile{};
+            if(!q.verified||!q.process||q.never_wanted){reset_suspicion();return false;}
+            if(active_||!port_.checked_calls_available())return false;
+            const auto who=read("PLAYER_PED_ID",{});if(!who)return false;
+            const auto actor=slot_value<Entity>(*who);if(!actor||!exists(actor))return false;
+            const auto model=read("GET_ENTITY_MODEL",{actor.lo,actor.hi});
+            if(!model||!suspicion_.observe(actor,(*model)[0],q.process,pulse,now))return false;
+            return submit(pulse,1,now);
+        }catch(...){return false;}
+    }
     bool verified()const{return verified_;}
     unsigned requested_level()const{return requested_;}
     unsigned observed_level()const{return observed_;}
@@ -39,6 +72,7 @@ public:
     // unchanged and cannot be faked to manufacture a six-star pulse.
     bool request_level(std::uint64_t id,unsigned desired,std::uint64_t now){
         if(desired>6){message_="Choose wanted level 0 through 6";return false;}
+        reset_suspicion();
         return begin(id,0,desired,now);
     }
 private:
@@ -65,13 +99,14 @@ private:
             if(!clearing_&&!(*cap)[0]){message_="Wanted limit is zero; no escalation requested";return false;}
             // Product severity policy inside the original bounded 1..6 level
             // contract. Never modify the game's global wanted cap.
-            requested_=clearing_?0:std::min<unsigned>(desired?*desired:affected>=10?4u:affected>=4?3u:2u,static_cast<unsigned>((*cap)[0]));
+            requested_=clearing_?0:std::min<unsigned>(desired?*desired:std::min(4u,observed_+1),static_cast<unsigned>((*cap)[0]));
             if(!clearing_&&observed_>=requested_){message_="Existing wanted level already meets the response; no change";return false;}
             if(!same_player())return unavailable();
             const auto latest=read("GET_PLAYER_WANTED_LEVEL",{actor_.lo,actor_.hi}),latest_cap=read("GET_MAX_WANTED_LEVEL",{});
             if(!latest||!latest_cap||(*latest)[0]>6||(*latest_cap)[0]>6)return unavailable();
             if(!clearing_&&!(*latest_cap)[0]){message_="Wanted limit changed to zero; no escalation requested";return false;}
             requested_=std::min(requested_,static_cast<unsigned>((*latest_cap)[0]));observed_=static_cast<unsigned>((*latest)[0]);
+            if(!desired)requested_=std::min(requested_,observed_+1);
             if(!clearing_&&observed_>=requested_){message_="Existing wanted level already meets the response; no change";return false;}
             active_=true;agreements_=0;next_=now+100;deadline_=now+3000;
             const auto result=clearing_?port_.checked_call("CLEAR_PLAYER_WANTED_LEVEL",{actor_.lo,actor_.hi}):port_.checked_call("VI_RAISE_PLAYER_WANTED_LEVEL",{actor_.lo,actor_.hi,requested_});
@@ -95,6 +130,7 @@ public:
         }catch(...){agreements_=0;if(now>=deadline_){active_=false;message_="Wanted readback unavailable; no request repeated";}}
     }
 private:
+    PowerSuspicion suspicion_{};
     NativePort& port_;std::function<PowerCrimeProfile()> profile_;Entity actor_{};
     std::uint64_t process_{},model_{},last_pulse_{},last_level_{},request_id_{},next_{},deadline_{},observe_at_{};
     unsigned requested_{},observed_{},agreements_{},agreement_level_{};bool active_{},verified_{},explicit_level_{},clearing_{};std::optional<unsigned> current_level_;

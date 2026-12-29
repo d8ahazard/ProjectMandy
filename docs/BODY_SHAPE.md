@@ -16,7 +16,25 @@ patch game code and rewrite the skeleton from game threads, which this project's
 read-before-write, read-back safety model does not cover. Without the standing
 fix, large body sizes may bend the knees.
 
-Status: CPU-tested with fakes only. Not tested in the game.
+Use **Character > Models & animals > Lucia appearance > Restore Lucia** to
+return from Mandy or Vicki with current clothes. This disables Keep selected
+look. After an animal or NPC transformation, **Restore original model**
+returns to the captured lead while the original body remains available.
+
+Per-part values are additive. Each point changes the control by 0.01.
+Individual and group sliders run from -100% to +400%. The trainer and host
+limit the resulting control to -0.5 through 4.0. With a baseline of 0.2,
++380 and +400 both reach 4.0. This is a control value, not a guarantee of
+four times the physical dimensions. Overall size uses a
+multiplier with a ceiling of 1.25. These are local implementation limits.
+
+On model change the trainer releases its own confirmed writes, keeps slider
+choices and measures the new baseline. A transient control refusal during
+the first second can retry up to three times with fresh reads. A fault still
+disables writes. Reset clears the current lead's choices.
+
+Live tests on copied saves exercised the Lucia, Vicki and Mandy paths and an
+animal return to Lucia. Jason-specific return and story coverage remain open.
 
 ## Credits
 

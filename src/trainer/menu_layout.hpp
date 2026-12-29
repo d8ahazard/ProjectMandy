@@ -8,6 +8,9 @@ struct MenuLayout {
     static constexpr float default_x=.175f,default_y=.01f;
     float x{default_x},y{default_y};
     static constexpr float width=.40f,max_height=.665f;
+    // Temporary wardrobe dock. Never overwrite the normal F4 position.
+    static constexpr float wardrobe_width=.30f;
+    static constexpr float dock(bool left){return left?.012f:1.f-wardrobe_width-.012f;}
     void reset(){x=default_x;y=default_y;}
     bool load(const json::Value& value){
         const auto* schema=value.get("schema"),*a=value.get("x"),*b=value.get("y");

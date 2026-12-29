@@ -93,7 +93,7 @@ def poll(state, request_id, action, value='', timeout=0):
 
 def call(state, action, value='', *, number=None, timeout=10, request_id=None, expected_actor=None):
     """Submit once using an exclusive atomic publish, then follow the same ID."""
-    if action not in ('open','close','page','select','activate','up','down','left','right','back','status','set'):
+    if action not in ('open','close','page','select','activate','up','down','left','right','back','status','set','search'):
         raise ValueError('Unsupported menu action')
     home = _owned_home(state)
     request_id = request_id or uuid.uuid4().hex
@@ -128,7 +128,7 @@ def call(state, action, value='', *, number=None, timeout=10, request_id=None, e
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=('open','close','page','select','activate','up','down','left','right','back','status','set'))
+    parser.add_argument('action',choices=('open','close','page','select','activate','up','down','left','right','back','status','set','search'))
     parser.add_argument('value',nargs='?',default='')
     parser.add_argument('--number',type=float)
     parser.add_argument('--state',default=str(PRIVATE/'latest.json'))

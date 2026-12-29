@@ -77,6 +77,8 @@ int main(){try{
     check(input.take(2150)==mandy::MenuLayoutReset,"Shift+Home resets layout without accepting a menu action");
     input.keyboard(0x10,false,2160);input.keyboard(0x24,false,2161);input.show(false,2170);
     check(!input.blocks_game(2400),"releasing modifier before Home cannot leave input captured");
+    check(mandy::MenuLayout::dock(true)+mandy::MenuLayout::wardrobe_width<.32f&&
+          mandy::MenuLayout::dock(false)>.68f,"wardrobe docks leave the character clear");
     mandy::MenuLayout layout;layout.move(1000,1000);
     check(layout.x+layout.width<1.f&&layout.y+layout.max_height<1.f,"pane stays completely on screen");
     const auto saved=mandy::json::dump(layout.save());mandy::MenuLayout restored;

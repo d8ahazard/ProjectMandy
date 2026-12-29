@@ -10,6 +10,8 @@
 
 namespace mandy {
 class PoliceObservation {
+    friend class PoliceResponse;
+    friend class HeatTransfer;
     using Value=json::Value;
     static constexpr int capacity=600, page_size=32, nearby_limit=8;
     static constexpr float radius=120.f;
@@ -62,7 +64,7 @@ class PoliceObservation {
             return Value::Object{{"id",key(car)},{"driver",driver?Value(key(driver)):Value{}},
                                  {"mission",flag("IS_ENTITY_A_MISSION_ENTITY",car)}};
         }
-        Value observe(const Actor& a,const std::vector<Actor>& actors)const {
+        Value observe(const Actor& a,const std::vector<Actor>& actors,bool wanted_qualified)const {
             const auto e=a.ref;
             validate(a);
             // The incident lookup returns a sign-extended int. The count is
@@ -71,6 +73,20 @@ class PoliceObservation {
             const auto count=scalar("_0x6CD3654A4EA32D06",e);
             if(incident<INT32_MIN||incident>INT32_MAX||count>255)
                 throw std::runtime_error("Unexpected police study result width");
+            // Only compare the local player and nearby actors. Damage can
+            // persist after an encounter. Do not clear the game's history.
+            Value melee,from_player,to_player;
+            if(a.distance2<=100.f){
+                const auto target=slot_value<Entity>(read("GET_MELEE_TARGET_FOR_PED",{e.lo,e.hi}));
+                if(target&&!same(target,e)){
+                    for(const auto& b:actors)if(same(b.ref,target))melee=key(target);
+                }
+                const auto player=actors.front().ref;
+                if(!same(player,e)){
+                    from_player=(read("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY",{e.lo,e.hi,player.lo,player.hi,0,0})[0]&255)!=0;
+                    to_player=(read("HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY",{player.lo,player.hi,e.lo,e.hi,0,0})[0]&255)!=0;
+                }
+            }
             Value::Array pairs;
             for(const auto& other:actors){
                 const auto t=other.ref;
@@ -80,6 +96,9 @@ class PoliceObservation {
             return Value::Object{{"id",key(e)},{"model",std::to_string(a.model)},
                 {"xyz",Value::Array{a.at.x,a.at.y,a.at.z}},{"mission",flag("IS_ENTITY_A_MISSION_ENTITY",e)},
                 {"vehicle",transport(e)},{"shooting_signal",flag("IS_PED_SHOOTING",e)},
+                {"wanted_raw",wanted_qualified?Value(static_cast<double>(scalar("GET_PLAYER_WANTED_LEVEL",e))):Value{}},
+                {"melee_target",melee},{"damage_from_player",from_player},{"damage_to_player",to_player},
+                {"health",static_cast<double>(scalar("GET_ENTITY_HEALTH",e))},
                 {"incident_raw",static_cast<int>(incident)},{"pursuers_raw",static_cast<int>(count)},
                 {"awareness_signal",flag("_0xCCDE4ED762A365A5",e)},{"aim_candidates",std::move(pairs)}};
         }
@@ -90,7 +109,7 @@ public:
     template<class Toggle>
     bool capture(NativePort& port,const HostApi* api,const FeatureQualification& q,
                  std::uint64_t now,bool allowed,Toggle enabled){
-        snapshot_={};
+        snapshot_={};actors_.clear();
         if(!allowed||!api||api->major!=1||api->size<kBaseHostApiSize||!api->world_get_all||
            !api->game_build||api->game_build()!=1794606036||!api->is_blocked||api->is_blocked()||
            !q.native_profile_verified||!q.police_observation_verified||!port.checked_calls_available())
@@ -135,7 +154,7 @@ public:
             if(limited)nearby.resize(nearby_limit);
             nearby.insert(nearby.begin(),subject);
             Value::Array observations;
-            for(const auto& a:nearby)observations.emplace_back(reader.observe(a,nearby));
+            for(const auto& a:nearby)observations.emplace_back(reader.observe(a,nearby,q.power_crime_verified));
             for(const auto& a:nearby)reader.validate(a);
             if(api->is_blocked()||!same(player,reader.player()))return fail("Player changed during police study");
             snapshot_=Value::Object{{"schema",1},{"tick_ms",static_cast<double>(now)},{"player",key(player)},
@@ -144,7 +163,7 @@ public:
             retained_.clear();
             for(const auto& a:nearby)if(!same(player,a.ref))retained_.push_back(a.ref);
             cursor_=count>page_size?(start+page_size)%count:0;
-            previous_=player;last_=now;
+            actors_=nearby;previous_=player;last_=now;
             message_="Captured signals only. Officer identity, incidents and pursuit need visual confirmation";
             return true;
         }catch(const std::exception& e){return fail(e.what());}
@@ -152,6 +171,7 @@ public:
 private:
     bool fail(std::string reason){message_=std::move(reason);snapshot_={};retained_.clear();return false;}
     Value snapshot_;
+    std::vector<Actor> actors_;
     std::string message_;
     std::vector<Entity> retained_;
     Entity previous_{};

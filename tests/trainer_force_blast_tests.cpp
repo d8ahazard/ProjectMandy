@@ -8,7 +8,7 @@ using namespace mandy;unsigned checks{};void check(bool v,const char* m){++check
 struct Port:ForceBlastPort {
     SandboxSubject actor{{1,2},3,4,{0,0,0},false,false,false};SandboxView camera{{0,-2,1},{0,0,0},60};
     std::map<std::uint64_t,SandboxSubject> entities;std::array<std::vector<Entity>,3> refs;
-    std::optional<SandboxSubject> priority;
+    std::optional<SandboxSubject> priority;unsigned aim_wait{},aim_cancelled{};bool aiming{};
     bool ready{true},refuse{},unknown{},throws{},changed{},oversize{},read_fault{},view_fault{};unsigned scans{},writes{},allowed{},current_reads{},change_at{};std::vector<Entity> attempted;std::vector<Vec3> impulses;Vec3 velocity{};std::array<unsigned,3> caps{};
     bool coarse{},move_after_coarse{};unsigned coarse_reads{},full_reads{};std::uint64_t work{},coarse_cost{};
     std::string denied_reason;
@@ -24,7 +24,9 @@ struct Port:ForceBlastPort {
     std::string blocked()const override{return ready?"":"unqualified";}
     std::optional<SandboxSubject> current()override{auto result=actor;if(changed||(change_at&&++current_reads>=change_at))++result.model;return result;}
     std::optional<SandboxView> view()override{if(view_fault)throw std::runtime_error("camera unavailable");return camera;}
-    std::optional<SandboxSubject> priority_target()override{return priority;}
+    std::optional<SandboxSubject> priority_target()override{aiming=aim_wait>0;if(aiming){--aim_wait;return {};}return priority;}
+    bool priority_pending()const override{return aiming;}
+    void cancel_priority()override{aiming=false;++aim_cancelled;}
     ForceBlastSample sample(unsigned kind,unsigned capacity)override{++scans;caps[kind]=capacity;auto list=refs[kind];if(oversize)list.resize(capacity+1);return {list,list.size()+100,true,true,{}};}
     std::map<std::uint64_t,float> extents;
     float extent(std::uint64_t model)override{const auto i=extents.find(model);return i==extents.end()?0.f:i->second;}
@@ -70,6 +72,17 @@ int main(){try{
         p.extents[230]=20;p.extents[232]=10;ForceBlastController c(p);c.begin(0);c.advance(1);
         std::set<std::uint64_t> hit;for(const auto& e:p.attempted)hit.insert(e.lo);
         check(hit==std::set<std::uint64_t>{30,32},"large hulls are reached by their bounds beyond the origin radius and cone edge, small bodies are not");
+    }
+    {
+        Port p;p.aim_wait=2;p.coarse=true;p.add(10,{0,5,0});p.add(20,{0,2300,0},1);p.add(30,{1,2300,0},1);
+        p.priority=p.entities[20];ForceBlastController c(p);check(c.begin(0).ok,"cold blast starts its query");
+        c.advance(20);check(!p.writes&&c.active(),"cold blast waits for its real hit before touching nearby entities");
+        c.advance(40);check(p.writes==2&&p.attempted[0].lo==20&&p.attempted[1].lo==10,"async aimed entity goes first once, unrelated distant neighbours excluded");
+        Port only;only.aim_wait=1;only.add(31,{0,8000,0},1);only.priority=only.entities[31];only.refs[1].clear();
+        ForceBlastController d(only);d.begin(0);d.advance(80);check(only.writes==1&&only.attempted[0].lo==31,"direct sight can select a distant actor outside the sampled pool");
+        Port slow;slow.aim_wait=100;slow.add(10,{0,4,0});ForceBlastController e(slow);e.begin(0);e.advance(651);
+        check(slow.writes==1&&slow.aim_cancelled==1&&!e.active(),"hung target cannot veto the local blast");
+        Port stale;stale.aim_wait=1;ForceBlastController f(stale);f.begin(0);f.cancel();check(stale.aim_cancelled==1&&!stale.writes,"cancel discards pending sight");
     }
     {
         Port p;p.coarse=true;p.add(10,{0,5,0});p.add(20,{0,-2000,0},1);p.priority=p.entities[20];ForceBlastController c(p);c.begin(0);c.advance(1);
@@ -246,6 +259,15 @@ int main(){try{
         const auto expanded=port.sample(1,512);check(expanded.available&&expanded.entities.size()==512&&expanded.population==517&&expanded.truncated,"expanded sample preserves exact total/copy contract and bounded canary");
         check(!port.sample(1,513).available&&!port.sample(2,257).available,"per-kind hard capacities refuse larger callers before host enumeration");
         native.seated=true;ForceBlastController c(port);check(!c.begin(0).ok,"player vehicle occupancy blocks the on-foot blast");
+    }
+    {
+        Port p; p.add(10,{0,2000,0});p.add(11,{0,5,0});ForceBlastController c(p);
+        check(!c.begin_lightning({},1)&&!c.begin_lightning(p.actor.entity,1),"no contact with anonymous scenery or self");
+        check(c.begin_lightning(p.entities[10].entity,1)&&!c.begin_lightning(p.entities[11].entity,2),"one contact at a time");
+        c.advance(3);check(p.scans==0&&p.writes==1&&p.attempted[0].lo==10&&p.velocity.z==2,"no splash or distant retarget");
+        check(c.begin_lightning(p.entities[10].entity,4),"second strike");
+        ++p.entities[10].model;c.advance(5);check(!c.active()&&p.writes==1,"do not hit recycled entity");
+        check(c.begin(6).ok&&!c.lightning_contact(),"strike does not consume the normal blast cooldown");
     }
     std::cout<<checks<<" force blast checks passed\n";return 0;
 }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

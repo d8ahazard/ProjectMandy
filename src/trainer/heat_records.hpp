@@ -20,13 +20,13 @@ namespace mandy {
 inline constexpr std::array<std::uint32_t,6> kHeatTiers{0xDCE6E966u,0xB846A9F9u,0x79899614u,0x622EEB4Eu,0x5D81EFFBu,0x9326A70Cu};
 inline constexpr std::uint32_t kHeatTierTag=0x6B1418B5u;
 inline constexpr std::size_t kHeatPairOffset=0xC0,kHeatTierOffset=0xD0,kHeatRecordBytes=0xD8;
-inline constexpr std::uintptr_t kHeatScanFrom=0x10000,kHeatScanTo=0x200000000ull;  // below 8 GB, where every record was seen
+inline constexpr std::uintptr_t kHeatScanFrom=0x10000,kHeatScanTo=1ull<<40;  // includes high virtual title heaps. Skip gaps by region.
 inline constexpr std::size_t kHeatChunk=0x10000;
 inline constexpr int kHeatMaxRecords=32,kHeatMaxHits=64;
 inline constexpr std::uint64_t kHeatScanLimitUs=60'000'000;  // a search that has not finished in 60 s gives up
 inline constexpr std::uint32_t kHeatHideClothing=1,kHeatHideAppearance=2,kHeatHideVehicle=4,kHeatHideAll=7;
-enum class HeatOp:int {Clear=1,Icons=2};
-enum class HeatOutcome:std::uint32_t {None=0,Cleared,NothingToClear,IconsApplied,NoHeat,GaveUp,Faulted};
+enum class HeatOp:int {Clear=1,Icons=2,Observe=3};
+enum class HeatOutcome:std::uint32_t {None=0,Cleared,NothingToClear,IconsApplied,NoHeat,GaveUp,Faulted,Observed};
 struct HeatStatus {
     std::uint32_t size{sizeof(HeatStatus)},version{1},scanning{},level{},records{},cleared{},top{},mask{},faulted{};
     HeatOutcome outcome{};std::uint64_t scanned{},serial{};
@@ -46,6 +46,10 @@ public:
     // 0 applied or search started, 1 queued behind a running search, 2 off after a fault.
     int request(HeatOp op,std::uint32_t mask=0){
         if(faulted_)return 2;
+        if(op==HeatOp::Observe){
+            if(scanning_)return 1;
+            forget_gone(false);cleared_=top_=0;start(false,false);return 0;
+        }
         if(op==HeatOp::Icons)mask_=mask&kHeatHideAll;
         if(scanning_){(op==HeatOp::Clear?pending_clear_:pending_icons_)=true;return 1;}
         forget_gone(false);
@@ -108,7 +112,9 @@ private:
     }
     void clear(std::uintptr_t at){
         std::uint32_t tier{};
-        if(!faulted_&&record(at,&tier)&&swap(at+kHeatTierOffset,tier,0)){++cleared_;top_=std::max<std::uint32_t>(top_,static_cast<std::uint32_t>(heat_tier(tier)));}
+        if(!faulted_&&record(at,&tier)&&swap(at+kHeatTierOffset,tier,0)){
+            std::uint32_t after{};if(!memory_.peek(at+kHeatTierOffset,&after,sizeof(after))||after!=0)return;
+            ++cleared_;top_=std::max<std::uint32_t>(top_,static_cast<std::uint32_t>(heat_tier(tier)));}
     }
     void hide(std::uintptr_t at,Part& p){
         if(p.hidden||faulted_)return;
@@ -147,6 +153,7 @@ private:
         for(const auto at:found_)if(std::none_of(records_.begin(),records_.end(),[&](const Record& r){return r.at==at;})&&records_.size()<static_cast<std::size_t>(kHeatMaxRecords))records_.push_back(Record{at});
         found_.clear();
         // A cleared heat has no icons left to switch.
+        if(!pending_clear_&&!pending_icons_){forget_gone(false);finish(HeatOutcome::Observed);return;}
         if(pending_clear_){pending_clear_=pending_icons_=false;for(auto& r:records_)clear(r.at);if(faulted_)return;forget_gone(true);finish(cleared_?HeatOutcome::Cleared:HeatOutcome::NothingToClear);}
         if(pending_icons_){
             pending_icons_=false;
@@ -189,7 +196,7 @@ public:
         return {};
     }
     static std::string description(const std::string& id){
-        if(id=="wanted.heat.level")return "The police search level after the stars are gone (red heat stars under the map), from the police records found last.";
+        if(id=="wanted.heat.level")return "The police search level after the stars are gone (red heat stars under the map), press Enter to check the current records.";
         if(id=="wanted.heat.clear")return "Ends the police search where the crime happened: finds the police records in memory (bounded search, a few ms per frame) and sets their heat to zero, as the game does when it says Heat cleared.";
         if(id=="wanted.heat.identity")return "The police forget your clothing, appearance and vehicle for this heat; the icons go while the search continues. The weapon icon is not stored.";
         if(id=="wanted.heat.clothing")return "Hidden: the police forget your shirt and trousers. Shown again: the saved values are written back. This heat only.";
@@ -199,9 +206,10 @@ public:
     }
     LiveHeatResult activate(const std::string& id){
         if(const auto why=blocked(id);!why.empty())return {false,why};
-        if(id=="wanted.heat.level"){refresh();return {true,status_.level?"Heat level "+std::to_string(status_.level):"No heat known; Clear heat searches for it"};}
+
         int r=2;
-        if(id=="wanted.heat.clear")r=port_.request(HeatOp::Clear,0);
+        if(id=="wanted.heat.level")r=port_.request(HeatOp::Observe,0);
+        else if(id=="wanted.heat.clear")r=port_.request(HeatOp::Clear,0);
         else if(id=="wanted.heat.identity")r=port_.request(HeatOp::Icons,kHeatHideAll);
         else if(const auto bit=mask_bit(id))r=port_.request(HeatOp::Icons,status_.mask^bit);
         else return {false,"Unknown heat action"};
@@ -228,7 +236,8 @@ private:
         const auto records=std::to_string(status_.records)+(status_.records==1?" police record":" police records");
         switch(status_.outcome){
             case HeatOutcome::Cleared:return "Heat cleared ("+std::to_string(status_.cleared)+" record(s), heat level "+std::to_string(status_.top)+")";
-            case HeatOutcome::NothingToClear:return "No heat to clear";
+            case HeatOutcome::Observed:return status_.level?"Search heat "+std::to_string(status_.level)+" detected":"No matching heat record found";
+            case HeatOutcome::NothingToClear:return "No matching heat record found. Red stars unconfirmed";
             case HeatOutcome::IconsApplied:return std::string("Clothing ")+(status_.mask&kHeatHideClothing?"hidden":"shown")+", appearance "+(status_.mask&kHeatHideAppearance?"hidden":"shown")+", vehicle "+(status_.mask&kHeatHideVehicle?"hidden":"shown")+" ("+records+")";
             case HeatOutcome::NoHeat:return "No heat: the icons only exist while the police are searching";
             case HeatOutcome::GaveUp:return "The search for police records did not finish in time; nothing was changed";

@@ -23,6 +23,8 @@ class ForceSlamController {
         std::optional<SandboxSubject> current()override{return port_.current();}
         std::optional<SandboxView> view()override{return port_.view();}
         std::optional<SandboxSubject> priority_target()override{priority=port_.priority_target();return priority;}
+        bool priority_pending()const override{return port_.priority_pending();}
+        void cancel_priority()override{port_.cancel_priority();}
         ForceBlastSample sample(unsigned kind,unsigned capacity)override{return port_.sample(kind,capacity);}
         ForceBlastPosition coarse_position(Entity e)override{return port_.coarse_position(e);}
         std::optional<SandboxSubject> inspect(Entity e)override{return port_.inspect(e);}

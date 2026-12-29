@@ -7,6 +7,10 @@
 #include <string_view>
 #include <vector>
 namespace mandy {
+struct ReticleDot {float x,y,width,height;};
+inline constexpr ReticleDot reticle_dot(float width,float height){
+ return {.5f-width*.5f,.5f-height*.5f,width,height};
+}
 enum class PowersReticleState {Neutral,Pending,Valid,Held};
 struct PowersReticleColor {float r,g,b,a;};
 inline PowersReticleColor powers_reticle_color(PowersReticleState state){switch(state){case PowersReticleState::Pending:return {1.f,.75f,.2f,1.f};case PowersReticleState::Valid:return {.15f,1.f,.9f,1.f};case PowersReticleState::Held:return {.8f,.4f,1.f,1.f};default:return {.85f,.85f,.85f,.85f};}}

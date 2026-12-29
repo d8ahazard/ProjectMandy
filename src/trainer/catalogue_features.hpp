@@ -47,9 +47,10 @@ struct FeatureQualification {
     bool player_transform_verified{};
     bool player_observation_verified{},player_recreation_verified{},player_handoff_vm_verified{},candidate_pair_verified{};
     std::uint32_t player_handoff_vm_offset{};std::uint64_t player_handoff_vm_program{};
-    bool animal_attack_verified{},power_contact_verified{},power_crime_verified{},reticle_vehicle_entry_verified{},camera_aim_verified{},nearby_doors_verified{};
+    bool animal_attack_verified{},power_contact_verified{},power_crime_verified{},lightning_verified{},reticle_vehicle_entry_verified{},camera_aim_verified{},nearby_doors_verified{};
     bool animal_combat_verified{},native_prompts_verified{},native_prompt_labels_verified{};
-    bool police_observation_verified{};
+    bool flight_pose_verified{},flight_frame_verified{};
+    bool conflict_reads_verified{},responder_group_verified{},police_observation_verified{},heat_transfer_reads_verified{},incident_report_verified{};
     bool animal_loadout_verified{};std::map<std::uint64_t,QualifiedModelLoadout> animal_loadouts;
 };
 struct FeatureHooks {

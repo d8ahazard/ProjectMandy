@@ -24,6 +24,7 @@ import power_contact_qualification
 import power_crime_qualification
 import reticle_vehicle_entry_qualification
 import camera_aim_qualification
+import lightning_qualification
 import candidate_pair_qualification
 import nearby_doors_qualification
 import story_stats_qualification
@@ -36,6 +37,18 @@ import player_transform_qualification
 import player_handoff_vm_qualification
 import animal_loadout_qualification
 
+
+# The menu uses only the two actors' police counters, awareness and aim reads.
+# This independent receipt never grants the private study or task commands.
+TRANSFER_READS = tuple(row for row in power_crime_qualification.OBSERVATION + animal_attack_qualification.SPANS
+                       if row[0] in {
+                           '_0x85BB783A449A3082', 'police-pair-query', '_0xCCDE4ED762A365A5',
+                           'police-awareness-query', 'police-awareness-list', '_0x6CD3654A4EA32D06',
+                           'police-count-byte', '_0xC6083B9EAAA46238', 'police-incident-query',
+                           'police-component-read', 'police-component-map', 'police-incident-slot',
+                           'police-slot-index', 'police-slot-key', 'police-incident-resolve',
+                           'GET_ENTITY_HEALTH',
+                       })
 
 # Keep the study independent of every mutation gate and the animal task contracts.
 POLICE_READS = (power_crime_qualification.OBSERVATION + sandbox_qualification.WORLD_TARGET
@@ -146,7 +159,7 @@ WEATHER_FREEZE_NATIVES={'_SET_WEATHER_TYPE_FROZEN':(0x3e91fc0,1)}
 # native leaves the others qualified.
 CLASSIC_BODY_NATIVES={'SET_PED_CAN_RAGDOLL':(0x4bd83b0,3),'SET_ENTITY_VISIBLE':(0x3c14f80,3),'IS_ENTITY_VISIBLE':(0x3c0e7d0,2),'SET_PED_MOVE_RATE_OVERRIDE':(0x4bd6370,3)}
 CLASSIC_IGNORE_NATIVES={'SET_POLICE_IGNORE_PLAYER':(0x3e90ff0,3),'SET_EVERYONE_IGNORE_PLAYER':(0x3e90490,3)}
-CLASSIC_WANTED_NATIVES={'GET_PLAYER_WANTED_LEVEL':(0x3e885a0,2),'CLEAR_PLAYER_WANTED_LEVEL':(0x3e83400,2),'VI_RAISE_PLAYER_WANTED_LEVEL':(0x3e91db0,3)}
+CLASSIC_WANTED_NATIVES={'_SET_DISABLE_PLAYER_WANTED_LEVEL':(0x3e91860,3),'GET_PLAYER_WANTED_LEVEL':(0x3e885a0,2),'CLEAR_PLAYER_WANTED_LEVEL':(0x3e83400,2),'VI_RAISE_PLAYER_WANTED_LEVEL':(0x3e91db0,3)}
 CLASSIC_VEHICLE_NATIVES={'SET_ENTITY_INVINCIBLE':(0x3c14370,3),'SET_VEHICLE_CHEAT_POWER_INCREASE':(0x4a92630,3),'MODIFY_VEHICLE_TOP_SPEED':(0x4a8be20,3)}
 CLASSIC_FUEL_NATIVES={'_0x27AF2B2CB362AC7B':(0x4a90d90,3),'_0x6B5AE56CDDA2D72A':(0x4a905b0,3)}
 CLASSIC_NOKEY_NATIVES={'SET_VEHICLE_DOORS_LOCKED':(0x4a92fe0,3),'_0xE0EF4FFB6A7C23C7':(0x4a93ea0,3),'_0xEF7185CF3B34C7C6':(0x4a93f00,3)}
@@ -446,11 +459,14 @@ def main():
                             ('power_crime',power_crime_qualification.SPANS),
                             ('reticle_vehicle_entry',reticle_vehicle_entry_qualification.SPANS),
                             ('camera_aim',camera_aim_qualification.SPANS),
+                            ('lightning',lightning_qualification.SPANS),
                             ('candidate_pair',candidate_pair_qualification.SPANS),
                             ('animal_attack',animal_attack_qualification.SPANS),
                             ('animal_combat',animal_combat_qualification.SPANS),
                             ('native_prompts',native_prompt_qualification.SPANS),
                             ('super_jump',sandbox_qualification.SUPER_JUMP),
+                            ('flight_pose',sandbox_qualification.FLIGHT_POSE),
+                            ('flight_frame',sandbox_qualification.FLIGHT_FRAME),
                             ('vehicle_hop',vehicle_hop_qualification.SPANS),
                             ('vehicle_repair',vehicle_controls_qualification.REPAIR),
                             ('vehicle_upright',vehicle_controls_qualification.UPRIGHT),
@@ -548,6 +564,37 @@ def main():
         if result['armor_parts_verified']:
             try:result.update(armor_profile_spans=armor_profile_proof(reader,title,native_table),armor_profile_candidate=args.item_candidate)
             except live.Refusal as error:result['armor_profile_fallback_reason']=str(error)
+        result.update(heat_transfer_reads_verified=False, heat_transfer_reads_spans=[])
+        try:
+            transfer_reader = live.BudgetReader(process.read, 65536, 128)
+            result['heat_transfer_reads_spans'] = sandbox_qualification.verify(transfer_reader, title, native_table, TRANSFER_READS)
+            result['heat_transfer_reads_verified'] = True
+        except (ValueError, live.Refusal) as error:
+            result['heat_transfer_reads_reason'] = str(error)
+        result.update(incident_report_verified=False, incident_report_spans=[])
+        try:
+            report_reader = live.BudgetReader(process.read, 65536, 128)
+            result['incident_report_spans'] = sandbox_qualification.verify(
+                report_reader, title, native_table, power_crime_qualification.INCIDENT_REPORT)
+            result['incident_report_verified'] = True
+        except (ValueError, live.Refusal) as error:
+            result['incident_report_reason'] = str(error)
+        result.update(conflict_reads_verified=False, conflict_reads_spans=[])
+        try:
+            result['conflict_reads_spans'] = sandbox_qualification.verify(
+                live.BudgetReader(process.read, 65536, 128), title, native_table, power_crime_qualification.CONFLICT_READS,
+                tls_sites=power_crime_qualification.CONFLICT_TLS_SITES)
+            result['conflict_reads_verified'] = True
+        except (ValueError, live.Refusal) as error:
+            result['conflict_reads_reason'] = str(error)
+        result.update(responder_group_verified=False, responder_group_spans=[])
+        try:
+            group_reader = live.BudgetReader(process.read, 65536, 128)
+            result['responder_group_spans'] = sandbox_qualification.verify(
+                group_reader, title, native_table, power_crime_qualification.RESPONDER_GROUP)
+            result['responder_group_verified'] = True
+        except (ValueError, live.Refusal) as error:
+            result['responder_group_reason'] = str(error)
         # Private study proof has its own read budget. Never consume the main
         # feature budget or enable a normal/public profile to sample actors.
         env=state['native_environment']

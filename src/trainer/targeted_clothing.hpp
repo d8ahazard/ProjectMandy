@@ -29,7 +29,7 @@ public:
         before_=*captured;changes_.assign(changes.begin(),changes.end());index_=confirmed_=stable_=0;active_=true;held_=in_flight_=cancel_=recovering_=verified_=false;next_poll_=now;message_="Targeted clothing phase captured; one native operation at a time";return true;
     }
     void advance(std::uint64_t now){
-        if(!active_||now<next_poll_)return;next_poll_=now+500;
+        if(!active_||now<next_poll_)return;next_poll_=now+60;
         if(recovering_){const auto r=api_.poll_recovery();if(r.state==WardrobeFlowJobState::Pending||!r.resources_released){message_=r.message;return;}held_=active_=recovering_=false;message_=r.state==WardrobeFlowJobState::Succeeded?"Failed targeted clothing change rolled back to exact prior appearance":r.message;return;}
         if(in_flight_){
             if(removing_){const auto state=api_.observe_remove();

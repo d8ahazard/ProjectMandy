@@ -27,7 +27,7 @@ struct NoCalls:NativePort {
 void real_model(){
     NoCalls port;Trainer trainer(port);NativeMenuViewV1 view;build_native_menu_view(view,trainer,1);
     check(port.calls==0,"real model presentation uses cached eligibility without game-native probes");
-    check(view.total_rows==trainer.rows().size()&&view.row_count==7,"view derives the existing seven primary sections");
+    check(view.total_rows==trainer.rows().size()&&view.row_count==8,"view derives the existing eight primary sections");
     check(!(view.flags&NativeViewBreadcrumbFallback),"real model navigation frames provide the breadcrumb");
     for(std::size_t i=0;i<view.row_count;++i)check(std::string(view.rows[i].id.data())==trainer.rows()[i].id,"real source action IDs are preserved");
     check(trainer.activate("character").ok,"real model page navigation remains the authority");

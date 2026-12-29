@@ -26,6 +26,7 @@
 #include "keyboard_bindings.hpp"
 #include "native_prompt_context.hpp"
 #include "reticle_travel.hpp"
+#include "lightning.hpp"
 #include "camera_aim.hpp"
 #include "reticle_vehicle_entry.hpp"
 #include "nearby_doors.hpp"
@@ -73,7 +74,9 @@
 #include "composition_session.hpp"
 #include "clothing_leaf_port.hpp"
 #include "feature_qualification.hpp"
-#include "police_observation.hpp"
+#include "police_response.hpp"
+#include "heat_transfer.hpp"
+#include "responder_role.hpp"
 #include "armor_runtime.hpp"
 #include "runtime_status.hpp"
 #include "startup_catalog_gate.hpp"
@@ -130,7 +133,7 @@ std::unique_ptr<NativeSuperJumpPort> super_jump_port;std::unique_ptr<SuperJumpCo
 std::unique_ptr<NativeAirSteeringPort> air_steering_port;std::unique_ptr<AirSteeringController> air_steering_controller;
 std::unique_ptr<NativeAirDashPort> air_dash_port;std::unique_ptr<AirDashController> air_dash_controller;
 std::unique_ptr<NativeNeoFlightPort> neo_flight_port;std::unique_ptr<NeoFlightController> neo_flight;std::uint64_t neo_flight_notes{};
-std::unique_ptr<LandingProtection> landing_protection;std::uint64_t landing_boosts{},landing_dashes{},landing_flights{},landing_due{},flight_started{};float flight_peak{};bool landing_assisted{},jump_was_held{};
+std::unique_ptr<LandingProtection> landing_protection;std::uint64_t landing_boosts{},landing_dashes{},landing_flights{},landing_due{},flight_started{};float flight_peak{};bool landing_assisted{};FlightGesture flight_gesture;
 OwnedPowerToggle powers_dash_owner,powers_jump_owner;
 HumanJumpSupport powers_human_jump;
 HeldPowerHandoff held_power_handoff;bool held_power_requires_equipped{};
@@ -165,6 +168,8 @@ std::atomic<std::uint32_t> rebind_key{};
 std::unique_ptr<AnimalIntimidation> animal_intimidation;
 std::unique_ptr<AnimalAttackTarget> animal_attack_target;
 std::unique_ptr<ReticleTravel> reticle_travel;
+std::unique_ptr<LightningStrike> lightning;
+bool lightning_requires_powers{};
 std::unique_ptr<CameraAimController> diagnostic_camera_aim;
 std::unique_ptr<CameraWakeController> diagnostic_camera_wake;
 Vec3 diagnostic_camera_target{};
@@ -189,6 +194,10 @@ bool animal_loadout_queued{};std::string animal_loadout_notice{"No compatible lo
 std::uint64_t vehicle_hop_resume_at{},player_transform_resume_at{},force_blast_resume_at{},sandbox_resume_at{};
 DiagnosticActionLease diagnostic_action_lease;
 mandy::PoliceObservation police_observation;
+mandy::PoliceResponse police_response;
+std::unique_ptr<mandy::HeatTransfer> heat_transfer;
+std::unique_ptr<mandy::HeatAim> heat_aim;
+std::atomic<std::uint64_t> heat_menu_opened{};
 bool diagnostic_hold_dispatch{};
 bool physical_power_dispatch{},held_power_physical_dispatch{};ReticleChainIntent reticle_chain_intent;
 struct PhysicalPowerDispatchScope {
@@ -215,6 +224,7 @@ std::optional<ActionResult> release_held_before_power(unsigned command,std::uint
 // Gameplay-thread target qualification is published as a tiny HUD snapshot.
 // The renderer never queries collision, entities or mutable probe state.
 std::atomic<unsigned> sandbox_target_preview{};
+std::atomic<ReticleSurface> sandbox_surface_preview{};
 std::atomic<std::uint64_t> sandbox_target_preview_until{};
 std::atomic<std::uint64_t> sandbox_pad_deadline{};std::atomic<bool> sandbox_last_pad{};
 std::string sandbox_notice;std::uint64_t sandbox_notice_until{};
@@ -228,8 +238,6 @@ bool replacement_redirect{},replacement_startup_pending{},replacement_startup_re
 std::uint64_t replacement_startup_until{},replacement_startup_poll{},replacement_startup_stable{};
 enum class PowerCarry {None,Climb,Landing};PowerCarry power_carry{};std::uint64_t power_carry_held_at{},power_carry_until{};
 bool keep_selected_look{}; // Requested policy, distinct from qualified native readback.
-CompositionSession replacement_outfit_baseline; // First actual wardrobe before this subject's replacement.
-Entity replacement_startup_player{};
 std::filesystem::path replacement_profile_file;
 std::unique_ptr<SelectivePreview> selective;
 std::unique_ptr<GarmentController> garments;GarmentCatalog garment_catalog;
@@ -250,9 +258,15 @@ bool npc_body_phase{};std::optional<CompositionSubject> npc_leaf_before;
 std::unique_ptr<CompositionController> composition_controller;
 std::unique_ptr<ClothingLeafController> clothing_leaf;
 ClothingLeafFunctions leaf_api;bool wardrobe_leaf_job{};std::optional<CompositionSubject> leaf_before;
-std::shared_ptr<CompositionCatalogueAssets> composition_assets,outgoing_composition_assets;
+std::shared_ptr<CompositionCatalogueAssets> composition_assets,outgoing_composition_assets,retained_assets;
+std::map<std::uint64_t,ReplacementProfile> verified_providers;
 std::unique_ptr<ReplacementSourceReacquisition> replacement_reacquisition;
 std::vector<CompositionPart> replacement_verified_source_parts;
+ReplacementDetails replacement_details;
+std::optional<CompositionSubject> replacement_details_owner;
+const ReplacementDetails* outgoing_details(const CompositionSubject& current){
+    return replacement_details_owner&&same_subject(current,*replacement_details_owner)?&replacement_details:nullptr;
+}
 bool mandy_outgoing_wait{};
 std::vector<CompositionPart> replacement_source_parts;
 std::optional<ReplacementProfile> pending_replacement_profile;
@@ -266,6 +280,7 @@ std::uint32_t qualified_power_bindings(){
     if(target)for(const auto id:{PowerBindingId::GrabDrop,PowerBindingId::ThrowPush,PowerBindingId::Pull,PowerBindingId::Near,PowerBindingId::Far})mask|=power_binding_bit(id);
     if(q.native_profile_verified&&q.physics_impulse_verified&&q.sandbox_world_targets_verified&&q.sandbox_physics_targets_verified){mask|=power_binding_bit(PowerBindingId::Push)|power_binding_bit(PowerBindingId::Slam);if(!sandbox_controller||sandbox_controller->mode()!=SandboxController::Mode::Telekinesis)mask|=power_binding_bit(PowerBindingId::ThrowPush);}
     if(q.native_profile_verified&&q.navigation_profile_verified&&q.sandbox_camera_ray_verified&&q.sandbox_rendered_view_verified)mask|=power_binding_bit(PowerBindingId::Teleport);
+    if(q.native_profile_verified&&q.sandbox_camera_ray_verified&&q.lightning_verified)mask|=power_binding_bit(PowerBindingId::Lightning);
     if(air_dash_controller&&air_dash_controller->enabled()&&q.native_profile_verified&&q.super_jump_verified&&q.sandbox_rendered_view_verified)mask|=power_binding_bit(PowerBindingId::Dash);
     return mask;
 }
@@ -291,6 +306,22 @@ json::Value camera_wake_status(){
         {"position_before",json::Value::Array{r.position_before.x,r.position_before.y,r.position_before.z}},
         {"position_after",json::Value::Array{r.position_after.x,r.position_after.y,r.position_after.z}},{"message",r.message}};
 }
+bool lightning_qualified(){
+    const auto& q=feature_qualification;
+    return q.native_profile_verified&&q.sandbox_camera_ray_verified&&q.lightning_verified;
+}
+json::Value lightning_status(){
+    if(!lightning)return json::Value::Object{{"qualified",false},{"pending",false},{"message","Unavailable"}};
+    const auto& ray=lightning->snapshot();
+    return json::Value::Object{{"qualified",lightning_qualified()},{"pending",lightning->active()},
+        {"submitted",lightning->submitted()},{"message",lightning->message()},{"hit",ray.hit==1},
+        {"hit_metres",ray.hit_distance_available?ray.hit_distance_metres:0.f},
+        {"ray_metres",ray.query_distance_metres},
+        {"entity",std::to_string(ray.entity.lo)+":"+std::to_string(ray.entity.hi)},
+        {"point",ray.guarded&&ray.status==2&&ray.hit==1&&std::isfinite(ray.point.x)&&std::isfinite(ray.point.y)&&std::isfinite(ray.point.z)
+            ?json::Value(json::Value::Array{ray.point.x,ray.point.y,ray.point.z}):json::Value{}},
+        {"rejection",ray.rejection},{"visual_verified",false}};
+}
 json::Value reticle_debug_status(){
     if(!reticle_travel)return json::Value::Object{{"query_active",false},{"message","Unavailable"}};
     const auto& p=reticle_travel->probe_snapshot();
@@ -311,9 +342,9 @@ json::Value powers_kit_status(){
         const bool qualified=(mask&power_binding_bit(b.id))!=0,context=power_context_ready(b.id,held);
         const bool ready=power_input_ready(b.id,held,requested,input_ready,qualified,held_power_handoff.pending());
         const std::string reason=!requested?"Equip powers with F2":!input_ready?"Gameplay input is not owned; close menus and focus the game":held_power_handoff.pending()?"Waiting for owned target cleanup":!qualified?"Native qualification unavailable":!context?"Hold a target first":"Input ready; target and movement checks still apply";
-        bindings.emplace_back(json::Value::Object{{"id",static_cast<int>(b.id)},{"label",std::string(power_control_name(b.id,held))},{"controller_chord",std::string(power_pad_chord(b.id))},{"legacy_keyboard_alias",std::string(power_keyboard_alias(b.id))},{"pad_buttons",static_cast<double>(b.buttons)},{"legacy_key",static_cast<double>(b.key)},{"native_action_name",std::string(b.native)},{"additional_action_name",std::string(b.extra)},{"native_action",static_cast<double>(static_cast<std::uint32_t>(engine_hash(b.native)))},{"additional_action",b.extra.empty()?0.0:static_cast<double>(static_cast<std::uint32_t>(engine_hash(b.extra)))},{"qualified",qualified},{"context_ready",context},{"input_ready",ready},{"reason",reason}});
+        bindings.emplace_back(json::Value::Object{{"id",static_cast<int>(b.id)},{"label",std::string(power_control_name(b.id,held))},{"controller_chord",std::string(power_pad_chord(b.id))},{"legacy_keyboard_alias",b.id==PowerBindingId::Lightning?keyboard_bindings.caption("sandbox.key.lightning"):std::string(power_keyboard_alias(b.id))},{"pad_buttons",static_cast<double>(b.buttons)},{"legacy_key",static_cast<double>(b.id==PowerBindingId::Lightning?keyboard_bindings.get(KeyboardAction::Lightning):b.key)},{"native_action_name",std::string(b.native)},{"additional_action_name",std::string(b.extra)},{"native_action",static_cast<double>(static_cast<std::uint32_t>(engine_hash(b.native)))},{"additional_action",b.extra.empty()?0.0:static_cast<double>(static_cast<std::uint32_t>(engine_hash(b.extra)))},{"qualified",qualified},{"context_ready",context},{"input_ready",ready},{"reason",reason}});
     }
-    return json::Value::Object{{"requested",requested},{"input_ready",input_ready},{"effective",json::Value::Object{{"grab",effective&&(mask&power_binding_bit(PowerBindingId::GrabDrop))!=0},{"push",effective&&(mask&power_binding_bit(PowerBindingId::Push))!=0},{"slam",effective&&(mask&power_binding_bit(PowerBindingId::Slam))!=0},{"teleport",effective&&(mask&power_binding_bit(PowerBindingId::Teleport))!=0},{"dash",effective&&(mask&power_binding_bit(PowerBindingId::Dash))!=0&&air_dash_controller&&air_dash_controller->enabled()},{"super_jump",effective&&super_jump_controller&&super_jump_controller->enabled()&&powers_human_jump.supported()},{"native_jump",effective&&(mask&power_binding_bit(PowerBindingId::Jump))!=0}}},{"jump_owned",powers_jump_owner.owned()},{"dash_owned",powers_dash_owner.owned()},{"held_handoff_pending",held_power_handoff.pending()},{"status",held_power_handoff.pending()?held_power_handoff.status():requested?std::string("Powers requested; per-feature qualification and actual input ownership apply"):std::string("Powers holstered")},{"bindings",std::move(bindings)}};
+    return json::Value::Object{{"requested",requested},{"input_ready",input_ready},{"effective",json::Value::Object{{"grab",effective&&(mask&power_binding_bit(PowerBindingId::GrabDrop))!=0},{"push",effective&&(mask&power_binding_bit(PowerBindingId::Push))!=0},{"slam",effective&&(mask&power_binding_bit(PowerBindingId::Slam))!=0},{"lightning",effective&&(mask&power_binding_bit(PowerBindingId::Lightning))!=0},{"teleport",effective&&(mask&power_binding_bit(PowerBindingId::Teleport))!=0},{"dash",effective&&(mask&power_binding_bit(PowerBindingId::Dash))!=0&&air_dash_controller&&air_dash_controller->enabled()},{"super_jump",effective&&super_jump_controller&&super_jump_controller->enabled()&&powers_human_jump.supported()},{"native_jump",effective&&(mask&power_binding_bit(PowerBindingId::Jump))!=0}}},{"jump_owned",powers_jump_owner.owned()},{"dash_owned",powers_dash_owner.owned()},{"held_handoff_pending",held_power_handoff.pending()},{"status",held_power_handoff.pending()?held_power_handoff.status():requested?std::string("Powers requested; per-feature qualification and actual input ownership apply"):std::string("Powers holstered")},{"bindings",std::move(bindings)}};
 }
 std::optional<CompositionSubject> armor_identity_before;
 std::optional<CompositionSubject> armor_profile_identity_before;
@@ -325,7 +356,7 @@ bool record_appearance_intent(std::uint64_t epoch,bool enable);
 json::Value status();
 json::Value control_hints_status();
 struct DeferredTravel {CompositionSubject subject;Vec3 target;bool ground{};int lower_mode{};};std::optional<DeferredTravel> deferred_travel;std::string deferred_travel_message;
-bool explicit_appearance_action(const std::string& id){return id=="replacement.preserve.vicki"||id=="replacement.restoreoutfit"||id=="replacement.vicki"||id=="mandy.apply"||id=="mandy.skin"||id=="mandy.skinrestore"||id=="mandy.skinjason"||id=="mandy.preset"||id=="mandy.restore"||id=="mandy.preview"||id=="mandy.keepclothes"||id=="mandy.bodyon"||id=="mandy.bodyoff"||id=="mandy.identity"||id=="wardrobe.preview"||id=="wardrobe.apply"||id=="wardrobe.clear"||id=="wardrobe.reset"||id=="wardrobe.restore"||id=="armor.apply"||id=="armor.equip";}
+bool explicit_appearance_action(const std::string& id){return id.rfind("outfit.wear.",0)==0||id=="replacement.choose.lucia"||id=="replacement.preserve.vicki"||id=="replacement.vicki"||id=="mandy.apply"||id=="mandy.skin"||id=="mandy.skinrestore"||id=="mandy.skinjason"||id=="mandy.preset"||id=="mandy.restore"||id=="mandy.preview"||id=="mandy.keepclothes"||id=="mandy.bodyon"||id=="mandy.bodyoff"||id=="mandy.identity"||id=="wardrobe.preview"||id=="wardrobe.apply"||id=="wardrobe.clear"||id=="wardrobe.reset"||id=="wardrobe.restore"||id=="armor.apply"||id=="armor.equip";}
 
 bool watch_attempt_active{};
 std::array<std::uint32_t,4> watched_identity_states{};
@@ -428,6 +459,18 @@ bool wardrobe_candidate_current(){
     ScopedPhaseTiming timing(wardrobe_receipt_timing.parse);
     return appearance_wardrobe_candidate(receipt,pid,timestamp,build);
 }
+// Only for a matched local responder. Never change page protections or
+// clobber a concurrent update to any other profile flag.
+bool toggle_law_bit(std::uint64_t address,std::uint32_t expected){
+    auto* word=reinterpret_cast<volatile LONG*>(address);
+    MEMORY_BASIC_INFORMATION page{};
+    if((address&3)||VirtualQuery(reinterpret_cast<void*>(address),&page,sizeof(page))!=sizeof(page)||
+       page.State!=MEM_COMMIT||page.Protect!=PAGE_READWRITE)return false;
+    __try{
+        return static_cast<std::uint32_t>(InterlockedCompareExchange(word,
+            static_cast<LONG>(expected^1u),static_cast<LONG>(expected)))==expected;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
 bool story_read(std::uint64_t address,void* out,std::size_t size){SIZE_T count{};return address>=0x10000&&size&&ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),out,size,&count)!=0&&count==size;}
 // Isolated SEH frame: no objects with destructors may live here.
 bool story_exchange(std::uint64_t address,const void* expected,const void* desired,std::size_t size){
@@ -490,6 +533,13 @@ void poll_feature_files(){
         if(capability&&prepare&&capability()==1){const auto offset=prepare(parsed.program);
             if(offset){feature_qualification.player_handoff_vm_offset=offset;feature_qualification.player_handoff_vm_program=parsed.program;feature_qualification.player_handoff_vm_verified=true;}}
     }
+    log("Heat transfer verified reads="+std::to_string(feature_qualification.heat_transfer_reads_verified)+
+        " responder_group="+std::to_string(feature_qualification.responder_group_verified)+
+        " report="+std::to_string(feature_qualification.incident_report_verified)+
+        " world="+std::to_string(feature_qualification.sandbox_world_targets_verified)+
+        " human="+std::to_string(feature_qualification.reticle_vehicle_entry_verified)+
+        " wanted="+std::to_string(feature_qualification.power_crime_verified)+
+        " ray="+std::to_string(feature_qualification.sandbox_camera_ray_verified&&feature_qualification.sandbox_rendered_view_verified));
     log("Feature profile loaded; item_adapter="+std::to_string(feature_qualification.item_wrapper_verified)+" offset="+std::to_string(feature_qualification.item_wrapper_offset)+" vehicle="+std::to_string(feature_qualification.vehicle_wrapper_verified));
 }
 // Live money and heat run in ProjectMandyHost.dll, which signature-checks and
@@ -699,8 +749,10 @@ GarmentSubjectProfile current_profile(bool body){
     if(kind==BodySubjectKind::Male){auto profile=jason_subject_profile(true);if(body)profile.allowed_changes={{kJasonBodyDetailKey,kJasonBodyDetailState}};return profile;}
     auto profile=female_body_detail_profile(native->call("GET_ENTITY_MODEL",{ped.lo,ped.hi})[0],true);
     if(body&&composition_port){const auto current=composition_port->capture_selected();if(!current||current->model!=profile.model||current->persona!=profile.persona)return {};
-        auto marker=[&](std::uint32_t key){return std::any_of(current->parts.begin(),current->parts.end(),[&](const auto& part){return part.key==key&&part.state==0x44e21c90;});};
-        if(!((marker(0xda41b1ae)&&marker(0x806b7d17)&&marker(0x2d338191))||(marker(0x144e6ee3)&&marker(0x492eee75)&&marker(0x07d27af3))))return {};
+        // Bind the actual actor, including a verified replacement without
+        // either legacy marker kit. Recheck before every body phase.
+        const auto owned=composition_port->observe_selected();
+        if(!persistence||!owned||!same_subject(*current,*owned)||!same_parts(current->parts,owned->parts)||!persistence->wardrobe_identity(*owned))return {};
         profile.protected_parts.clear();for(const auto& part:current->parts)if(part.kind!=CompositionKind::Clothing&&part.key!=kBodyDetailKey)profile.protected_parts.push_back({part.key,part.state});
     }
     if(!body){profile.provider_model=0x95460bfdb3907738ull;profile.provider_selector=0xefe7506b;profile.provider_model_name=0xd7c0cdff;profile.allowed_changes.clear();for(auto part:GarmentCatalog::known)profile.allowed_changes.push_back({part.key,part.state});}return profile;
@@ -742,11 +794,61 @@ GarmentSubmission body_detail_submit(Entity target,std::uint64_t low,std::uint32
     else{using Merge=int(*)(std::uint64_t,std::uint64_t,std::uint32_t);auto fn=reinterpret_cast<Merge>(GetProcAddress(module,"pm_merge_body_recipe"));code=fn(reinterpret_cast<std::uintptr_t>(ped),low,high);}
     return code==0?GarmentSubmission::Accepted:code==6?GarmentSubmission::Uncertain:GarmentSubmission::Refused;
 }
-bool appearance_busy_without_persistence() {return (replacement_reacquisition&&replacement_reacquisition->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held()))||(player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions())||(npc_wardrobe&&npc_wardrobe->session())||(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))||mandy_preflight_active||preview->active()||selective->active()||(garments&&garments->active())||(body_detail&&body_detail->active())||(wardrobe_flow&&wardrobe_flow->active())||(composition_controller&&(composition_controller->active()||composition_controller->lease_held()));}
+struct PresetOutfitRun {
+    const OutfitPreset* preset{};
+    std::size_t next{},worn{},refused{};
+    bool active{};
+    std::vector<std::string> results;
+    std::optional<CompositionSubject> subject;
+    std::uint64_t epoch{};
+    bool provider{},preparing{},draining{},secondary{},captured{},carry{},timed_out{};
+};
+PresetOutfitRun preset_outfit;
+// One actor-bound layer under a completely verified Colossus. This is
+// private staging for a switch, never a general reset or a disk baseline.
+struct CostumeSwitch {
+    std::unique_ptr<OriginalWardrobe> original;
+    std::optional<CompositionSubject> worn;
+    std::optional<ReplacementProfile> previous;
+    const OutfitPreset* preset{};
+    bool restoring{},redress{};
+} costume_switch;
+// The fitting room has one in-flight batch and one replaceable highlight.
+// It never submits the focus history or stores native authority on disk.
+struct FittingRoom {
+    enum class Job { Idle, Preview, Keep, Revert, Outfit, Remove };
+    Job job{Job::Idle};
+    studio::Highlight focus;
+    std::filesystem::path directory;
+    std::optional<CompositionSubject> baseline,last,before;
+    studio::Outfit wanted;
+    std::optional<studio::Piece> selected_piece;
+    std::string requested,shown,commit,notice;
+    std::uint64_t epoch{};
+    studio::PreviewLease lease;
+    std::shared_ptr<CompositionCatalogueAssets> assets;
+    std::unique_ptr<ReplacementSourceReacquisition> source;
+    std::uint32_t slots_for{};
+    std::uint64_t worn_due{};
+    bool left_dock{};
+    unsigned camera_updates{},camera_samples{},idle_samples{};
+    std::uint64_t camera_due{};
+    bool camera_stopped{};
+    bool preparing{},batch{},provider{},failed{},expired{},draining{};
+    bool busy()const{return job!=Job::Idle;}
+} fitting;
+
+void refresh_slots(std::uint32_t persona);
+bool appearance_busy_without_persistence(bool include_npc_session=true) {return fitting.busy()||preset_outfit.active||(retained_assets&&retained_assets->held())||(replacement_reacquisition&&replacement_reacquisition->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held()))||(player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions())||(include_npc_session&&npc_wardrobe&&npc_wardrobe->session())||(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))||mandy_preflight_active||preview->active()||selective->active()||(garments&&garments->active())||(body_detail&&body_detail->active())||(wardrobe_flow&&wardrobe_flow->active())||(composition_controller&&(composition_controller->active()||composition_controller->lease_held()));}
 bool appearance_busy(){return (sandbox_controller&&sandbox_controller->active())||appearance_busy_without_persistence()||(persistence&&persistence->held());}
 // Telekinesis owns only its target, so the player's movement powers check the
 // sandbox mode separately instead of through appearance_busy().
-bool movement_busy(){return appearance_busy_without_persistence()||(persistence&&persistence->held());}
+WardrobeWait wardrobe_wait;
+bool movement_busy(){return !wardrobe_wait.expired()&&(appearance_busy_without_persistence()||wardrobe_gameplay_pending||(persistence&&persistence->held()));}
+bool gameplay_busy(){return (sandbox_controller&&sandbox_controller->active())||movement_busy();}
+void sync_appearance_gate(){
+    trainer->set_appearance_busy(appearance_busy()||wardrobe_gameplay_pending,wardrobe_wait.expired()&&!(sandbox_controller&&sandbox_controller->active()));
+}
 AppearanceIntentFunctions intent_functions(){
     AppearanceIntentFunctions out;const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");if(!module)return out;
     out.capability=reinterpret_cast<decltype(out.capability)>(GetProcAddress(module,"pm_appearance_intent_capability"));
@@ -817,7 +919,7 @@ std::optional<ActionResult> user_appearance_request(const std::string& id){
     if(id=="wardrobe.reset"&&wardrobe_gameplay_pending)return {};
     if(id=="teleport.unfreeze"&&deferred_travel){deferred_travel.reset();deferred_travel_message="Queued destination cancelled for player-release recovery";}
     if(id=="teleport.cancel"&&deferred_travel){deferred_travel.reset();deferred_travel_message="Queued travel cancelled; no relocation sent";return ActionResult{true,deferred_travel_message};}
-    if(((persistence&&persistence->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held())))&&(id=="teleport.waypoint"||id=="teleport.apply"||id=="teleport.applyground"||id=="teleport.restore"||id=="teleport.casino.approach"||id=="teleport.casino.inside"||id=="teleport.casino.roof")){
+    if(!wardrobe_wait.expired()&&((persistence&&persistence->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held())))&&(id=="teleport.waypoint"||id=="teleport.apply"||id=="teleport.applyground"||id=="teleport.restore"||id=="teleport.casino.approach"||id=="teleport.casino.inside"||id=="teleport.casino.roof")){
         if(!trainer->toggled("settings.experimental")||!feature_qualification.navigation_profile_verified)return ActionResult{false,"Queued travel is not qualified; no relocation sent"};
         const auto subject=composition_port->observe_selected();if(!subject)return ActionResult{false,"Actual player cannot be bound for queued travel"};
         Vec3 target{};const bool ground=id=="teleport.waypoint";
@@ -830,6 +932,8 @@ std::optional<ActionResult> user_appearance_request(const std::string& id){
         if(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held())){wardrobe_provider->cancel(GetTickCount64());if(wardrobe_provider_dispatched&&!wardrobe_provider_job_finished){if(wardrobe_flow_job&&wardrobe_flow)wardrobe_flow->cancel();else if(wardrobe_leaf_job&&clothing_leaf)clothing_leaf->cancel();else composition_controller->cancel();}}deferred_travel_message="Travel queued with this actual player and immutable destination; appearance ownership drains before relocation";return ActionResult{true,deferred_travel_message};
     }
     if(explicit_appearance_action(id)&&!replacement_startup_dispatch){replacement_startup_pending=false;replacement_startup_redirect=false;}
+    if(wardrobe_wait.expired()&&explicit_appearance_action(id)&&id!="wardrobe.reset")
+        return ActionResult{false,"Clothing timed out. Waiting for safe cleanup before another appearance change"};
     if(!persistence||!explicit_appearance_action(id))return {};
     deferred_travel.reset();user_intent_epoch=persistence->user_requested();if(id=="armor.apply"||id=="armor.equip")armor_intent_epoch=user_intent_epoch;
     if(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held())){
@@ -847,10 +951,10 @@ bool queued_appearance_request(){
 void advance_deferred_travel(){
     if(!deferred_travel)return;
     if(!trainer->toggled("settings.experimental")){deferred_travel.reset();deferred_travel_message="Queued travel cancelled after experimental actions were disabled";return;}
-    if((persistence&&persistence->held())||appearance_busy_without_persistence()||wardrobe_gameplay_pending||trainer->appearance_diagnostic_pending()||trainer->travel().active())return;
+    if(movement_busy()||trainer->appearance_diagnostic_pending()||trainer->travel().active())return;
     const auto actual=composition_port->observe_selected();
     if(!actual||!same_subject(*actual,deferred_travel->subject)){deferred_travel.reset();deferred_travel_message="Queued travel's actual player changed; destination not applied to another actor";return;}
-    const auto request=*deferred_travel;deferred_travel.reset();trainer->set_appearance_busy(appearance_busy());
+    const auto request=*deferred_travel;deferred_travel.reset();sync_appearance_gate();
     const auto result=trainer->start_queued_travel(request.target,request.ground,request.lower_mode);deferred_travel_message=result.message;log("Queued travel: "+result.message);
 }
 void advance_persistence(std::uint64_t now){
@@ -860,12 +964,13 @@ void advance_persistence(std::uint64_t now){
     trainer->set_auto_reapply(keep_selected_look);
     if(!persistence->due(now)||now<service_due)return;service_due=now+500;
     const auto before=persistence->stage()+persistence->message();
-    const bool busy=appearance_busy_without_persistence()||wardrobe_gameplay_pending||trainer->appearance_diagnostic_pending()||trainer->travel().active()||
+    const bool busy=fitting.baseline.has_value()||appearance_busy_without_persistence()||wardrobe_gameplay_pending||trainer->appearance_diagnostic_pending()||trainer->travel().active()||
+        (neo_flight&&neo_flight->flying())||(reticle_travel&&reticle_travel->active())||area_power_active()||
         feature_job_pending||reply_outbox->feature_pending()||queued_appearance_request()||(deferred_travel&&!persistence->held());
     persistence->advance(now,busy);
     if(scene_census_enabled&&scene_census&&persistence->enabled()&&!busy&&!persistence->held()&&now>=scene_census_due){scene_census_due=now+2000;scene_census_callback=true;
         try{scene_census->poll(now,process_creation_token());}catch(...){log("Passive scene census refused; no actor mutation");}scene_census_callback=false;}
-    trainer->set_auto_reapply(keep_selected_look);trainer->set_appearance_busy(appearance_busy());
+    trainer->set_auto_reapply(keep_selected_look);sync_appearance_gate();
     if(before!=persistence->stage()+persistence->message()){log("Appearance persistence: "+persistence->stage()+"; "+persistence->message());publish_ui(UiCommit::Status,status());}
 }
 
@@ -912,11 +1017,11 @@ GarmentBackend npc_body_backend(){
 ActionResult npc_action(const std::string& action){
     if(!npc_wardrobe)return {false,"Existing-Jason NPC diagnostic is unavailable"};
     if(action=="jason.npc.status")return {true,std::string(npc_wardrobe->session()?"NPC target reserved; ":"NPC target idle; ")+npc_wardrobe->stage()+": "+npc_wardrobe->message()};
-    if(action=="jason.npc.exit"){const bool accepted=npc_wardrobe->exit();if(accepted)npc_actor_binding.reset();trainer->set_appearance_busy(appearance_busy());return {accepted,npc_wardrobe->message()};}
+    if(action=="jason.npc.exit"){const bool accepted=npc_wardrobe->exit();if(accepted)npc_actor_binding.reset();sync_appearance_gate();return {accepted,npc_wardrobe->message()};}
     if(action=="jason.npc.reset"){const bool accepted=npc_wardrobe->reset(GetTickCount64(),[](){
         if(npc_leaf->recovery_pending()&&!npc_leaf->active()&&!npc_leaf->held())return npc_leaf->recover();
         return npc_recovery->recovery_pending()&&!npc_recovery->active()&&!npc_recovery->lease_held()&&npc_recovery->recover(GetTickCount64());
-    });trainer->set_appearance_busy(appearance_busy());return {accepted,npc_wardrobe->message()};}
+    });sync_appearance_gate();return {accepted,npc_wardrobe->message()};}
     if(action!="jason.npc.clear")return {false,"Unknown NPC diagnostic action"};
     if(!trainer->npc_wardrobe_lab()||appearance_busy()||wardrobe_gameplay_pending||trainer->appearance_diagnostic_pending()||trainer->features().active()||trainer->owned_armor().active()||trainer->armor_profile().active()||trainer->armor_profile().held()||trainer->travel().active())return {false,"NPC lab requires an idle, explicitly enabled diagnostic session"};
     if(!wardrobe_candidate_current()||!npc_port->qualified())return {false,"Current native/process qualification is unavailable"};
@@ -928,68 +1033,129 @@ ActionResult npc_action(const std::string& action){
     remove_api={reinterpret_cast<decltype(remove_api.capability)>(GetProcAddress(module,"pm_clothing_remove_registered_capability")),reinterpret_cast<decltype(remove_api.begin)>(GetProcAddress(module,"pm_begin_clothing_remove")),reinterpret_cast<decltype(remove_api.observe)>(GetProcAddress(module,"pm_observe_clothing_remove")),reinterpret_cast<decltype(remove_api.finish)>(GetProcAddress(module,"pm_finish_clothing_remove"))};
     if(!remove_api.capability||!remove_api.begin||!remove_api.observe||!remove_api.finish||remove_api.capability()!=1||!leaf_api.capability||leaf_api.capability()!=1)return {false,"Targeted clothing capabilities are unavailable"};
     npc_actor_binding=*actual;const bool accepted=npc_wardrobe->clear(GetTickCount64());if(!npc_wardrobe->session())npc_actor_binding.reset();
-    appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;trainer->set_appearance_busy(appearance_busy());return {accepted,npc_wardrobe->message()};
+    appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;sync_appearance_gate();return {accepted,npc_wardrobe->message()};
 }
 ActionResult start_full_preview(std::uint64_t type,std::uint64_t now,const ReplacementProfile& profile=default_mandy_profile()) {
     if(trainer->appearance_diagnostic_pending())return {false,"Another appearance diagnostic is pending"};
     if(appearance_busy()||preview->lease_held()||selective->lease_held())return {false,"Appearance preparation or unresolved lease is already active"};
     if(!type)return {false,"Live wrapper/Task qualification is required for this exact process"};
+    if(body_shape){const auto release=body_shape->prepare_swap();if(!release.ok)return {false,release.message};}
     auto off=appearance_mode(0);if(!off.ok)return off;replacement_redirect=false;mandy_clothes_verified=false;
     trainer->set_number("mandy.mode",0);
-    const bool okay=preview->begin_target(profile,type,now,false);if(okay){preview_intent_epoch=user_intent_epoch;selected_replacement=profile;replacement_redirect=false;}trainer->set_appearance_busy(appearance_busy());
+    const bool okay=preview->begin_target(profile,type,now,false);if(okay){preview_intent_epoch=user_intent_epoch;selected_replacement=profile;trainer->set_restored_lucia(false);replacement_redirect=false;}sync_appearance_gate();
     return {okay,preview->message()};
 }
 ActionResult start_registered_replacement_provider(const CompositionSubject& current,const ReplacementProfile& profile){
     std::vector<CompositionRow> before;for(const auto& part:current.parts)before.push_back(composition_row(part));
     if(current.persona!=0xd058819f||!pm::appearance::replacement_identity::player_model(current.model))return {false,"Choose logical Lucia with a supported female model first"};
-    if(!replacement_outfit_baseline.remember(current))return {false,"Original outfit capture belongs to another unresolved subject; no appearance changed"};
     appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;const auto off=appearance_mode(0);if(!off.ok)return off;replacement_redirect=false;
     CompositionPlan provider;provider.before=current;provider.rows=before;provider.replacement_model=profile.model;provider.replacement_provider={profile.expected_descriptor(),0xff030404};
     const auto state=composition_assets->begin(provider,GetTickCount64());if(state==CompositionAssetState::Refused)return {false,"Selected character provider could not start"};
-    pending_replacement_profile=profile;trainer->set_number("replacement.model",profile.id=="vicki"?1:0);keep_selected_look=true;trainer->set_auto_reapply(true);
+    pending_replacement_profile=profile;
+    if(profile.id!="lucia")trainer->set_number("replacement.model",profile.id=="vicki"?1:0);
     mandy_preflight_before=current;mandy_clothes_verified=false;mandy_preflight_active=true;mandy_preflight_cancel=state==CompositionAssetState::Uncertain;mandy_clothes_job=true;
     keep_intent_epoch=user_intent_epoch;mandy_clothes_message="Preparing "+profile.label+" face, body and hair while retaining current clothes";trainer->set_appearance_busy(true);return {true,mandy_clothes_message};
 }
 void advance_mandy_preflight(std::uint64_t now){
     if(!mandy_preflight_active)return;
-    if(mandy_preflight_cancel){if(composition_assets->release(now)&&(!replacement_reacquisition||replacement_reacquisition->release(now))){mandy_outgoing_wait=false;mandy_preflight_active=false;mandy_preflight_cancel=false;mandy_clothes_job=false;mandy_clothes_verified=false;mandy_clothes_message+="; prepared provider released without appearance apply";pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}return;}
+    auto& suit=costume_switch;
+    if(suit.restoring){
+        const auto restored=suit.original->poll(now);
+        if(restored.state==WardrobeFlowJobState::Pending||!restored.resources_released)return;
+        suit.restoring=false;
+        const auto original=suit.original->snapshot();
+        const auto live=composition_port->capture();
+        if(mandy_preflight_cancel||restored.state!=WardrobeFlowJobState::Succeeded||!suit.original->verified()||!live||!original||
+           !mandy_preflight_before||!same_exact_source_snapshot(*original,*live)||
+           !composition_assets->after_costume_restore(*mandy_preflight_before,*live,*original)){
+            mandy_preflight_cancel=true;mandy_clothes_message="Costume staging stopped: "+restored.message;
+        }else{
+            mandy_preflight_before=live;suit.worn.reset();suit.redress=true;
+            log("Verified clothing under Colossus before character switch");
+        }
+    }
+    if(mandy_preflight_cancel){
+        if(retained_assets->held()&&!retained_assets->release(now))return;
+        if(composition_assets->release(now)&&(!replacement_reacquisition||replacement_reacquisition->release(now))){mandy_outgoing_wait=false;mandy_preflight_active=false;mandy_preflight_cancel=false;mandy_clothes_job=false;mandy_clothes_verified=false;mandy_clothes_message+="; prepared provider released without appearance apply";pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}return;}
     if(mandy_outgoing_wait){
-        const auto state=replacement_reacquisition->advance(now);mandy_clothes_message=replacement_reacquisition->message();
+        if(keep_intent_epoch!=user_intent_epoch){mandy_preflight_cancel=true;mandy_clothes_message="Newer appearance request took priority";return;}
+        const auto state=replacement_reacquisition->stage_switch(now);mandy_clothes_message=replacement_reacquisition->message();
         if(state==CompositionAssetState::Pending)return;
-        if(state!=CompositionAssetState::Ready||!replacement_reacquisition->ready_subject()){mandy_preflight_cancel=true;return;}
-        const auto fresh=*replacement_reacquisition->ready_subject();mandy_outgoing_wait=false;
+        if(state!=CompositionAssetState::Ready||!pending_replacement_profile||!replacement_reacquisition->staged_subject()){mandy_preflight_cancel=true;return;}
+        const auto fresh=*replacement_reacquisition->staged_subject();mandy_outgoing_wait=false;
         const auto started=start_registered_replacement_provider(fresh,*pending_replacement_profile);
         if(!started.ok){mandy_clothes_message=started.message;mandy_preflight_cancel=true;}return;
     }
     const auto state=composition_assets->poll(now);
     if(state==CompositionAssetState::Pending)return;
     if(state!=CompositionAssetState::Ready){mandy_preflight_cancel=true;mandy_clothes_message="Selected character provider failed readiness; draining owned resources";return;}
+    // A third appearance may still own a retained component (for example,
+    // Vicki -> Mandy -> Lucia). Hold its verified catalogue only if strict
+    // capture fails while both primary sources are ready. No rows are copied
+    // from history and the exact actor snapshot must still match.
+    if(retained_assets->held()){
+        const auto retained=retained_assets->poll(now);
+        if(retained==CompositionAssetState::Pending)return;
+        if(retained!=CompositionAssetState::Ready){mandy_preflight_cancel=true;mandy_clothes_message="Retained appearance provider unavailable";return;}
+    }
     const auto current=composition_port->capture();
-    if(!current||!mandy_preflight_before||!same_subject(*current,*mandy_preflight_before)||!same_parts(current->parts,mandy_preflight_before->parts)){mandy_preflight_cancel=true;mandy_clothes_message="Current player appearance changed during character preparation; nothing applied";return;}
+    if(!current&&mandy_preflight_before&&pending_replacement_profile&&keep_intent_epoch==user_intent_epoch&&
+       replacement_reacquisition&&replacement_reacquisition->held()&&!retained_assets->held()){
+        const auto owned=composition_port->capture_owned_sources();
+        if(owned&&same_exact_source_snapshot(*mandy_preflight_before,*owned)){
+            for(const auto& [model,prior]:verified_providers){
+                if(model==selected_replacement.model||model==pending_replacement_profile->model)continue;
+                CompositionPlan retained;retained.before=*owned;retained.replacement_model=model;
+                retained.replacement_provider={prior.expected_descriptor(),0xff030404};
+                for(const auto& part:owned->parts)retained.rows.push_back(composition_row(part));
+                const auto acquired=retained_assets->begin(retained,now);
+                if(acquired==CompositionAssetState::Pending||acquired==CompositionAssetState::Ready){
+                    mandy_clothes_message="Checking retained components from "+prior.label;
+                    return;
+                }
+                break;
+            }
+        }
+    }
+    if(!current||!mandy_preflight_before||!same_exact_source_snapshot(*mandy_preflight_before,*current)||keep_intent_epoch!=user_intent_epoch){mandy_preflight_cancel=true;mandy_clothes_message="Current player appearance changed during character preparation; nothing applied";return;}
     CompositionPlan recipe;std::string why;const auto& profile=pending_replacement_profile?*pending_replacement_profile:selected_replacement;
     const auto source=composition_port->replacement_source();
-    if(!source||!plan_replacement_preserving_clothes(*current,profile,*source,recipe,why)){
+    if(!source||!plan_replacement_preserving_clothes(*current,profile,*source,recipe,why,outgoing_details(*current))){
         mandy_preflight_cancel=true;mandy_clothes_message=source?why:"Selected character source rows are not registered and ready yet";return;}
+    // Do not feed seven independently merged leaves to the whole-outfit
+    // constructor. First restore the exact host snapshot from this same wear.
+    if(!suit.redress&&suit.worn&&same_exact_source_snapshot(*current,*suit.worn)&&
+       suit.preset&&wearing_colossus(current->parts,*suit.preset)&&suit.original&&suit.original->valid()){
+        const auto staging=suit.original->restore(now);
+        suit.restoring=staging.accepted;
+        mandy_clothes_message="Preparing Colossus for the new character: "+staging.message;
+        if(!staging.accepted)mandy_preflight_cancel=true;
+        return;
+    }
     replacement_source_parts=*source;
     const bool accepted=composition_controller->begin(std::move(recipe),now);
-    if(accepted||composition_controller->active()||composition_controller->lease_held()){mandy_preflight_active=false;mandy_clothes_job=true;mandy_clothes_message=composition_controller->message();}
+    // A validator refusal happens before the controller takes ownership.
+    // lease_held also sees our preflight catalogue, which we must drain here.
+    if(accepted||composition_controller->active()){mandy_preflight_active=false;mandy_clothes_job=true;mandy_clothes_message=composition_controller->message();}
     else{mandy_preflight_cancel=true;mandy_clothes_message=composition_controller->message();}
 }
 ActionResult start_mandy_preserving_clothes(const ReplacementProfile& profile=default_mandy_profile()){
     if(appearance_busy()||trainer->appearance_diagnostic_pending()||wardrobe_gameplay_pending)return {false,"Another appearance operation or retained lease is pending"};
     wchar_t consent[4]{};if(GetEnvironmentVariableW(L"PROJECT_MANDY_EXPERIMENTAL",consent,4)!=1||consent[0]!=L'1'||!wardrobe_candidate_current()||!composition_port||!composition_port->replacement_qualified()||!appearance_qualification_type_current(false))return {false,"Character replacement requires exact process, native and full-provider qualification"};
     const auto current=composition_port->capture();
+    if(body_shape){const auto release=body_shape->prepare_swap();if(!release.ok)return {false,release.message};}
     if(current)return start_registered_replacement_provider(*current,profile);
     // No registration is synthesized from an observed actor-owned row. Hold
     // the LAST VERIFIED outgoing provider separately, then require strict
-    // recapture before planning or acquiring the incoming appearance recipe.
+    // recapture with BOTH sources held before planning or submitting any change.
     if(!replacement_reacquisition||replacement_verified_source_parts.empty()||
        !replacement_reacquisition->begin(selected_replacement,replacement_verified_source_parts,GetTickCount64()))
         return {false,replacement_reacquisition?replacement_reacquisition->message():"Current actual player appearance cannot be captured"};
-    pending_replacement_profile=profile;mandy_preflight_active=mandy_outgoing_wait=mandy_clothes_job=true;mandy_preflight_cancel=false;
+    keep_intent_epoch=user_intent_epoch;pending_replacement_profile=profile;mandy_preflight_active=mandy_outgoing_wait=mandy_clothes_job=true;mandy_preflight_cancel=false;
     mandy_clothes_message=replacement_reacquisition->message();trainer->set_appearance_busy(true);return {true,mandy_clothes_message};
 }
 ActionResult keep_look_policy(bool enable,bool capture_current){
+    if(enable&&selected_replacement.id=="lucia")return {false,"Choose Mandy or Vicki before enabling Keep selected look"};
     if(enable&&player_transform_controller&&player_transform_controller->active())return {false,"Wait for the generic player transformation before preserving an appearance"};
     if(enable&&capture_current&&appearance_busy())return {false,"Wait for appearance preparation and cleanup before preserving a new look"};
     keep_selected_look=enable;trainer->set_auto_reapply(enable);appearance_watch.enable(false);
@@ -1007,6 +1173,7 @@ ActionResult keep_look_policy(bool enable,bool capture_current){
     return {true,persistence&&persistence->enabled()&&!persistence->suspended()?"Keeping "+selected_replacement.label+" and the chosen clothes; future Lucia requests redirected":"Preserve Look requested; future Lucia requests redirected; clothing capture pending"};
 }
 ActionResult appearance_experiment(const std::string& action) {
+    if(action=="replacement.choose.lucia")return start_mandy_preserving_clothes(default_lucia_profile());
     if(action=="replacement.preserve.vicki"){
         const auto profile=resolve_replacement_profile(read_file(replacement_profile_file.empty()?home/L"replacement_profiles.private.json":replacement_profile_file),"vicki",kAppearanceBuild);
         return profile?start_mandy_preserving_clothes(*profile):ActionResult{false,"Vicki replacement profile is invalid; nothing changed"};
@@ -1017,20 +1184,6 @@ ActionResult appearance_experiment(const std::string& action) {
         if(appearance_busy())return {false,"Wait for the current appearance operation and cleanup"};
         if(persistence)persistence->disable();appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);
         return start_full_preview(appearance_qualification_type_current(),GetTickCount64(),*profile);
-    }
-    if(action=="replacement.restoreoutfit"){
-        if(appearance_busy()||wardrobe_gameplay_pending)return {false,"Wait for the current appearance operation and cleanup"};
-        if(!replacement_outfit_baseline.has_baseline())return {false,"No original outfit captured yet; replace Mandy with current clothes first"};
-        const auto current=composition_port?composition_port->capture():std::nullopt;
-        if(!current)return {false,"Current player wardrobe cannot be captured; nothing changed"};
-        CompositionPlan plan;std::string why;
-        if(!replacement_outfit_baseline.restore(*current,composition_port->planner_lookup(*current),true,{},plan,why))return {false,"Original outfit unavailable: "+why};
-        wardrobe_flow_job=false;wardrobe_leaf_job=false;wardrobe_provider_wrapped=false;wardrobe_plan=plan;
-        const bool accepted=composition_controller->begin(std::move(plan),GetTickCount64());
-        if(!accepted&&!composition_controller->active()){wardrobe_plan.reset();return {false,composition_controller->message()};}
-        wardrobe_intent_epoch=user_intent_epoch;wardrobe_gameplay_pending=true;wardrobe_model_job=false;wardrobe_job={};wardrobe_job.operation=WardrobeOperation::Reset;
-        wardrobe_job_id=std::to_string(GetCurrentProcessId())+"-original-outfit-"+std::to_string(++sequence);trainer->set_appearance_busy(true);
-        return {true,"Restoring captured original clothes while keeping the current face, body and hair"};
     }
     if(action=="replacement.off"){
         replacement_startup_pending=false;replacement_startup_redirect=false;
@@ -1048,20 +1201,20 @@ ActionResult appearance_experiment(const std::string& action) {
     if(action.rfind("outfit.wear.",0)==0)return start_preset_outfit(std::string_view(action).substr(12));
     if(action=="mandy.keepclothes")return start_mandy_preserving_clothes();
     if(action=="mandy.keepclothesstatus")return {true,"Mandy-with-clothes candidate: "+mandy_clothes_message};
-    if(action=="mandy.keepclothescancel"){if(mandy_preflight_active){mandy_preflight_cancel=true;mandy_clothes_message="Mandy-with-clothes preparation canceled; draining provider without apply";}else composition_controller->cancel();trainer->set_appearance_busy(appearance_busy());return {true,composition_controller->message()};}
+    if(action=="mandy.keepclothescancel"){if(mandy_preflight_active){mandy_preflight_cancel=true;mandy_clothes_message="Mandy-with-clothes preparation canceled; draining provider without apply";}else composition_controller->cancel();sync_appearance_gate();return {true,composition_controller->message()};}
 
     if(action=="mandy.bodystatus"){observe_body_detail();const auto expected=current_body_kind()==BodySubjectKind::Male?kJasonBodyDetailState:kBodyDetailState;return {true,"Native body-detail "+std::string(body_detail_observed?(body_detail_actual==expected?"selected":body_detail_actual==0?"absent":"unexpected state"):"unavailable")+"; "+body_detail->stage()+"; "+body_detail->message()+"; visual fit unverified"};}
-    if(action=="mandy.bodycancel"){body_detail->cancel(GetTickCount64());trainer->set_appearance_busy(appearance_busy());return {true,body_detail->message()};}
+    if(action=="mandy.bodycancel"){body_detail->cancel(GetTickCount64());sync_appearance_gate();return {true,body_detail->message()};}
     if(action=="mandy.bodyon"||action=="mandy.bodyoff"){
         if(appearance_busy()||trainer->appearance_diagnostic_pending())return {false,"Another appearance operation is pending"};
         if(!body_detail_ready())return {false,"Body-detail candidate requires reviewed profile and the supported female Lucia/Mandy model"};
         const bool male=current_body_kind()==BodySubjectKind::Male;const bool on=action=="mandy.bodyon";const bool accepted=body_detail->begin(appearance_qualification_type_current(false),GetTickCount64(),{{male?kJasonBodyDetailKey:kBodyDetailKey,male?kJasonBodyDetailState:kBodyDetailState,on?GarmentAction::Merge:GarmentAction::Remove}});
-        if(accepted){body_detail_requested=on?"on":"off";body_intent_epoch=user_intent_epoch;}trainer->set_appearance_busy(appearance_busy());return {accepted,body_detail->message()+"; request queued is not visual acceptance"};
+        if(accepted){body_detail_requested=on?"on":"off";body_intent_epoch=user_intent_epoch;}sync_appearance_gate();return {accepted,body_detail->message()+"; request queued is not visual acceptance"};
     }
     if(action=="mandy.identitystatus")return {true,(identity_apply_available()?std::string("Selective identity "):std::string("Selective merge unsupported; replacement-only adapter disabled; "))+selective->stage()+": "+selective->message()+"; "+identity_apply_text()};
     if(action=="mandy.identitycancel"){
         appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;selective->cancel(GetTickCount64());
-        trainer->set_appearance_busy(appearance_busy());return {true,selective->message()+"; automatic full outfit scheduling OFF"};
+        sync_appearance_gate();return {true,selective->message()+"; automatic full outfit scheduling OFF"};
     }
     if(action=="mandy.identity"){
         return {false,"Independent identity leaves exceed the verified engine request-owner budget; use full Mandy appearance until a composite route is qualified"};
@@ -1069,7 +1222,7 @@ ActionResult appearance_experiment(const std::string& action) {
     if(action=="mandy.previewstatus")return {true,"Full-outfit experiment "+preview->stage()+": "+preview->message()+"; "+appearance_watch.message()};
     if(action=="mandy.previewcancel"){
         appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;
-        preview->cancel(GetTickCount64());trainer->set_appearance_busy(appearance_busy());return {true,preview->message()+"; automatic reapplication OFF"};
+        preview->cancel(GetTickCount64());sync_appearance_gate();return {true,preview->message()+"; automatic reapplication OFF"};
     }
     if(action=="mandy.preview")return start_full_preview(appearance_qualification_type_current(),GetTickCount64());
     return {false,"Unknown appearance experiment"};
@@ -1104,13 +1257,20 @@ void configure_replacement_startup(){
 void advance_replacement_startup(std::uint64_t now){
     if(!replacement_startup_pending||now<replacement_startup_poll)return;replacement_startup_poll=now+500;
     if(now>=replacement_startup_until){replacement_startup_pending=false;log("Startup replacement expired before qualified gameplay; no automatic resend");return;}
-    if(appearance_busy()||trainer->appearance_diagnostic_pending()||!appearance_qualification_type_current())return;
-    for(const auto name:{"GET_PLAYER_INDEX","VI_GET_PLAYER_CHARACTER_HASH","PLAYER_PED_ID"})if(!native->available(name))return;
-    const auto index=native->call("GET_PLAYER_INDEX",{})[0];
-    if(static_cast<std::uint32_t>(native->call("VI_GET_PLAYER_CHARACTER_HASH",{index})[0])!=0xd058819f)return;
-    const auto player=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));if(!player)return;
-    if(player.lo!=replacement_startup_player.lo||player.hi!=replacement_startup_player.hi){replacement_startup_player=player;replacement_startup_stable=now;return;}
-    if(now-replacement_startup_stable<1000)return;
+    // The player handle can remain constant while loading replaces the outfit.
+    // Require repeated matching captures through a quiet window, not just a stable ped.
+    static std::optional<CompositionSubject> sample;
+    static std::uint64_t last{};
+    if(now-last>2000)sample.reset();
+    last=now;
+    if(appearance_busy()||trainer->appearance_diagnostic_pending()||!appearance_qualification_type_current()||!composition_port){sample.reset();return;}
+    const auto current=composition_port->capture();
+    if(!current||!current->ped||current->persona!=0xd058819f||current->parts.empty()){sample.reset();return;}
+    if(!sample||!same_subject(*current,*sample)||!same_parts(current->parts,sample->parts)){
+        sample=current;replacement_startup_stable=now;return;
+    }
+    if(now-replacement_startup_stable<7000)return;
+    sample.reset();
     // Consume before invoking the typed action. Even a refused/uncertain native
     // preparation is never automatically resent or assumed cancelled.
     replacement_startup_pending=false;
@@ -1259,6 +1419,8 @@ void refresh_native_menu_context(std::uint64_t now,bool force=false){
         const bool garments_changed=garment_catalog.qualify_prepared_scope(WardrobeSource::FullCompatibleCatalog,qualified,body,native_actor_epoch);
         const bool model_changed=trainer->set_wardrobe_binding_scope(qualified,body,native_actor_epoch);
         if(garments_changed||model_changed)native_menu_changed();
+        if(!fitting.directory.empty()&&(body==WardrobeBodyTag::Male||body==WardrobeBodyTag::Female))
+            refresh_slots(body==WardrobeBodyTag::Male?0x072b3ff4:0xd058819f);
         const auto caps=current_wardrobe_caps(WardrobeSource::FullCompatibleCatalog);
         const std::uint32_t bits=unsigned(caps.browse)|(unsigned(caps.preview)<<1)|(unsigned(caps.apply)<<2)|(unsigned(caps.restore_scene)<<3)|
             (unsigned(caps.remove)<<4)|(unsigned(caps.preserve_identity)<<5)|(unsigned(caps.clear_known)<<6)|(unsigned(caps.reset_captured)<<7);
@@ -1441,6 +1603,332 @@ bool targeted_ready(bool require_body=true){
     remove_api={reinterpret_cast<decltype(remove_api.capability)>(GetProcAddress(module,"pm_clothing_remove_registered_capability")),reinterpret_cast<decltype(remove_api.begin)>(GetProcAddress(module,"pm_begin_clothing_remove")),reinterpret_cast<decltype(remove_api.observe)>(GetProcAddress(module,"pm_observe_clothing_remove")),reinterpret_cast<decltype(remove_api.finish)>(GetProcAddress(module,"pm_finish_clothing_remove"))};
     return remove_api.capability&&remove_api.begin&&remove_api.observe&&remove_api.finish&&remove_api.capability()==1;
 }
+studio::Outfit garments_on(const CompositionSubject& actor){
+    studio::Outfit result;
+    for(const auto& p:actor.parts)if(p.kind==CompositionKind::Clothing)result.push_back({p.key,p.state,p.category});
+    return result;
+}
+std::filesystem::path slot_path(std::uint32_t persona,unsigned slot){
+    return fitting.directory/((persona==0xd058819f?std::string("lucia-"):"jason-")+std::to_string(slot+1)+".json");
+}
+void refresh_slots(std::uint32_t persona){
+    if(fitting.slots_for==persona)return;
+    fitting.slots_for=persona;
+    for(unsigned i=0;i<studio::slots;++i){
+        const auto items=studio::decode(read_file(slot_path(persona,i),8192),persona);
+        std::string label;
+        if(items){
+            label=std::to_string(items->size())+" pieces";
+            for(const auto& p:*items){
+                const auto* item=trainer->wardrobe().find_item("wardrobe:"+category_hex(p.key)+":"+category_hex(p.state));
+                if(item){label=item->label+" + "+std::to_string(items->size()-1);break;}
+            }
+        }
+        trainer->studio_slot(i,label);
+    }
+}
+std::optional<studio::Piece> fitting_piece(const std::string& id,std::string& why){
+    const auto& model=trainer->wardrobe();
+    const auto* item=model.find_item(id);
+    if(!item){why="Clothing choice is no longer indexed";return {};}
+    why=model.item_blocked(id);if(!why.empty())return {};
+    WardrobeRequest query;query.source=model.source();query.operation=WardrobeOperation::Preview;
+    query.selections.push_back({item->category,item->id,true});
+    std::vector<CompositionChoice> choices;
+    if(!garment_catalog.composition_choices(query,registered_clothing_policy,choices,why,false,current_wardrobe_body())||choices.size()!=1)return {};
+    const auto& piece=choices.front();return studio::Piece{piece.key,piece.state,piece.category};
+}
+bool fitting_subject(const CompositionSubject& actor){
+    return (actor.persona==0xd058819f&&pm::appearance::replacement_identity::player_model(actor.model))||
+           (actor.persona==0x072b3ff4&&qualified_jason_player_source(actor));
+}
+std::string removal_id(studio::Piece p){
+    return "studio.remove."+category_hex(p.key)+"."+category_hex(p.state)+"."+category_hex(p.category);
+}
+void refresh_fitting_worn(std::uint64_t now){
+    if(trainer->page()!="wardrobe.clear.menu"){fitting.worn_due=0;return;}
+    if(now<fitting.worn_due||fitting.busy()||appearance_busy()||fitting.baseline)return;
+    fitting.worn_due=now+2000;
+    std::vector<std::pair<std::string,std::string>> rows;
+    const auto current=player_wardrobe_capture();
+    if(current&&fitting_subject(*current)){
+        const auto& model=trainer->wardrobe();
+        for(auto piece:garments_on(*current)){
+            const auto* item=model.find_item("wardrobe:"+category_hex(piece.key)+":"+category_hex(piece.state));
+            const auto cat=category_hex(piece.category);
+            std::string label;
+            for(const auto& c:model.categories())if(c.id==cat){label=c.label;break;}
+            if(!item)for(const auto* candidate:model.visible_items(cat)){
+                if(candidate->key!=piece.key)continue;
+                item=candidate;if(candidate->state==piece.state)break;
+            }
+            if(item)label=item->label;
+            if(label.empty())label="Garment "+category_hex(piece.key);
+            rows.emplace_back(removal_id(piece),std::move(label));
+        }
+    }
+    trainer->studio_worn(std::move(rows));
+}
+void fitting_notice(const std::string& message){
+    fitting.notice=message;trainer->set_message(message);log("Wardrobe: "+message);
+}
+void fitting_forget(){
+    fitting.baseline.reset();fitting.last.reset();fitting.shown.clear();
+}
+void fitting_finish(std::uint64_t now){
+    auto& f=fitting;f.draining=true;
+    // Do not race a provider that is still briefly visible after release.
+    // Only an actual, ready lease can be shared with another preview.
+    if(f.provider&&f.job==FittingRoom::Job::Preview&&!f.failed&&!f.expired&&
+       f.source->held()&&f.epoch==user_intent_epoch){
+        f.lease.arm(now,native_actor_epoch);
+    }else if(f.provider){
+        f.lease={};
+        if(!f.source->release(now))return;
+        f.provider=false;
+    }
+    f.draining=false;
+    const auto actual=player_wardrobe_capture();
+    const bool same=actual&&f.before&&same_subject(*f.before,*actual)&&f.epoch==user_intent_epoch;
+    const auto observed=same?garments_on(*actual):studio::Outfit{};
+    const bool exact=studio::matches(observed,f.wanted);
+    const bool single=f.selected_piece&&studio::verified_selection(observed,*f.selected_piece,
+        f.batch&&targeted_clothing->verified());
+    const bool success=same&&!f.failed&&!f.expired&&(exact||single);
+    if(same&&!exact&&f.selected_piece){
+        auto note=[](const char* change,const auto& items,const auto& other){
+            for(auto p:items)if(!studio::contains(other,p))
+                log(std::string("Wardrobe layer ")+change+" "+removal_id(p));
+        };
+        note("resolved out",f.wanted,observed);note("resolved in",observed,f.wanted);
+    }
+    const bool previewing=f.job==FittingRoom::Job::Preview;
+    const bool reverting=f.job==FittingRoom::Job::Revert;
+    if(success&&previewing){
+        f.shown=f.requested;f.last=actual;
+        fitting_notice(exact?"Preview on character. Enter keeps it, Back undoes it":
+            "Other layers adjusted. Enter keeps this look, Back undoes it");
+    }else if(success){
+        bool recorded=true;
+        if(!reverting&&persistence&&persistence->enabled())recorded=record_appearance_intent(f.epoch,false);
+        else if(persistence)persistence->user_failed(f.epoch,now);
+        fitting_forget();
+        f.worn_due=0;
+        fitting_notice(!recorded?"Wearing it now. Automatic restore could not save this look":f.job==FittingRoom::Job::Remove?"Clothing removed and checked":reverting?"Previous clothing restored":f.job==FittingRoom::Job::Outfit?"Outfit applied and checked":"Garment kept");
+    }else{
+        if(persistence)persistence->user_failed(f.epoch,now);
+        if(!same||reverting||f.expired)fitting_forget();
+        else if(f.baseline&&f.batch){f.last=actual;f.shown.clear();}
+        if(f.commit==f.requested)f.commit.clear();
+        fitting_notice(f.expired?"Clothing timed out. No further items requested":!same?"Player or appearance changed. Try-on stopped":f.failed?f.notice:"Outfit did not fully match. Check the current clothing");
+    }
+    f.job=FittingRoom::Job::Idle;f.batch=f.preparing=false;f.before.reset();
+    // Explicit terminal boundary, including when Enter or a new highlight
+    // arrives before the next script tick sees an idle controller.
+    if(!appearance_busy()&&!wardrobe_gameplay_pending)wardrobe_wait.update(now,false,0);
+    sync_appearance_gate();
+}
+void fitting_stop(const std::string& why,std::uint64_t now){
+    fitting.failed=true;fitting.notice=why;fitting_finish(now);
+}
+void fitting_apply(std::uint64_t now){
+    auto& f=fitting;
+    const auto actual=player_wardrobe_capture();
+    if(!actual||!f.before||!same_subject(*actual,*f.before)||!same_parts(actual->parts,f.before->parts)||user_intent_epoch!=f.epoch)
+        return fitting_stop("Clothing changed while loading. Try again",now);
+    const auto changes=studio::changes(garments_on(*actual),f.wanted);
+    if(changes.empty())return fitting_finish(now);
+    for(const auto& target:f.wanted)if(registered_clothing_policy(target.key,target.state)!=target.category)
+        return fitting_stop("One of these garments is unavailable for the current player",now);
+    const WardrobeFlowSubject subject{actual->ped,actual->model,actual->persona};
+    log("Wardrobe: "+f.requested+" changes="+std::to_string(changes.size())+(f.preparing?" loaded":f.provider?" resident":" stock"));
+    if(!targeted_clothing->begin(subject,changes,now))return fitting_stop(targeted_clothing->message(),now);
+    f.batch=true;f.preparing=false;
+}
+ActionResult fitting_start(FittingRoom::Job job,const CompositionSubject& current,studio::Outfit wanted,const std::string& id,std::optional<studio::Piece> selected_piece={}){
+    auto& f=fitting;const auto now=GetTickCount64();
+    if(f.busy()||appearance_busy()||wardrobe_gameplay_pending||wardrobe_wait.expired()||trainer->appearance_diagnostic_pending()||
+        trainer->travel().active()||(player_transform_controller&&player_transform_controller->active()))
+        return {false,"Finish the current player operation first"};
+    if(!studio::valid(wanted)||!fitting_subject(current)||!composition_ready()||!targeted_ready(false)||
+        !trainer->toggled("settings.experimental")||clothing_leaf->recovery_pending()||composition_controller->recovery_pending())
+        return {false,"Clothing is unavailable for this character or needs recovery"};
+    const auto sourced=sourced_leaf_before(current,composition_port->capture_targeted());
+    if(!sourced)return {false,"Current outfit is changing. Try again"};
+    if(current.persona==0x072b3ff4&&(!player_jason_wardrobe||!player_jason_wardrobe->remember()))
+        return {false,"Jason's wardrobe could not be captured"};
+    if(!composition_session.remember(*sourced))return {false,"Undo the previous character's clothing change first"};
+    const bool needs_provider=current.persona==0xd058819f&&selected_replacement.id!="lucia"&&!replacement_verified_source_parts.empty();
+    const bool warm=f.provider&&needs_provider&&f.source->held()&&
+        f.lease.reusable(now,native_actor_epoch,f.last&&same_subject(*f.last,current)&&same_parts(f.last->parts,current.parts));
+    if(f.provider&&!warm){
+        f.lease={};
+        if(!f.source->release(now))return {false,"Previous garment is finishing cleanup"};
+        f.provider=false;
+    }
+    if(persistence){
+        user_intent_epoch=persistence->user_requested();
+        persistence->user_result(user_intent_epoch,true,now);
+    }
+    replacement_startup_pending=replacement_startup_redirect=false;
+    f.epoch=user_intent_epoch;f.job=job;f.before=current;f.requested=id;f.wanted=std::move(wanted);f.selected_piece=selected_piece;
+    f.failed=f.expired=f.draining=f.batch=f.preparing=false;
+    if(job==FittingRoom::Job::Preview&&!f.baseline){f.baseline=current;f.last=current;}
+    if(job==FittingRoom::Job::Keep&&f.last&&f.shown==id&&selected_piece&&
+       studio::contains(garments_on(current),*selected_piece)&&studio::matches(garments_on(current),f.wanted)){
+        log("Wardrobe: confirming displayed selection without a second clothing request");
+        fitting_finish(now);
+    }else if(warm){
+        const auto strict=composition_port->capture_targeted();
+        if(!strict||!studio::registered_snapshot(*sourced,*strict)){
+            fitting_stop("Player clothing changed during preview. Try again",now);return {false,f.notice};
+        }
+        fitting_apply(now);
+    }else if(needs_provider){
+        if(!f.source->begin(selected_replacement,replacement_verified_source_parts,now)){
+            f.provider=f.source->held();fitting_stop(f.source->message(),now);return {false,f.notice};
+        }
+        f.provider=f.preparing=true;
+        log("Wardrobe: holding "+selected_replacement.label+" definitions for try-on");
+    }else fitting_apply(now);
+    sync_appearance_gate();
+    return {f.busy()||!f.failed,f.busy()?"Trying on clothing":f.notice};
+}
+ActionResult fitting_select(const std::string& id,bool keep){
+    auto& f=fitting;
+    const auto actor=player_wardrobe_capture();
+    if(!actor||!fitting_subject(*actor))return {false,"Choose Lucia or Jason before trying on clothes"};
+    if(f.last&&(!same_subject(*actor,*f.last)||!same_parts(actor->parts,f.last->parts))){
+        fitting_forget();return {false,"Your outfit changed outside the preview. Highlight again"};
+    }
+    std::string why;const auto piece=fitting_piece(id,why);if(!piece)return {false,why};
+    const bool displayed=keep&&f.last&&f.shown==id&&studio::contains(garments_on(*actor),*piece);
+    auto wanted=displayed?garments_on(*actor):studio::replacing(garments_on(f.baseline?*f.baseline:*actor),*piece);
+    return fitting_start(keep?FittingRoom::Job::Keep:FittingRoom::Job::Preview,*actor,std::move(wanted),id,*piece);
+}
+ActionResult fitting_action(std::string action){
+    auto& f=fitting;
+    if(action.starts_with("keep.")){
+        const auto id=action.substr(5);
+        if(id.empty())return {false,"Clothing choice unavailable"};
+        if(f.busy()){
+            if(f.job!=FittingRoom::Job::Preview)return {false,"Clothing change still in progress"};
+            f.commit=id;return {true,"Keeping your choice after the current preview"};
+        }
+        f.focus.focus(id,GetTickCount64());f.focus.handled=true;
+        return fitting_select(id,true);
+    }
+    if(f.busy()||f.baseline||appearance_busy()||wardrobe_gameplay_pending)return {false,"Finish the current try-on first"};
+    const auto current=player_wardrobe_capture();
+    if(!current||!fitting_subject(*current))return {false,"Choose Lucia or Jason for outfits"};
+    if(action=="wardrobe.clear"||action.starts_with("studio.remove.")){
+        auto remaining=garments_on(*current);
+        if(remaining.empty())return {false,"No registered garments to remove"};
+        if(action=="wardrobe.clear")remaining.clear();
+        else if(std::erase_if(remaining,[&](auto item){return removal_id(item)==action;})!=1)
+            return {false,"That piece is no longer worn. Choose a current garment"};
+        return fitting_start(FittingRoom::Job::Remove,*current,std::move(remaining),action);
+    }
+    if(action.empty()||action.back()<'0'||action.back()>'7')return {false,"Unknown outfit slot"};
+    const auto slot=unsigned(action.back()-'0');
+    auto path=slot_path(current->persona,slot);
+    if(action.starts_with("studio.save.")){
+        const auto clothes=garments_on(*current);
+        if(clothes.empty()||!studio::valid(clothes))return {false,"Wear at least one recognized garment before saving"};
+        for(const auto& p:clothes)if(registered_clothing_policy(p.key,p.state)!=p.category)return {false,"Clothing data is not ready to save"};
+        try{
+            std::filesystem::create_directories(f.directory);
+            write_file(path,studio::encode(clothes,current->persona));
+            const auto check=studio::decode(read_file(path,8192),current->persona);
+            if(!check||!studio::matches(*check,clothes))return {false,"Outfit did not read back from disk"};
+        }catch(...){return {false,"Could not save your local outfit"};}
+        f.slots_for=0;refresh_slots(current->persona);native_menu_changed();
+        return {true,"Saved "+std::to_string(clothes.size())+" pieces in slot "+std::to_string(slot+1)};
+    }
+    studio::Outfit wanted;
+    if(action.starts_with("studio.load.")){
+        const auto saved=studio::decode(read_file(path,8192),current->persona);
+        if(!saved)return {false,"No valid outfit for this character in this slot"};
+        wanted=*saved;
+        for(const auto& part:wanted){
+            const auto id="wardrobe:"+category_hex(part.key)+":"+category_hex(part.state);
+            if(const auto* indexed=trainer->wardrobe().find_item(id);indexed&&indexed->application_mapped&&
+               indexed->body!=WardrobeBodyTag::Any&&indexed->body!=current_wardrobe_body())
+                return {false,"Saved garment belongs to another body type"};
+        }
+    }else if(action.starts_with("studio.look.")&&slot<studio::looks.size()){
+        const auto& model=trainer->wardrobe();
+        for(auto label:studio::looks[slot].labels){
+            bool found=false;
+            for(const auto& category:model.categories()){
+                if(category.kind!=WardrobeKind::Clothing)continue;
+                for(auto* item:model.visible_items(category.id)){
+                    if(item->label!=label||item->state!=kOutfitBaseState)continue;
+                    std::string why;if(const auto p=fitting_piece(item->id,why)){wanted.push_back(*p);found=true;break;}
+                }
+                if(found)break;
+            }
+            if(!found)return {false,std::string("Missing compatible piece: ")+label};
+        }
+    }else return {false,"Unknown outfit"};
+    return fitting_start(FittingRoom::Job::Outfit,*current,std::move(wanted),action);
+}
+void advance_fitting(std::uint64_t now){
+    auto& f=fitting;
+    refresh_fitting_worn(now);
+    const auto id=menu_search.active()?std::string{}:trainer->highlighted_garment();
+    f.focus.focus(id,now);
+    if(f.busy()){
+        if(f.draining){fitting_finish(now);return;}
+        if(f.expired||f.epoch!=user_intent_epoch){
+            if(f.batch&&targeted_clothing->active()){targeted_clothing->cancel();return;}
+            fitting_stop("Try-on stopped",now);return;
+        }
+        if(f.preparing){
+            const auto ready=f.source->stage_switch(now);
+            if(ready==CompositionAssetState::Pending)return;
+            const auto& owned=f.source->staged_subject();
+            if(ready!=CompositionAssetState::Ready||!owned){fitting_stop("Character data unavailable. Try again",now);return;}
+            // This is a targeted operation. It uses the host's independently
+            // qualified selected-object and owner receipts, never a rebuilt recipe.
+            const auto registered=composition_port->capture_targeted();
+            if(!registered||!studio::registered_snapshot(*owned,*registered)){
+                fitting_stop("Current clothing changed or is still loading. Try again",now);return;
+            }
+            fitting_apply(now);return;
+        }
+        if(f.batch&&!targeted_clothing->active()&&!targeted_clothing->held()){
+            if(!targeted_clothing->verified()){fitting_stop(targeted_clothing->message(),now);return;}
+            fitting_finish(now);
+        }
+        return;
+    }
+    if(f.provider&&!f.lease.reusable(now,native_actor_epoch,f.baseline.has_value())){
+        f.lease={};
+        if(!f.source->release(now))return;
+        f.provider=false;
+    }
+    if(!f.baseline&&f.commit.empty()&&!f.focus.ready(now))return;
+    if(appearance_busy()||wardrobe_gameplay_pending||wardrobe_wait.expired())return;
+    if(!f.commit.empty()){
+        auto keep=std::exchange(f.commit,std::string{});if(keep==id)f.focus.handled=true;
+        auto result=fitting_select(keep,true);if(!result.ok)fitting_notice(result.message);return;
+    }
+    if(id.empty()&&f.baseline){
+        const auto current=player_wardrobe_capture();
+        if(!current||!f.last||!same_subject(*current,*f.last)||!same_parts(current->parts,f.last->parts)){
+            fitting_forget();fitting_notice("Outfit changed. Old preview discarded");return;
+        }
+        auto result=fitting_start(FittingRoom::Job::Revert,*current,garments_on(*f.baseline),"");
+        if(!result.ok){fitting_forget();fitting_notice(result.message);}
+        return;
+    }
+    if(!f.focus.ready(now))return;
+    f.focus.handled=true;
+    if(f.shown==id)return;
+    const auto result=fitting_select(id,false);if(!result.ok)fitting_notice(result.message);
+}
+
 WardrobeRecoveryRoute current_wardrobe_recovery(){
     if(wardrobe_provider_wrapped&&!wardrobe_provider_dispatched)return WardrobeRecoveryRoute::None;
     return wardrobe_recovery_route({wardrobe_gameplay_pending,
@@ -1484,20 +1972,65 @@ ActionResult start_clothing_leaf(const CompositionSubject& current,std::uint32_t
     appearance_watch.enable(false);trainer->set_auto_reapply(keep_selected_look);watch_attempt_active=false;leaf_before=*sourced;wardrobe_flow_job=false;wardrobe_leaf_job=true;wardrobe_plan.reset();
     const auto accepted=clothing_leaf->begin(pointer,key,state,GetTickCount64());if(accepted)wardrobe_intent_epoch=user_intent_epoch;return {accepted||clothing_leaf->active()||clothing_leaf->held(),clothing_leaf->message()};
 }
-struct PresetOutfitRun {const OutfitPreset* preset{};std::size_t next{},worn{},refused{};bool active{};std::vector<std::string> results;};
-PresetOutfitRun preset_outfit;
 std::string outfit_piece_text(const OutfitPiece& piece){char text[32];std::snprintf(text,sizeof(text),"%08x/%08x",piece.key,piece.state);return text;}
 json::Value preset_outfit_status(){
     json::Value::Array results;for(const auto& line:preset_outfit.results)results.push_back(line);
-    return json::Value::Object{{"preset",preset_outfit.preset?std::string(preset_outfit.preset->id):std::string()},{"active",preset_outfit.active},{"worn",static_cast<double>(preset_outfit.worn)},{"refused",static_cast<double>(preset_outfit.refused)},
+    return json::Value::Object{{"preset",preset_outfit.preset?std::string(preset_outfit.preset->id):std::string()},{"active",preset_outfit.active&&!preset_outfit.timed_out},{"timed_out",preset_outfit.timed_out},{"cleanup_pending",preset_outfit.active&&preset_outfit.timed_out},{"worn",static_cast<double>(preset_outfit.worn)},{"refused",static_cast<double>(preset_outfit.refused)},
         {"pieces",static_cast<double>(preset_outfit.preset?preset_outfit.preset->pieces.size():0)},{"results",std::move(results)},{"visual_verified",false}};
+}
+void finish_preset_outfit(){
+    auto& run=preset_outfit;
+    run.draining=true;
+    const auto now=GetTickCount64();
+    if(run.secondary&&!composition_assets->release(now))return;
+    if(run.provider&&!replacement_reacquisition->release(now))return;
+    run.active=false;
+    const auto current=player_wardrobe_capture();
+    if(!run.timed_out&&run.worn&&current&&run.subject&&same_subject(*current,*run.subject)&&run.epoch==user_intent_epoch){
+        const auto exact=composition_port->capture_owned_sources();
+        if(run.captured&&run.worn==run.preset->pieces.size()&&!run.refused&&exact&&
+           same_subject(*current,*exact)&&wearing_colossus(exact->parts,*run.preset)){
+            costume_switch.worn=exact;costume_switch.preset=run.preset;
+        }
+        record_appearance_intent(run.epoch,false);
+    }
+    else if(persistence)persistence->user_failed(run.epoch,now);
+    const auto summary=std::string(run.preset->name)+": "+std::to_string(run.worn)+" of "+
+        std::to_string(run.preset->pieces.size())+" pieces verified, "+std::to_string(run.refused)+" refused";
+    if(run.carry){
+        mandy_clothes_message=summary;
+        if(!costume_switch.worn||run.refused||run.worn!=run.preset->pieces.size()){
+            mandy_clothes_verified=false;mandy_clothes_message+=". Costume transfer incomplete";
+        }
+    }
+    log(summary);trainer->set_message(summary);
+}
+void stop_preset_outfit(const std::string& reason){
+    auto& run=preset_outfit;
+    run.results.push_back(reason);
+    run.refused+=run.preset->pieces.size()-run.next;
+    run.next=run.preset->pieces.size();
+    log(reason);finish_preset_outfit();
 }
 // A refused piece is rolled back by the leaf controller; the rest of the costume still goes on.
 void continue_preset_outfit(){
+    auto& run=preset_outfit;
+    if(!run.next&&run.preset&&!run.preset->male&&costume_switch.original){
+        const auto fresh=composition_port->capture();
+        costume_switch.worn.reset();
+        if(fresh&&run.subject&&same_subject(*fresh,*run.subject)&&same_parts(fresh->parts,run.subject->parts)&&
+           !wearing_colossus(fresh->parts,*run.preset)){
+            run.captured=costume_switch.original->capture(*fresh);
+            log("Colossus staging: "+costume_switch.original->message());
+        }
+    }
     while(preset_outfit.active&&preset_outfit.next<preset_outfit.preset->pieces.size()){
         const auto& piece=preset_outfit.preset->pieces[preset_outfit.next];
         const auto selected=player_wardrobe_capture();
-        const auto started=selected?start_clothing_leaf(*selected,piece.key,piece.state):ActionResult{false,"Actual selected player appearance is unavailable"};
+        if(!selected||!preset_outfit.subject||!same_subject(*selected,*preset_outfit.subject)||preset_outfit.epoch!=user_intent_epoch){
+            stop_preset_outfit("Costume stopped after the character or requested look changed");return;
+        }
+        const auto started=start_clothing_leaf(*selected,piece.key,piece.state);
         if(started.ok)return;
         std::string registry="registry unavailable";
         if(composition_port){const auto part=composition_port->lookup(piece.key,piece.state);const auto& seen=composition_port->lookup_diagnostic();
@@ -1505,12 +2038,47 @@ void continue_preset_outfit(){
         preset_outfit.results.push_back(outfit_piece_text(piece)+" not started: "+started.message+"; "+registry);log("Costume piece "+preset_outfit.results.back());
         ++preset_outfit.refused;++preset_outfit.next;
     }
-    if(!preset_outfit.active)return;
-    preset_outfit.active=false;
-    log(std::string(preset_outfit.preset->name)+": "+std::to_string(preset_outfit.worn)+" of "+std::to_string(preset_outfit.preset->pieces.size())+" pieces worn, "+std::to_string(preset_outfit.refused)+" refused");
+    if(preset_outfit.active)finish_preset_outfit();
 }
 void advance_preset_outfit(){
-    if(!preset_outfit.active||!wardrobe_leaf_job||!clothing_leaf||clothing_leaf->active()||clothing_leaf->held())return;
+    auto& run=preset_outfit;
+    if(!run.active)return;
+    if(run.timed_out){
+        // A queued leaf can still reference both source providers.
+        if(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))return;
+        finish_preset_outfit();return;
+    }
+    if(run.draining){finish_preset_outfit();return;}
+    if(run.preparing){
+        const auto now=GetTickCount64();
+        const auto state=run.secondary?composition_assets->poll(now):replacement_reacquisition->stage_switch(now);
+        if(state==CompositionAssetState::Pending)return;
+        const auto& staged=replacement_reacquisition->staged_subject();
+        if(state!=CompositionAssetState::Ready||!staged||!run.subject||!same_subject(*staged,*run.subject)||
+           !same_parts(staged->parts,run.subject->parts)||run.epoch!=user_intent_epoch){
+            stop_preset_outfit("Costume source unavailable or character changed");return;
+        }
+        const auto fresh=composition_port->capture();
+        if(!fresh&&!run.secondary&&costume_switch.previous&&
+           costume_switch.previous->model!=selected_replacement.model&&!replacement_reacquisition->missing_keys().empty()){
+            // A prior verified character can still own retained unknown rows.
+            const auto& prior=*costume_switch.previous;
+            CompositionPlan plan;plan.before=*staged;plan.replacement_model=prior.model;
+            plan.replacement_provider={prior.expected_descriptor(),0xff030404};
+            for(const auto& part:staged->parts)plan.rows.push_back(composition_row(part));
+            run.secondary=true;
+            const auto start=composition_assets->begin(plan,now);
+            if(start==CompositionAssetState::Refused||start==CompositionAssetState::Uncertain)
+                stop_preset_outfit("Retained clothing provider unavailable");
+            return;
+        }
+        if(!fresh||!same_exact_source_snapshot(*staged,*fresh)){
+            stop_preset_outfit("Costume needs a registered, unchanged character");return;
+        }
+        run.preparing=false;
+        continue_preset_outfit();return;
+    }
+    if(!wardrobe_leaf_job||!clothing_leaf||clothing_leaf->active()||clothing_leaf->held())return;
     const auto& piece=preset_outfit.preset->pieces[preset_outfit.next];
     const bool worn=clothing_leaf->verified();if(worn)++preset_outfit.worn;else ++preset_outfit.refused;
     preset_outfit.results.push_back(outfit_piece_text(piece)+(worn?" worn: ":" refused: ")+clothing_leaf->message());log("Costume piece "+preset_outfit.results.back());
@@ -1521,10 +2089,25 @@ ActionResult start_preset_outfit(std::string_view id){
     if(preset_outfit.active)return {false,"A costume is already being put on"};
     if(appearance_busy()||trainer->appearance_diagnostic_pending())return {false,"Another appearance operation is pending"};
     if((current_body_kind()==BodySubjectKind::Male)!=preset->male)return {false,std::string(preset->name)+(preset->male?" is Jason's costume":" is Lucia's costume")+"; choose the other superhero suit"};
-    preset_outfit={preset,0,0,0,true,{}};
-    continue_preset_outfit();
-    trainer->set_appearance_busy(appearance_busy());
-    return {preset_outfit.active||preset_outfit.worn,"Putting on "+std::string(preset->name)+" one piece at a time ("+std::to_string(preset->pieces.size())+" pieces)"};
+    const auto current=player_wardrobe_capture();
+    if(!current||current->persona!=(preset->male?0x072b3ff4u:0xd058819fu))
+        return {false,"Wait for the correct playable character before choosing a costume"};
+    if(preset->id=="colossus_light")for(const auto& part:current->parts)
+        if(part.key==0xbdfb6b05||part.key==0x72909e34)return {false,"Remove the existing cape and cowl first. This preset only adds clothing"};
+    preset_outfit={preset,0,0,0,true,{},current,user_intent_epoch};
+    // A released replacement can still be visible while its metadata has
+    // streamed out. Hold its exact provider across the whole leaf sequence.
+    if(!preset->male&&!replacement_verified_source_parts.empty()&&replacement_reacquisition&&
+       !composition_port->capture()){
+        if(!replacement_reacquisition->begin(selected_replacement,replacement_verified_source_parts,GetTickCount64())){
+            stop_preset_outfit(replacement_reacquisition->message());
+            return {false,replacement_reacquisition->message()};
+        }
+        preset_outfit.provider=preset_outfit.preparing=true;
+    }else continue_preset_outfit();
+    sync_appearance_gate();
+    if(!preset_outfit.active&&!preset_outfit.worn)return {false,std::string(preset->name)+": no pieces started. Check costume details"};
+    return {true,"Putting on "+std::string(preset->name)+" one piece at a time ("+std::to_string(preset->pieces.size())+" pieces)"};
 }
 ActionResult start_composition(const WardrobeRequest& query,const std::vector<CompositionChoice>* frozen=nullptr){
     if(!composition_ready())return {false,"Complete wardrobe recipes require this process's qualified runtime host"};
@@ -1622,22 +2205,38 @@ WardrobeReply wardrobe_backend(const WardrobeRequest& query) {
         if(wardrobe_gameplay_pending||!wardrobe_id.empty()||appearance_busy()||trainer->appearance_diagnostic_pending()||reply_outbox->wardrobe_pending()){reply.message="Another appearance operation or final reply is still pending";return reply;}
         wardrobe_provider_wrapped=wardrobe_provider_dispatched=wardrobe_provider_job_finished=wardrobe_provider_job_verified=false;wardrobe_provider_intent_recorded=false;wardrobe_frozen_choices.clear();
         std::optional<ActionResult> selected_leaf;
-        if(persistence&&persistence->enabled()){
+        // Clear and its matching undo operate on the current registered actor.
+        // A streamed story look can differ from the last saved costume.
+        const bool local_edit=query.operation==WardrobeOperation::ClearKnown||
+            (query.operation==WardrobeOperation::Reset&&wardrobe_flow&&wardrobe_flow->has_baseline());
+        bool direct=false;
+        if(local_edit&&persistence&&persistence->enabled()){
+            const auto live=composition_port->observe_selected();
+            const auto current=composition_port->capture_selected();
+            direct=live&&current&&persistence->selected_role(*live)&&persistence->wardrobe_identity(*live)&&
+                same_subject(*live,*current)&&same_parts(live->parts,current->parts)&&
+                std::all_of(current->parts.begin(),current->parts.end(),[](const auto& part){return part.registered;})&&targeted_ready();
+        }
+        if(!direct&&persistence&&persistence->enabled()){
             const auto observed=composition_port->observe_selected();
             const bool exact_recovery=query.operation==WardrobeOperation::Reset&&((clothing_leaf&&clothing_leaf->recovery_pending())||(composition_controller&&composition_controller->recovery_pending()));
-            if(!observed||!persistence->selected_role(*observed)||(!exact_recovery&&!persistence->matches_selected_core(*observed))){reply.message="Wait for the qualified selected character before editing clothes";return reply;}
+            if(!observed||!persistence->selected_role(*observed)){reply.message="Current actor is unavailable or has changed story role";return reply;}
+            if(!exact_recovery&&!persistence->matches_selected_core(*observed)){
+                reply.message="Current outfit differs from the selected character and lacks a registered wardrobe snapshot";
+                log("Wardrobe refused before preparation. Observed parts "+std::to_string(observed->parts.size())+", known identity "+(persistence->wardrobe_identity(*observed)?"yes":"no"));return reply;
+            }
             if(query.operation==WardrobeOperation::Apply||query.operation==WardrobeOperation::Preview){std::string why;if(!garment_catalog.composition_choices(query,registered_clothing_policy,wardrobe_frozen_choices,why,false,current_wardrobe_body())){reply.message=why;return reply;}}
             // The selected-leaf backend requests and verifies this garment's
             // actual resources. A fixed Mandy provider is unrelated to that
             // request and must not replace or delay the chosen clothing.
-            if(wardrobe_frozen_choices.size()==1&&wardrobe_frozen_choices.front().enabled&&leaf_ready())
+            if(wardrobe_frozen_choices.size()==1&&wardrobe_frozen_choices.front().enabled&&leaf_ready()&&composition_port->capture())
                 selected_leaf=start_composition(query,&wardrobe_frozen_choices);
             else{
             if(!wardrobe_provider){reply.message="Source-backed outfit preparation is unavailable";return reply;}
             wardrobe_provider_wrapped=true;wardrobe_intent_epoch=user_intent_epoch;wardrobe_gameplay_pending=true;wardrobe_model_job=true;wardrobe_job=query;wardrobe_job_id=std::to_string(GetCurrentProcessId())+"-clothing-"+std::to_string(++sequence);
             const bool pending=wardrobe_provider->begin(*observed,wardrobe_intent_epoch,GetTickCount64(),wardrobe_frozen_choices,exact_recovery,selected_replacement.model,selected_replacement.expected_descriptor());
             if(!pending&&!wardrobe_provider->held()){wardrobe_gameplay_pending=wardrobe_provider_wrapped=false;reply.message=wardrobe_provider->message();return reply;}
-            trainer->set_appearance_busy(true);reply.ok=true;reply.status=WardrobeStatus::Pending;reply.message="Captured exact clothing choice queued for a transient Mandy source preflight";return reply;
+            trainer->set_appearance_busy(true);reply.ok=true;reply.status=WardrobeStatus::Pending;reply.message="Loading current character clothing metadata";return reply;
             }
         }
         const auto started=selected_leaf?*selected_leaf:start_composition(query);if(!started.ok){reply.message=started.message;return reply;}
@@ -1678,6 +2277,8 @@ json::Value benchmark_status(){
         {"fov_raw",captured.view.fov},{"final_fov_raw",captured.view.final_fov},{"relative_yaw_raw",captured.view.relative_yaw},{"relative_pitch_raw",captured.view.relative_pitch}};
 }
 json::Value status() {
+    const auto heat=trainer->live_heat().status();
+    const auto damage=trainer->damage_allowed();
     json::Value::Array outgoing_missing;if(replacement_reacquisition)for(const auto key:replacement_reacquisition->missing_keys())outgoing_missing.emplace_back(std::to_string(key));
     json::Value::Array prompt_registrations;
     if(native_gameplay_prompts)for(const auto& prompt:native_gameplay_prompts->registrations()){
@@ -1721,6 +2322,7 @@ json::Value status() {
     return json::Value::Object{{"name","Project Mandy"},{"version","0.1.0-local"},{"open",trainer->open()},
         {"diagnostic_action_lease",json::Value::Object{{"enabled",diagnostic_action_lease.enabled()},{"remaining_ms",static_cast<double>(diagnostic_action_lease.remaining(GetTickCount64()))}}},
         {"police_observation",police_observation.snapshot()},
+        {"police_response",police_response.status()},
         {"sandbox_observation",sandbox_observer?sandbox_observer->json_snapshot():json::Value{}},
         {"target_probe",json::Value::Object{{"observed",probe.observed},{"guarded",probe.guarded},{"status",static_cast<int>(probe.status)},{"hit",static_cast<int>(probe.hit)},{"entity_lo",std::to_string(probe.entity.lo)},{"entity_hi",std::to_string(probe.entity.hi)},{"point",json::Value::Array{finite_value(probe.point.x),finite_value(probe.point.y),finite_value(probe.point.z)}},{"rejection",probe.rejection},
             {"rays_started",std::to_string(sandbox_port?sandbox_port->target_rays_started():0)},
@@ -1751,7 +2353,26 @@ json::Value status() {
         {"damage_restore_pending",trainer->damage_restore_pending()},
         {"reticle_vehicle_entry",json::Value::Object{{"qualified",feature_qualification.reticle_vehicle_entry_verified},{"generation",std::to_string(reticle_vehicle_generation)},{"target_low",std::to_string(reticle_vehicle_target.lo)},{"target_high",std::to_string(reticle_vehicle_target.hi)},{"pending",reticle_vehicle_entry&&reticle_vehicle_entry->active()},{"submitted",reticle_vehicle_entry&&reticle_vehicle_entry->result().submitted},{"verified",reticle_vehicle_entry&&reticle_vehicle_entry->result().verified},{"message",reticle_vehicle_entry?reticle_vehicle_entry->result().message:"Unavailable"}}},
         {"force_slam",json::Value::Object{{"active",force_slam_controller&&force_slam_controller->active()},{"lift_requested",static_cast<double>(force_slam_controller?force_slam_controller->result().lift_requested:0)},{"lift_observed",static_cast<double>(force_slam_controller?force_slam_controller->result().lift_observed:0)},{"slam_requested",static_cast<double>(force_slam_controller?force_slam_controller->result().slam_requested:0)},{"unknown",static_cast<double>(force_slam_controller?force_slam_controller->result().unknown:0)},{"message",force_slam_controller?force_slam_controller->result().message:"Unavailable"},{"outcomes",std::move(slam_outcomes)}}},
-        {"neo_flight",json::Value::Object{{"enabled",neo_flight&&neo_flight->enabled()},{"flying",neo_flight&&neo_flight->flying()},{"starts",neo_flight?static_cast<double>(neo_flight->starts()):0.0},
+        {"body_shape",json::Value::Object{{"status",body_shape?body_shape->status():"Unavailable"},{"holding",body_shape&&body_shape->holding()},{"peak_control",body_shape?body_shape->peak_control():0.0},{"size",body_shape?body_shape->slider("size"):0.0}}},
+        {"neo_flight",json::Value::Object{{"pose",neo_flight_port?neo_flight_port->pose_status():"Unavailable"},
+            {"frame_qualified",feature_qualification.flight_frame_verified},
+            {"script_samples",neo_flight_port?double(neo_flight_port->pose_counts().script_samples):0.0},
+            {"script_resets",neo_flight_port?double(neo_flight_port->pose_counts().script_resets):0.0},
+            {"script_repairs",neo_flight_port?double(neo_flight_port->pose_counts().script_repairs):0.0},
+            {"script_misses",neo_flight_port?double(neo_flight_port->pose_counts().script_misses):0.0},
+            {"pose_samples",neo_flight_port?double(neo_flight_port->pose_counts().samples):0.0},
+            {"between_resets",neo_flight_port?double(neo_flight_port->pose_counts().between_resets):0.0},
+            {"placement_resets",neo_flight_port?double(neo_flight_port->pose_counts().placement_resets):0.0},
+            {"pose_write_misses",neo_flight_port?double(neo_flight_port->pose_counts().write_misses):0.0},
+            {"pose_reapplied",neo_flight_port?double(neo_flight_port->pose_counts().reapplied):0.0},
+            {"pose_aim_writes",neo_flight_port?double(neo_flight_port->pose_counts().aim_writes):0.0},
+            {"pose_max_gap_ms",neo_flight_port?double(neo_flight_port->pose_counts().max_gap_ms):0.0},
+            {"pose_writes",neo_flight_port?double(neo_flight_port->rotations()):0.0},
+            {"arm_requests",neo_flight_port?double(neo_flight_port->arm_requests()):0.0},
+            {"flight_dashes",neo_flight?double(neo_flight->dashes()):0.0},
+            {"hovering",neo_flight&&neo_flight->hovering()},
+            {"airborne_weight",neo_flight?double(neo_flight->approach_weight()):0.0},
+            {"coasting",neo_flight&&neo_flight->coasting()},{"carrying",neo_flight&&neo_flight->carrying()},{"enabled",neo_flight&&neo_flight->enabled()},{"flying",neo_flight&&neo_flight->flying()},{"starts",neo_flight?static_cast<double>(neo_flight->starts()):0.0},
             {"message",neo_flight?neo_flight->message():std::string("Unavailable")},{"last_note",neo_flight?neo_flight->note():std::string()},{"blocked",neo_flight_port?neo_flight_port->blocked():std::string("Unavailable")}}},
         {"air_dash",json::Value::Object{{"enabled",air_dash_controller&&air_dash_controller->enabled()},{"message",air_dash_controller?air_dash_controller->message():"Unavailable"},{"qualified",feature_qualification.super_jump_verified&&feature_qualification.sandbox_rendered_view_verified}}},
         {"vehicle_hop",json::Value::Object{{"pending",vehicle_hop_controller&&vehicle_hop_controller->active()},{"verified",vehicle_hop_controller&&vehicle_hop_controller->result().verified},{"phase",vehicle_hop_controller?vehicle_hop_controller->result().phase:"unavailable"},{"message",vehicle_hop_controller?vehicle_hop_controller->result().message:"Unavailable"}}},
@@ -1777,11 +2398,17 @@ json::Value status() {
         {"animal_attack",json::Value::Object{{"requested",animal_attack_requested},{"pending",animal_attack_requested||(animal_attack&&animal_attack->active())},{"eligible",animal_attack_available.load()},{ "hud_eligible",animal_hud_available.load()},{"active",animal_attack&&animal_attack->active()},{"submitted",animal_attack&&animal_attack->status().submitted},{"unknown",animal_attack&&animal_attack->status().unknown},{"melee_observed",animal_attack&&animal_attack->status().melee_observed},{"damage_observed",animal_attack&&animal_attack->status().damage_observed},{"input_action",static_cast<double>(animal_attack?animal_attack->status().input_action:0)},{"method",animal_attack&&animal_attack->status().direct_task?"direct-animal-task":"player-input"},{"task_status",animal_attack?animal_attack->status().task_status:7},{"health_before",animal_attack?std::to_string(animal_attack->status().health_before):"0"},{"health_after",animal_attack?std::to_string(animal_attack->status().health_after):"0"},{"message",animal_attack?animal_attack->status().message:"Unavailable"}}},
         {"camera_aim",camera_aim_status()},
         {"reticle_travel",reticle_debug_status()},
+        {"lightning",lightning_status()},
         {"animal_intimidation",json::Value::Object{{"enabled",animal_intimidation&&animal_intimidation->enabled()},{"requested",animal_intimidation&&animal_intimidation->requested()},{"message",animal_intimidation?animal_intimidation->message():"Unavailable"}}},
         {"animal_input_probe",json::Value::Object{{"queued",animal_input_probe!=0},{"message",animal_input_probe_result}}},
         {"animal_targeting",json::Value::Object{{"candidates",static_cast<int>(animal_attack_target?animal_attack_target->candidates():0)},{"visibility_checks",static_cast<int>(animal_attack_target?animal_attack_target->visibility_checks():0)}}},
         {"animal_reactions",json::Value::Object{{"pending",animal_reaction_observing},{"available",animal_attack_target&&animal_attack_target->reactions().available},{"complete",animal_attack_target&&animal_attack_target->reactions().complete},{"truncated",animal_attack_target&&animal_attack_target->reactions().truncated},{"nearby",static_cast<int>(animal_attack_target?animal_attack_target->reactions().nearby:0)},{"fleeing",static_cast<int>(animal_attack_target?animal_attack_target->reactions().fleeing:0)},{"responding",static_cast<int>(animal_attack_target?animal_attack_target->reactions().responding:0)},{"message",animal_reaction_notice}}},
         {"nearby_doors",json::Value::Object{{"enabled",nearby_doors&&nearby_doors->enabled()},{"qualified",feature_qualification.nearby_doors_verified},{"message",nearby_doors?nearby_doors->message():"Unavailable"}}},
+        {"invincibility_enabled",trainer->toggled("player.god")},
+        {"never_wanted_enabled",trainer->toggled("wanted.never")},
+        {"police_ignore_requested",trainer->toggled("wanted.never")||trainer->toggled("player.policeignore")},
+        {"damage_allowed",damage?json::Value(*damage):json::Value{}},
+        {"police_heat",json::Value::Object{{"scanning",heat.scanning!=0},{"level",int(heat.level)},{"records",int(heat.records)},{"cleared",int(heat.cleared)},{"top",int(heat.top)},{"outcome",int(heat.outcome)},{"scanned",std::to_string(heat.scanned)},{"serial",std::to_string(heat.serial)}}},
         {"power_crime",json::Value::Object{{"qualified",feature_qualification.power_crime_verified},{"pending",power_crime&&power_crime->active()},{"verified",power_crime&&power_crime->verified()},{"request_id",std::to_string(power_crime?power_crime->request_id():0)},{"explicit_level",power_crime&&power_crime->explicit_level_request()},{"requested_level",static_cast<int>(power_crime?power_crime->requested_level():0)},{"observed_level",static_cast<int>(power_crime?power_crime->observed_level():0)},{"message",power_crime?power_crime->message():"Unavailable"}}},
         {"power_contact",json::Value::Object{{"qualified",feature_qualification.power_contact_verified},{"message",power_contact?power_contact->message():"Unavailable"}}},
         {"force_blast",json::Value::Object{{"active",force_blast_controller&&force_blast_controller->active()},{"message",force_blast_controller?force_blast_controller->result().message:"Unavailable"},
@@ -1794,7 +2421,7 @@ json::Value status() {
             {"phase",spawned.phase},{"message",spawned.message},{"request_id",std::to_string(spawned.correlation)},
             {"entity_lo",std::to_string(spawned.entity.lo)},{"entity_hi",std::to_string(spawned.entity.hi)},{"entity_quarantined",spawned.entity_quarantined},{"resources_released",spawned.resources_released},{"ped_wrapper_qualified",feature_qualification.spawn_ped_verified},
             {"object_wrapper_qualified",feature_qualification.spawn_object_verified},{"cleanup_qualified",feature_qualification.spawn_cleanup_verified}}},
-        {"replacement",json::Value::Object{{"selected",selected_replacement.id},{"label",selected_replacement.label},{"resolver_enabled",replacement_redirect},{"keep_selected_look_requested",keep_selected_look},{"vicki_preserve_clothes_qualified",composition_port&&composition_port->passive_replacement_qualified()},{"vicki_preserve_clothes_states_verified",selected_replacement.id=="vicki"&&mandy_clothes_verified},{"vicki_visual_verified",false},{"original_outfit_available",replacement_outfit_baseline.has_baseline()},{"startup_pending",replacement_startup_pending},{"wardrobe_persistence_verified",persistence&&persistence->verified()},{"cinematic_coverage_verified",false}}},
+        {"replacement",json::Value::Object{{"selected",selected_replacement.id},{"label",selected_replacement.label},{"resolver_enabled",replacement_redirect},{"keep_selected_look_requested",keep_selected_look},{"vicki_preserve_clothes_qualified",composition_port&&composition_port->passive_replacement_qualified()},{"vicki_preserve_clothes_states_verified",selected_replacement.id=="vicki"&&mandy_clothes_verified},{"vicki_visual_verified",false},{"startup_pending",replacement_startup_pending},{"wardrobe_persistence_verified",persistence&&persistence->verified()},{"cinematic_coverage_verified",false}}},
         {"page",trainer->page()},{"cursor",static_cast<int>(trainer->cursor())},{"last",trainer->last()},
         {"sdk_health",json::Value::Object{{"available",trainer->health_snapshot().available},
             {"actor_guard_version",1},
@@ -1862,8 +2489,9 @@ json::Value status() {
             {"resource_lease_held",preview->lease_held()},{"descriptor_low",std::to_string(preview->descriptor().low)},
             {"descriptor_high",std::to_string(preview->descriptor().high)},
             {"reason","Process qualification required; experimental full outfit, not wardrobe retention or visual proof"}}},
+        {"fitting",json::Value::Object{{"active",fitting.busy()},{"camera_samples",int(fitting.camera_samples)},{"camera_updates",int(fitting.camera_updates)},{"idle_samples",int(fitting.idle_samples)},{"preview",fitting.shown},{"focus",fitting.focus.id},{"source_held",fitting.provider},{"message",fitting.notice},{"live",trainer->toggled("wardrobe.live")}}},
         {"costume",preset_outfit_status()},
-        {"mandy_with_clothes",json::Value::Object{{"candidate_available",composition_port&&composition_port->passive_mandy_qualified()},{"active",mandy_preflight_active||(mandy_clothes_job&&composition_controller->active())},{"message",mandy_clothes_message},{"states_verified",mandy_clothes_verified},{"visual_verified",false},{"resources_held",(mandy_clothes_job||mandy_preflight_active)&&((composition_assets&&composition_assets->held())||composition_controller->lease_held())},{"scope","Active logical Lucia only; fixed Mandy32 core plus exact retained current clothes/unknown/body details; scene coverage unverified"}}},
+        {"mandy_with_clothes",json::Value::Object{{"candidate_available",composition_port&&composition_port->passive_mandy_qualified()},{"active",mandy_preflight_active||(mandy_clothes_job&&composition_controller->active())||(preset_outfit.active&&preset_outfit.carry)},{"message",mandy_clothes_message},{"states_verified",mandy_clothes_verified&&!(preset_outfit.active&&preset_outfit.carry)},{"visual_verified",false},{"resources_held",(mandy_clothes_job||mandy_preflight_active)&&((composition_assets&&composition_assets->held())||composition_controller->lease_held())},{"scope","Active logical Lucia only; fixed Mandy32 core plus exact retained current clothes/unknown/body details; scene coverage unverified"}}},
         {"appearance_persistence",persistence_status()},
         {"appearance_watch",json::Value::Object{{"enabled",appearance_watch.enabled()},{"attempts",static_cast<int>(appearance_watch.attempts())},
             {"generation",std::to_string(appearance_watch.generation())},{"message",appearance_watch.message()},
@@ -1888,10 +2516,10 @@ json::Value status() {
             {"has_more",trainer->wardrobe().has_more()},{"mandy_identity_protected",true},
             {"preview_available",trainer->wardrobe().capabilities().preview},{"apply_available",trainer->wardrobe().capabilities().apply},
             {"remove_available",trainer->wardrobe().capabilities().remove},{"restore_scene_available",trainer->wardrobe().capabilities().restore_scene},{"reset_captured_available",trainer->wardrobe().capabilities().reset_captured}}},
-        {"replacement_source_reacquisition",json::Value::Object{{"waiting",mandy_outgoing_wait},{"held",replacement_reacquisition&&replacement_reacquisition->held()},{"missing_keys",std::move(outgoing_missing)},{"provider_state",replacement_reacquisition?replacement_reacquisition->provider_state():"unavailable"},{"last_provider_message",replacement_reacquisition?replacement_reacquisition->provider_diagnostic().message:"Unavailable"},{"last_native_task_status",replacement_reacquisition?static_cast<int>(replacement_reacquisition->provider_diagnostic().native_task_status):0},{"last_task_present",replacement_reacquisition&&replacement_reacquisition->provider_diagnostic().task_present},{"last_provider_held",replacement_reacquisition&&replacement_reacquisition->provider_diagnostic().held},{"message",replacement_reacquisition?replacement_reacquisition->message():"Unavailable"}}},
+        {"replacement_source_reacquisition",json::Value::Object{{"waiting",mandy_outgoing_wait},{"held",(retained_assets&&retained_assets->held())||(replacement_reacquisition&&replacement_reacquisition->held())},{"missing_keys",std::move(outgoing_missing)},{"provider_state",replacement_reacquisition?replacement_reacquisition->provider_state():"unavailable"},{"last_provider_message",replacement_reacquisition?replacement_reacquisition->provider_diagnostic().message:"Unavailable"},{"last_native_task_status",replacement_reacquisition?static_cast<int>(replacement_reacquisition->provider_diagnostic().native_task_status):0},{"last_task_present",replacement_reacquisition&&replacement_reacquisition->provider_diagnostic().task_present},{"last_provider_held",replacement_reacquisition&&replacement_reacquisition->provider_diagnostic().held},{"message",replacement_reacquisition?replacement_reacquisition->message():"Unavailable"}}},
         {"composition_source",json::Value::Object{{"held",composition_assets&&composition_assets->held()},{"abi_bytes",composition_port&&composition_port->passive_qualified()?24:0},{"provider_message",composition_assets?composition_assets->message():"unavailable"},{"provider_status",composition_assets?static_cast<int>(composition_assets->last_status()):0},{"provider_task",composition_assets?std::to_string(composition_assets->task_object()):"0"},{"provider_low",composition_assets?std::to_string(composition_assets->source_descriptor().low):"0"},{"provider_high",composition_assets?std::to_string(composition_assets->source_descriptor().high):"0"}}},
         {"wardrobe_retained_ownership",json::Value::Object{{"targeted_parts",static_cast<int>(wardrobe_flow?wardrobe_flow->addon_parts():0u)},{"actual_player_parts",static_cast<int>(player_jason_wardrobe?player_jason_wardrobe->addon_parts():0u)},{"composition_parts",static_cast<int>(composition_session.addon_parts())},{"targeted_baseline",wardrobe_flow&&wardrobe_flow->has_baseline()},{"targeted_stage",wardrobe_flow?wardrobe_flow->stage():"unavailable"},{"targeted_message",wardrobe_flow?wardrobe_flow->message():"unavailable"},{"scope","Retained per-controller ownership claims; independent of last operation; a captured baseline does not establish that the current identity still permits Reset"}}},
-        {"wardrobe_flow",json::Value::Object{{"active",wardrobe_runtime_active()||(wardrobe_provider_wrapped&&wardrobe_provider&&wardrobe_provider->active())},{"stage",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->stage():wardrobe_runtime_stage()},{"message",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->message():wardrobe_runtime_message()},{"verified",wardrobe_provider_wrapped?wardrobe_provider->verified()&&wardrobe_provider_job_verified&&wardrobe_provider_intent_recorded:wardrobe_runtime_verified()},{"captured",wardrobe_runtime_captured()},{"addon_parts",static_cast<int>(wardrobe_runtime_addon_parts())},{"actor_acknowledged",composition_controller->actor_acknowledged()},{"recovery_pending",composition_controller->recovery_pending()},{"rollback_verified",composition_controller->rollback_verified()}}},
+        {"wardrobe_flow",json::Value::Object{{"active",!wardrobe_wait.expired()&&(wardrobe_runtime_active()||(wardrobe_provider_wrapped&&wardrobe_provider&&wardrobe_provider->active()))},{"cleanup_only",wardrobe_wait.expired()},{"stage",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->stage():wardrobe_runtime_stage()},{"message",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->message():wardrobe_runtime_message()},{"verified",wardrobe_provider_wrapped?wardrobe_provider->verified()&&wardrobe_provider_job_verified&&wardrobe_provider_intent_recorded:wardrobe_runtime_verified()},{"captured",wardrobe_runtime_captured()},{"addon_parts",static_cast<int>(wardrobe_runtime_addon_parts())},{"actor_acknowledged",composition_controller->actor_acknowledged()},{"recovery_pending",composition_controller->recovery_pending()},{"rollback_verified",composition_controller->rollback_verified()}}},
         {"body_detail",json::Value::Object{{"requested",body_detail_requested},{"stage",body_detail->stage()},{"message",body_detail->message()},
             {"active",body_detail->active()},{"resources_held",body_detail->lease_held()},{"selected_state_observed",body_detail_observed},{"selected_state",std::to_string(body_detail_actual)},
             {"provider_lease_held",body_detail->provider_lease_held()},{"child_lease_held",body_detail->child_lease_held()},
@@ -1905,9 +2533,67 @@ json::Value status() {
             {"composition_stage",composition_controller?composition_controller->stage():"unavailable"},{"composition_message",composition_controller?composition_controller->message():"unavailable"},
             {"provider_wrapped",wardrobe_provider_wrapped},{"provider_dispatched",wardrobe_provider_dispatched},{"provider_active",wardrobe_provider&&wardrobe_provider->active()},{"provider_held",wardrobe_provider&&wardrobe_provider->held()},
             {"blocker",current_wardrobe_recovery()==WardrobeRecoveryRoute::None?wardrobe_recovery_blocker():""}}},
-        {"wardrobe_gameplay",json::Value::Object{{"id",wardrobe_job_id},{"pending",wardrobe_gameplay_pending},{"stage",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->stage():wardrobe_runtime_stage()},
+        {"wardrobe_gameplay",json::Value::Object{{"id",wardrobe_job_id},{"pending",wardrobe_gameplay_pending&&!wardrobe_wait.expired()},{"timed_out",wardrobe_wait.expired()},{"stage",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->stage():wardrobe_runtime_stage()},
             {"message",wardrobe_provider_wrapped&&wardrobe_provider&&!wardrobe_provider->dispatched()?wardrobe_provider->message():wardrobe_runtime_message()},{"confirmed",static_cast<int>(wardrobe_provider_wrapped&&!wardrobe_provider->verified()?0:wardrobe_runtime_confirmed())},{"verified",wardrobe_provider_wrapped?wardrobe_provider->verified()&&wardrobe_provider_job_verified&&wardrobe_provider_intent_recorded:wardrobe_runtime_verified()},
             {"resources_held",wardrobe_runtime_held()||(wardrobe_provider_wrapped&&wardrobe_provider->held())},{"provider_pending",wardrobe_provider_wrapped&&wardrobe_provider->active()},{"scope","Complete current identity/hair retained with registered clothing; cross-model fit remains unverified; inventory is not deleted"}}}};
+}
+// One script-thread deadline covers acquisition, application, acknowledgement,
+// recovery and source release. Session-only NPC inspection has no pending work.
+void check_wardrobe_wait(std::uint64_t now){
+    const bool npc_work=npc_wardrobe&&(npc_wardrobe->active()||npc_wardrobe->held());
+    const bool busy=wardrobe_gameplay_pending||mandy_clothes_job||npc_work||
+        (persistence&&persistence->held())||appearance_busy_without_persistence(false);
+    // Finite, ordered milestones. Never renew on a stage string or a poll.
+    const unsigned step=fitting.busy()?(fitting.preparing?0u:fitting.draining?260u:1u+(fitting.batch?targeted_clothing->confirmed():0u)):
+        preset_outfit.active?(preset_outfit.preparing?4u:5u+static_cast<unsigned>(preset_outfit.next)):
+        mandy_clothes_job?(!mandy_preflight_active?3u:costume_switch.restoring?2u:mandy_outgoing_wait?0u:1u):
+        wardrobe_gameplay_pending&&wardrobe_flow_job&&wardrobe_flow&&wardrobe_flow->active()?
+            (flow_body_phase?260u:2u+(targeted_clothing?targeted_clothing->confirmed():0u)):
+        wardrobe_gameplay_pending&&wardrobe_provider_job_finished?261u:
+        wardrobe_gameplay_pending&&wardrobe_provider_dispatched?1u:0u;
+    if(!wardrobe_wait.update(now,busy,step)){sync_appearance_gate();return;}
+    std::string why="Clothing timed out after 5 seconds. Gameplay unlocked. Clothing cleanup continues";
+    deferred_travel.reset();costume_switch.redress=false;
+    if(mandy_preflight_active)mandy_preflight_cancel=true;
+    if(costume_switch.restoring&&costume_switch.original)costume_switch.original->cancel();
+    if(mandy_clothes_job){mandy_clothes_verified=false;mandy_clothes_message=why;replacement_startup_retried=true;}
+    if(preset_outfit.active){
+        auto& run=preset_outfit;
+        run.timed_out=true;run.refused+=run.preset->pieces.size()-run.next;
+        why=std::string(run.preset->name)+" incomplete ("+std::to_string(run.worn)+"/"+std::to_string(run.preset->pieces.size())+"). "+why;
+        run.results.push_back(why);
+        if(run.carry){mandy_clothes_verified=false;mandy_clothes_message=why;}
+    }
+    if(wardrobe_gameplay_pending){
+        if(persistence)persistence->user_failed(wardrobe_intent_epoch,now);
+        if(wardrobe_provider_wrapped&&wardrobe_provider)wardrobe_provider->cancel(now);
+        if(wardrobe_flow_job&&player_jason_job)player_jason_wardrobe->cancel();
+        else if(wardrobe_flow_job&&wardrobe_flow)wardrobe_flow->cancel();
+        if(wardrobe_model_job){
+            WardrobeReply reply;reply.status=WardrobeStatus::Failed;reply.ok=false;reply.message=why;
+            trainer->receive_wardrobe(std::move(reply),wardrobe_job.revision);
+        }
+        reply_outbox->publish_wardrobe_result(json::dump(json::Value::Object{{"id",wardrobe_job_id},{"ok",false},{"completed",true},
+            {"operation",wardrobe_operation(wardrobe_job.operation)},{"message",why},{"source_resources_held",true},
+            {"applied_verified",false},{"confirmed",0},{"identity_preserved",false},{"workflow",true}})+'\n');
+        native_menu_commands.complete_owned(NativeCommandOwner::Wardrobe,wardrobe_job_id,false,false,why);
+    }
+    if(native_operation_owner&&native_operation_owner->owner==NativeCommandOwner::Appearance)
+        native_menu_commands.complete_owned(NativeCommandOwner::Appearance,native_operation_owner->token,false,false,why);
+    if(fitting.busy()){
+        log("Wardrobe timeout at "+fitting.requested+" / "+clothing_leaf->stage()+" / "+targeted_clothing->message());
+        fitting.expired=true;fitting.commit.clear();
+        if(fitting.batch&&targeted_clothing->active())targeted_clothing->cancel();
+    }
+    if(npc_work)npc_wardrobe->cancel();
+    if(clothing_leaf&&clothing_leaf->active())clothing_leaf->cancel();
+    if(composition_controller&&composition_controller->active())composition_controller->cancel();
+    if(garments&&garments->active())garments->cancel(now);
+    if(body_detail&&body_detail->active())body_detail->cancel(now);
+    if(preview->active())preview->cancel(now);
+    if(selective->active())selective->cancel(now);
+    if(persistence&&persistence->held())persistence->timeout(now);
+    sync_appearance_gate();trainer->set_message(why);log(why);publish_ui(UiCommit::Status,status());
 }
 void advance_clothing(std::uint64_t now){
     static std::string previous_provider;
@@ -1915,7 +2601,7 @@ void advance_clothing(std::uint64_t now){
     const auto prior_mandy=mandy_clothes_message;advance_mandy_preflight(now);
     if(wardrobe_provider_wrapped&&wardrobe_provider){
         wardrobe_provider->advance(now,user_intent_epoch);
-        if(wardrobe_provider->ready()&&!wardrobe_provider_dispatched){
+        if(!wardrobe_wait.expired()&&wardrobe_provider->ready()&&!wardrobe_provider_dispatched){
             bool same=true;if(wardrobe_job.operation==WardrobeOperation::Apply||wardrobe_job.operation==WardrobeOperation::Preview){std::vector<CompositionChoice> fresh;std::string why;same=garment_catalog.composition_choices(wardrobe_job,registered_clothing_policy,fresh,why,false,current_wardrobe_body())&&fresh.size()==wardrobe_provider->choices().size();
                 if(same)for(std::size_t i=0;i<fresh.size();++i){const auto& a=fresh[i];const auto& b=wardrobe_provider->choices()[i];same&=a.key==b.key&&a.state==b.state&&a.category==b.category&&a.enabled==b.enabled;}}
             const auto started=same?start_composition(wardrobe_job,&wardrobe_provider->choices()):ActionResult{false,"Captured clothing metadata/ownership changed during source preparation"};
@@ -1923,17 +2609,65 @@ void advance_clothing(std::uint64_t now){
         }
     }
     refresh_wardrobe_recovery_readiness();
-    garments->advance(now);const auto previous=wardrobe_runtime_message();composition_controller->advance(now);if(clothing_leaf&&!(wardrobe_flow_job&&targeted_clothing&&targeted_clothing->active()))clothing_leaf->advance(now);if(targeted_clothing)targeted_clothing->advance(now);if(wardrobe_flow)wardrobe_flow->advance(now);if(player_jason_wardrobe)player_jason_wardrobe->advance(now);advance_preset_outfit();trainer->set_appearance_busy(appearance_busy());
+    garments->advance(now);const auto previous=wardrobe_runtime_message();composition_controller->advance(now);if(clothing_leaf&&!(targeted_clothing&&targeted_clothing->active()))clothing_leaf->advance(now);if(targeted_clothing)targeted_clothing->advance(now);if(wardrobe_flow)wardrobe_flow->advance(now);if(player_jason_wardrobe)player_jason_wardrobe->advance(now);advance_preset_outfit();sync_appearance_gate();
     if(mandy_clothes_job&&!mandy_preflight_active){mandy_clothes_message=composition_controller->message();
         const bool recipe_done=!composition_controller->active()&&!composition_controller->lease_held()&&!composition_controller->recovery_pending();
+        if(recipe_done&&retained_assets->held()&&!retained_assets->release(now))return;
         bool outgoing_done=!replacement_reacquisition||!replacement_reacquisition->held();
         if(recipe_done&&!outgoing_done){outgoing_done=replacement_reacquisition->release(now);if(!outgoing_done)mandy_clothes_message="Appearance recipe finished; draining the separately owned outgoing provider";}
-        if(recipe_done&&outgoing_done){mandy_clothes_verified=composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){replacement_verified_source_parts=replacement_source_parts;if(pending_replacement_profile)selected_replacement=*pending_replacement_profile;pending_replacement_profile.reset();if(persistence)persistence->replacement_profile(selected_replacement.model,selected_replacement.expected_descriptor(),replacement_source_parts);record_appearance_intent(keep_intent_epoch,keep_selected_look);if(keep_selected_look){const auto kept=keep_look_policy(true,false);trainer->set_message(kept.message);log(kept.message);}replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}
+        if(recipe_done&&outgoing_done){mandy_clothes_verified=!wardrobe_wait.expired()&&composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){const bool had_previous=!replacement_verified_source_parts.empty();replacement_verified_source_parts=replacement_source_parts;if(pending_replacement_profile){
+                if(had_previous&&pending_replacement_profile->model!=selected_replacement.model)
+                    costume_switch.previous=selected_replacement;
+                selected_replacement=*pending_replacement_profile;
+                verified_providers[selected_replacement.model]=selected_replacement;
+            }
+            pending_replacement_profile.reset();
+            const bool stock=selected_replacement.id=="lucia";
+            if(stock||!mandy_preflight_before||!outgoing_details(*mandy_preflight_before))replacement_details={};
+            if(!stock&&mandy_preflight_before)remember_details(replacement_details,*mandy_preflight_before,replacement_source_parts);
+            replacement_details_owner=stock?std::nullopt:mandy_preflight_before;
+            // Check actual post-release rows independently of the saved intent,
+            // which still describes the last replacement after returning to stock.
+            if(const auto live=composition_port->capture_owned_sources();live&&mandy_preflight_before&&same_subject(*live,*mandy_preflight_before)){
+                unsigned extras=0,cosmetics=0;
+                for(const auto& part:live->parts){
+                    const bool supplied=std::any_of(replacement_source_parts.begin(),replacement_source_parts.end(),
+                        [&](const auto& item){return composition_row(item)==composition_row(part);});
+                    if(part.kind==CompositionKind::Unknown&&!supplied)++extras;
+                    if(part.category==0x8cbffd53||part.category==0x9f7ce58f||part.category==0x83973cba){
+                        ++cosmetics;
+                        log("Cosmetic check "+selected_replacement.label+" category="+std::to_string(part.category)+" provider_match="+std::to_string(supplied));
+                    }
+                }
+                log("Appearance check "+selected_replacement.label+" cosmetics="+std::to_string(cosmetics)+" retained_unknown="+std::to_string(extras)+" actor_rows="+std::to_string(live->parts.size()));
+            }
+            trainer->set_restored_lucia(stock);
+            if(persistence)persistence->replacement_profile(selected_replacement.model,selected_replacement.expected_descriptor(),replacement_source_parts);
+            if(!stock)record_appearance_intent(keep_intent_epoch,true);
+            const auto kept=keep_look_policy(!stock,false);
+            if(stock&&kept.ok)mandy_clothes_message="Lucia restored with current clothes. Keep selected look is off";
+            trainer->set_message(stock&&kept.ok?mandy_clothes_message:kept.message);
+            log(kept.message);
+            replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}
             // Right after catalogue release the world is still settling and the
             // host can refuse before queueing anything; that one case is retried once.
             if(std::exchange(replacement_startup_watch,false)&&!mandy_clothes_verified&&!replacement_startup_retried&&now<replacement_startup_until&&composition_controller->message()=="Whole-recipe replacement refused before enqueue"){
-                replacement_startup_retried=true;replacement_startup_pending=true;replacement_startup_poll=now+3000;replacement_startup_player={};
+                replacement_startup_retried=true;replacement_startup_pending=true;replacement_startup_poll=now+3000;
                 log("Startup replacement was refused before anything was queued; trying once more");}}}
+    if(costume_switch.redress&&!mandy_clothes_job&&!mandy_preflight_active){
+        costume_switch.redress=false;
+        const auto current=composition_port->capture_owned_sources();
+        if(current&&mandy_preflight_before&&same_subject(*current,*mandy_preflight_before)&&
+           keep_intent_epoch==user_intent_epoch&&mandy_clothes_verified&&persistence&&persistence->matches_selected_core(*current)){
+            user_intent_epoch=persistence->user_requested();
+            const auto next=start_preset_outfit(costume_switch.preset->id);
+            persistence->user_result(user_intent_epoch,next.ok,now);
+            preset_outfit.carry=next.ok;mandy_clothes_message=next.message;
+            if(!next.ok)mandy_clothes_verified=false;
+        }else{
+            mandy_clothes_verified=false;mandy_clothes_message+=". Colossus not reapplied because the selected appearance could not be verified";
+        }
+    }
     if(prior_mandy!=mandy_clothes_message){trainer->set_message(mandy_clothes_message);log(mandy_clothes_message);publish_ui(UiCommit::Status,status());}
     if(previous!=wardrobe_runtime_message()){trainer->set_message(wardrobe_runtime_message());log(wardrobe_runtime_message());publish_ui(UiCommit::Status,status());}
     if(wardrobe_gameplay_pending&&!wardrobe_runtime_active()&&!composition_controller->active()){
@@ -1942,19 +2676,24 @@ void advance_clothing(std::uint64_t now){
             else if(!wardrobe_provider_job_finished){
                 if(wardrobe_runtime_held())return;
                 const bool reset_recovered=wardrobe_job.operation==WardrobeOperation::Reset&&wardrobe_runtime_stage()=="rolled-back";
-                wardrobe_provider_job_verified=wardrobe_runtime_verified()||reset_recovered;
+                wardrobe_provider_job_verified=!wardrobe_wait.expired()&&(wardrobe_runtime_verified()||reset_recovered);
                 // Snapshot the successful explicit choice while metadata is held;
                 // failure leaves old intent suspended, never silently adopted.
-                if(wardrobe_provider_job_verified)wardrobe_provider_intent_recorded=record_appearance_intent(wardrobe_intent_epoch,false);
+                if(wardrobe_provider_job_verified&&!wardrobe_wait.expired())wardrobe_provider_intent_recorded=record_appearance_intent(wardrobe_intent_epoch,false);
                 wardrobe_provider->job_finished(wardrobe_provider_job_verified,now);wardrobe_provider_job_finished=true;
             }
             if(wardrobe_provider->active()||wardrobe_provider->held())return;
         }
         const auto message=wardrobe_provider_wrapped&&wardrobe_provider_job_verified&&!wardrobe_provider_intent_recorded?std::string("Clothing applied, but chosen-intent capture failed; automatic preservation remains suspended"):wardrobe_provider_wrapped?wardrobe_provider->message():wardrobe_runtime_message();const auto current=wardrobe_provider_wrapped?composition_port->observe_selected():composition_port->capture();
         const bool recovered_reset=wardrobe_job.operation==WardrobeOperation::Reset&&wardrobe_runtime_stage()=="rolled-back";
-        const bool verified=wardrobe_provider_wrapped?wardrobe_provider_job_verified&&wardrobe_provider_intent_recorded&&wardrobe_provider->verified():(wardrobe_runtime_verified()||recovered_reset)&&!wardrobe_runtime_held();
+        const bool verified=!wardrobe_wait.expired()&&(wardrobe_provider_wrapped?wardrobe_provider_job_verified&&wardrobe_provider_intent_recorded&&wardrobe_provider->verified():(wardrobe_runtime_verified()||recovered_reset)&&!wardrobe_runtime_held());
         if(!wardrobe_flow_job&&!wardrobe_leaf_job&&wardrobe_plan&&current)composition_session.completed(*wardrobe_plan,*current,verified);
         WardrobeReply reply;reply.ok=verified;reply.status=reply.ok?WardrobeStatus::Available:WardrobeStatus::Failed;reply.message=message;reply.caps=current_wardrobe_caps(wardrobe_job.source);reply.summary={reply.message,"All nonclothing identity/unknown parts are retained; only qualified addon-added native body parts can be removed by Reset; visual garment fit remains unverified."};
+        if(wardrobe_wait.expired()){
+            wardrobe_gameplay_pending=false;wardrobe_provider_wrapped=false;
+            native_menu_commands.complete_owned(NativeCommandOwner::Wardrobe,wardrobe_job_id,false,!wardrobe_runtime_held(),"Timed out. No clothing change confirmed");
+            return;
+        }
         if(wardrobe_model_job)trainer->receive_wardrobe(std::move(reply),wardrobe_job.revision);wardrobe_gameplay_pending=false;
         if(!wardrobe_provider_wrapped){if(verified)record_appearance_intent(wardrobe_intent_epoch,false);else if(persistence)persistence->user_failed(wardrobe_intent_epoch,now);}
         else if(!wardrobe_provider_job_verified&&persistence)persistence->user_failed(wardrobe_intent_epoch,now);
@@ -1964,7 +2703,7 @@ void advance_clothing(std::uint64_t now){
         wardrobe_provider_wrapped=false;publish_ui(UiCommit::Status,status());
     }
 }
-void advance_body_detail(std::uint64_t now){const auto previous=body_detail->message();const bool was_active=body_detail->active();body_detail->advance(now);trainer->set_appearance_busy(appearance_busy());if(previous!=body_detail->message()||(was_active&&!body_detail->active())){observe_body_detail();if(was_active&&!body_detail->active()&&body_detail->states_verified()&&!wardrobe_gameplay_pending)record_appearance_intent(body_intent_epoch,false);trainer->set_message(body_detail->message());log("Body detail: "+body_detail->message());publish_ui(UiCommit::Status,status());}}
+void advance_body_detail(std::uint64_t now){const auto previous=body_detail->message();const bool was_active=body_detail->active();body_detail->advance(now);sync_appearance_gate();if(previous!=body_detail->message()||(was_active&&!body_detail->active())){observe_body_detail();if(was_active&&!body_detail->active()&&body_detail->states_verified()&&!wardrobe_gameplay_pending)record_appearance_intent(body_intent_epoch,false);trainer->set_message(body_detail->message());log("Body detail: "+body_detail->message());publish_ui(UiCommit::Status,status());}}
 void poll_wardrobe() {
     if(wardrobe_id.empty())return;
     const auto raw=read_file(home/L"wardrobe_reply.json",1048576);if(raw.empty())return;
@@ -2057,7 +2796,25 @@ ActionResult ui_action(const json::Value& q) {
         if(!trainer->health_observation_matches(actor,field(*expected,"low"),field(*expected,"high"),field(*expected,"revision")))
             return {false,"Player changed since SDK observation; no health mutation was submitted"};
     }
+    if(action=="activate"&&value=="tests.police.cancel"){
+        police_response.cancel();return {true,police_response.message()};
+    }
+    constexpr std::string_view incident="tests.police.incident.";
+    if(action=="activate"&&value.starts_with(incident)){
+        const bool ok=police_response.probe(police_observation,*native,host,feature_qualification,GetTickCount64(),
+            diagnostic_action_lease.enabled()&&!trainer->open()&&!host_settings_open(),
+            value.substr(incident.size()),[&](const char* id){return trainer->toggled(id);});
+        return {ok,police_response.message()};
+    }
+    constexpr std::string_view witness="tests.police.witness.";
+    if(action=="activate"&&value.starts_with(witness)){
+        const bool ok=police_response.arm(police_observation,GetTickCount64(),
+            diagnostic_action_lease.enabled()&&!trainer->open()&&!host_settings_open()&&feature_qualification.animal_combat_verified,
+            value.substr(witness.size()));
+        return {ok,police_response.message()};
+    }
     if(action=="activate"&&value=="tests.police.observe"){
+        if(police_response.active())return {false,"Close the witness window before starting another observation"};
         const bool ok=police_observation.capture(*native,host,feature_qualification,GetTickCount64(),
             diagnostic_action_lease.enabled()&&!trainer->open()&&!host_settings_open(),
             [&](const char* id){return trainer->toggled(id);});
@@ -2122,6 +2879,7 @@ ActionResult ui_action(const json::Value& q) {
     if(action=="open"){trainer->show(true);return {true,"Menu opened"};}
     if(action=="close"){trainer->show(false);return {true,"Menu closed"};}
     if(action=="page")return {trainer->set_page(value),"Page selection: "+value};
+    if(action=="search"&&trainer->page()=="wardrobe.search")return trainer->search_items(value);
     if(action=="select")return {trainer->select(value),"Row selection: "+value};
     if(action=="set"){auto* n=q.get("number");return {n&&trainer->set_number(value,n->number(-1e300)),"Numeric selection: "+value};}
     if(action=="up"){trainer->move(-1);return {true,"Moved up"};}
@@ -2219,7 +2977,7 @@ void poll_ui() {
         const auto previous_job=wardrobe_job_id;const bool feature_was_busy=feature_work_active();auto out=ui_action(q);trainer->set_message(out.message);const auto feature=field(q,"value");begin_feature_job(feature,field(q,"action")=="activate",out.ok,feature_was_busy);bool pending_action=(trainer->benchmark().active()&&feature=="benchmark.return")||(wardrobe_gameplay_pending&&(previous_job!=wardrobe_job_id||feature=="wardrobe.cancel"||feature=="wardrobe.reset"))||(body_detail->active()&&(feature=="mandy.bodyon"||feature=="mandy.bodyoff"||feature=="mandy.bodycancel"))||(trainer->owned_armor().active()&&feature=="armor.equip")||(trainer->armor_profile().active()&&feature=="armor.profile")||(trainer->weapon_selection_pending()&&feature.starts_with("weapons.select."))||(trainer->features().active()&&feature.starts_with("vehicle.select."))||(trainer->features().active()&&(feature=="weapons.give"||feature=="weapons.giveall"||feature=="weapons.audit"||feature=="weapons.replace"||feature=="weapons.equip"||feature=="weapons.setselectedammo"||feature=="weapons.cancel"||feature=="vehicle.spawn"||feature=="vehicle.cancel"));
         pending_action=pending_action||trainer->vehicle_control_pending()||(feature=="vehicle.hop"&&vehicle_hop_controller&&vehicle_hop_controller->active())||(feature=="player.refill_stamina"&&trainer->cheats().stamina_refill_pending())||(feature.starts_with("player.model.")&&feature!="player.model.status"&&feature!="player.model.recover"&&player_transform_controller&&player_transform_controller->active());
         pending_action=pending_action||((feature=="tests.spawn.target"||feature.starts_with("world.spawn."))&&sandbox_spawner&&sandbox_spawner->busy());
-        if(!out.ok||feature=="sandbox.observe"||feature=="tests.police.observe")pending_action=false;
+        if(!out.ok||feature=="sandbox.observe"||feature.starts_with("tests.police."))pending_action=false;
         diagnostic_action_lease.grant(feature,out.ok&&field(q,"action")=="activate",GetTickCount64());
         publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",out.ok},{"pending",pending_action},{"completed",!pending_action},{"message",out.message},{"result",status()}});
         publish_ui(UiCommit::Status,status());
@@ -2325,10 +3083,13 @@ bool host_settings_open(){
 // The process whose window has keyboard focus. A private agent-play session
 // (live PAD input under the diagnostic lease, never a public release) counts
 // as focused, so its pad steps reach the powers without desktop focus.
+DWORD keyboard_process(){
+    DWORD pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&pid);return pid;
+}
 DWORD focused_process(){
     static const bool agent_play=!replacement_setting(L"LARP_INPUT_LIVE").empty()&&replacement_setting(L"PROJECTMANDY_DIAGNOSTIC_ACTION_LEASE")==L"1"&&replacement_setting(L"PROJECTMANDY_PUBLIC_RELEASE")!=L"1";
     if(agent_play)return GetCurrentProcessId();
-    DWORD pid{};if(const auto window=GetForegroundWindow())GetWindowThreadProcessId(window,&pid);return pid;
+    return keyboard_process();
 }
 std::uint64_t current_power_dispatch_delay(std::uint64_t now){
     DWORD foreground{};foreground=focused_process();
@@ -2419,7 +3180,7 @@ std::string path_text(const std::filesystem::path& p){const auto text=p.u8string
 std::string hint_row_label(std::size_t index){
  const auto& row=hint_profile.rows[index];std::string label(hint_label_name(row.label));
  for(std::size_t i=0;i<hint_profile.rows.size();++i)if(i!=index&&hint_profile.rows[i].label==row.label){label+=" ("+row.id+")";break;}
- return label+"  "+hint_buttons(row);
+ return label+"  "+hint_buttons(row,(hint_flags.stable()&hint_bit(HintFlag::Holding))!=0);
 }
 void publish_hint_rows(){
  if(!trainer)return;std::vector<std::pair<std::string,std::string>> rows;
@@ -2443,7 +3204,7 @@ std::string reload_hint_profile(){
  const auto text=read_file(hint_profile_path,65536);std::string error;std::optional<HintProfile> parsed;
  if(!text.empty())parsed=parse_hint_profile(text,error);
  if(!parsed)hint_profile_status="Kept the previous table: "+(text.empty()?std::string("the file is empty or larger than 64 KB"):error);
- else{const auto count=parsed->rows.size();use_hint_profile(std::move(*parsed),"Loaded "+std::to_string(count)+" hints");}
+ else{migrate_power_hints(*parsed);const auto count=parsed->rows.size();use_hint_profile(std::move(*parsed),"Loaded "+std::to_string(count)+" hints");}
  log("Control hints: "+hint_profile_status);return hint_profile_status;
 }
 void poll_hint_profile(std::uint64_t now){
@@ -2464,7 +3225,7 @@ void refresh_hint_states(){
    continue;
   }
   const auto at=std::find(hint_selection.rows.begin(),hint_selection.rows.end(),i);const auto slot=static_cast<std::size_t>(at-hint_selection.rows.begin());
-  state=hint_buttons(hint_profile.rows[i]);
+  state=hint_buttons(hint_profile.rows[i],(hint_flags.stable()&hint_bit(HintFlag::Holding))!=0);
   if(at==hint_selection.rows.end()||slot>=registrations.size()||!registrations[slot].registration_complete){
    const std::string registration=slot<registrations.size()?std::string(registrations[slot].state):"not registered";
    state+=": "+registration+"; "+native_hints_reason;code=registration=="control_rejected"?"game refused":"waiting";continue;
@@ -2483,7 +3244,7 @@ json::Value control_hints_status(){
  json::Value::Array rows,refused;for(const auto action:hint_refused_controls)refused.emplace_back(static_cast<double>(action));
  for(std::size_t i=0;i<hint_profile.rows.size();++i){
   const auto& row=hint_profile.rows[i];const auto at=std::find(hint_selection.rows.begin(),hint_selection.rows.end(),i);const auto slot=static_cast<std::size_t>(at-hint_selection.rows.begin());
-  json::Value::Object out{{"id",row.id},{"action",std::string(hint_actions[row.action].name)},{"label",std::string(hint_label_name(row.label))},{"buttons",hint_buttons(row)},{"input",std::string(hint_input(row))},
+  json::Value::Object out{{"id",row.id},{"action",std::string(hint_actions[row.action].name)},{"label",std::string(hint_label_name(row.label))},{"buttons",hint_buttons(row,(hint_flags.stable()&hint_bit(HintFlag::Holding))!=0)},{"input",std::string(hint_input(row,(hint_flags.stable()&hint_bit(HintFlag::Holding))!=0))},
    {"when",[&]{json::Value::Array w;for(const auto& c:hint_when(row))w.emplace_back(c);return w;}()},{"selected",at!=hint_selection.rows.end()},
    {"state",i<hint_states.size()?hint_states[i]:std::string()},{"code",i<hint_codes.size()?hint_codes[i]:std::string()}};
   if(at!=hint_selection.rows.end()&&slot<registrations.size()){
@@ -2510,7 +3271,7 @@ std::string control_hint_caption(std::string_view id){
  const auto& o=hint_profile.options;
  if(id=="hints.contextual")return o.contextual?"ON":"OFF";
  if(id=="hints.one_per_button")return o.one_per_button?"ON":"OFF";
- if(id=="hints.max")return std::to_string(o.max_visible)+(o.contextual&&o.max_visible>o.contextual_limit?" ("+std::to_string(o.contextual_limit)+")":"");
+ if(id=="hints.max")return std::to_string(o.max_visible);
  if(id=="hints.contextual_limit")return std::to_string(o.contextual_limit);
  if(id=="hints.poll")return std::to_string(o.poll_ms)+" ms";
  if(id=="hints.file")return hint_profile_status.starts_with("Kept")?"error":"loaded";
@@ -2524,8 +3285,8 @@ std::string control_hint_description(std::string_view id){
  if(id=="hints.reload")return "Read the hint file again now. It is also reloaded within a second of being saved.";
  if(id=="hints.contextual")return "Show powers in the game's contextual prompt list, beside its own prompts. Off uses the game's normal per-button arbitration.";
  if(id=="hints.one_per_button")return "Skip a hint whose button is already shown by a higher hint, so no two prompts share a button.";
- if(id=="hints.max")return "Most hints on screen at once.";
- if(id=="hints.contextual_limit")return "Most hints in contextual mode. The game's list has four slots; raise this to test more and watch each row for flicker.";
+ if(id=="hints.max")return "Total prompts including extra actions while airborne.";
+ if(id=="hints.contextual_limit")return "Shared-button powers use up to four slots. Air dash and flight can use two separate native prompts.";
  if(id=="hints.poll")return "How often hints are recomputed. Lower reacts faster to aiming.";
  if(id=="hints.save")return "Write the current settings and rows to the hint file so they survive a restart.";
  if(id=="hints.defaults")return "Replace the hint file with the built-in table.";
@@ -2540,7 +3301,7 @@ std::string control_hint_description(std::string_view id){
 ActionResult control_hint_action(const std::string& id,int dir){
  auto& o=hint_profile.options;const auto applied=[&](std::string text){native_hints_due=0;return ActionResult{true,text+". Save keeps it after a restart"};};
  if(id=="hints.contextual"){o.contextual=!o.contextual;return applied(o.contextual?"Contextual list on":"Contextual list off; the game's own button arbitration applies");}
- if(id=="hints.contextual_limit"){if(!dir)return {true,"Use Left and Right to change"};o.contextual_limit=static_cast<std::size_t>(std::clamp(static_cast<int>(o.contextual_limit)+dir,1,12));return applied("Up to "+std::to_string(o.contextual_limit)+" contextual hints");}
+ if(id=="hints.contextual_limit"){if(!dir)return {true,"Use Left and Right to change"};o.contextual_limit=static_cast<std::size_t>(std::clamp(static_cast<int>(o.contextual_limit)+dir,1,4));return applied("Up to "+std::to_string(o.contextual_limit)+" contextual hints");}
  if(id=="hints.one_per_button"){o.one_per_button=!o.one_per_button;return applied(o.one_per_button?"One hint per button":"Hints may share a button");}
  if(id=="hints.max"){if(!dir)return {true,"Use Left and Right to change"};o.max_visible=static_cast<std::size_t>(std::clamp(static_cast<int>(o.max_visible)+dir,1,12));return applied("Up to "+std::to_string(o.max_visible)+" hints");}
  if(id=="hints.poll"){if(!dir)return {true,"Use Left and Right to change"};o.poll_ms=static_cast<unsigned>(std::clamp(static_cast<int>(o.poll_ms)+dir*50,50,1000));return applied("Recomputed every "+std::to_string(o.poll_ms)+" ms");}
@@ -2551,6 +3312,7 @@ ActionResult control_hint_action(const std::string& id,int dir){
  return {false,"Unknown hint setting"};
 }
 bool clear_native_control_hints(bool transport){
+ hint_flags.reset();hint_flight=false;hint_still_since=0;
  native_hint_bindings.clear();hint_selection={};hint_applied={};hint_presentation.clear();
  if(!native_gameplay_prompts)return true;
  if(!native_gameplay_prompts->visible()&&!native_gameplay_prompts->cleanup_pending()){native_hints_script_owner.reset();return true;}
@@ -2601,10 +3363,15 @@ void update_native_control_hints_impl(std::uint64_t now){
   // The game's in-air, jumping and speed readings flicker through a jump.
   // Hold "in flight" from takeoff until the player has stood still briefly,
   // so the jump and dash hints change once each way.
-  if(!on_foot){hint_flight=false;hint_still_since=0;}
+  const bool flying=powers&&neo_flight&&neo_flight->flying()&&!neo_flight->carrying();
+  const bool can_fly=powers&&neo_flight&&neo_flight->enabled()&&powers_human_jump.supported();
+  // Hover has nearly zero velocity. Keep its page until flight actually
+  // releases, independent of the AI locomotion and ground flags.
+  if(powers&&neo_flight&&neo_flight->flying()){hint_flight=true;hint_still_since=0;}
+  else if(!on_foot){hint_flight=false;hint_still_since=0;}
   else if(super_jump_in_flight(*body)||body->falling||body->jumping){hint_flight=true;hint_still_since=0;}
   else if(std::abs(body->velocity.z)<.5f){if(!hint_still_since)hint_still_since=now;if(now-hint_still_since>=300)hint_flight=false;}
-  const bool dash_hint=powers&&hint_flight&&!(neo_flight&&neo_flight->enabled())&&air_dash_controller&&air_dash_controller->enabled()&&!air_dash_controller->awaiting_landing()&&(binding_mask&power_binding_bit(PowerBindingId::Dash));
+  const bool dash_hint=powers&&hint_flight&&air_dash_controller&&air_dash_controller->enabled()&&(neo_flight&&neo_flight->enabled()&&neo_flight->flying()?power_carry!=PowerCarry::Landing:!air_dash_controller->awaiting_landing())&&(binding_mask&power_binding_bit(PowerBindingId::Dash));
   const bool jump_hint=on_foot&&!hint_flight&&!(neo_flight&&neo_flight->flying())&&super_jump_controller&&super_jump_controller->enabled()&&powers_human_jump.supported();
   // The aim preview runs only while powers are equipped and nothing is held.
   // Keep the last completed probe answer between rays.
@@ -2613,7 +3380,7 @@ void update_native_control_hints_impl(std::uint64_t now){
   else if(const auto& probe=sandbox_port->target_probe_result();probe.rejection!="pending")hint_surface=probe.hit_distance_available&&probe.hit_distance_metres<=hint_profile.options.teleport_max_metres;
   std::uint32_t raw{};const auto set=[&](HintFlag flag,bool on){if(on)raw|=hint_bit(flag);};
   set(HintFlag::Equipped,powers);set(HintFlag::Holding,held);set(HintFlag::AimGrabbable,powers&&!held&&aim_state==2);set(HintFlag::AimSurface,powers&&!held&&hint_surface);
-  set(HintFlag::Airborne,hint_flight);set(HintFlag::DashReady,dash_hint);set(HintFlag::JumpReady,jump_hint);
+  set(HintFlag::Airborne,hint_flight);set(HintFlag::CanFly,can_fly);set(HintFlag::Flying,flying);set(HintFlag::DashReady,dash_hint);set(HintFlag::JumpReady,jump_hint);
   set(HintFlag::Animal,animal);set(HintFlag::AnimalCombat,animal);set(HintFlag::AnimalCharge,animal&&charge);
   hint_raw_flags=raw;
   const auto flags=hint_flags.update(raw,now,hint_profile.options.show_after_ms,hint_profile.options.hide_after_ms);
@@ -2700,6 +3467,42 @@ void text(std::string_view line,float x,float y,float scale,std::uint32_t color=
     std::string copy(line);native->call("UI_DRAW_TEXT",{reinterpret_cast<std::uintptr_t>(copy.c_str()),fslot(x),fslot(y),fslot(scale),0,color,0});
 }
 std::string clipped(std::string_view s,std::size_t n=65) { return menu_clip(s,n); }
+// The idle camera timer is driven by controls on this profile. A single
+// frame of look input is deliberately independent of movement, UI input,
+// script cameras, aiming, and the diagnostic locomotion wake controller.
+void wardrobe_camera(std::uint64_t now,bool driving){
+    auto& f=fitting;
+    if(!trainer->open()||native_trainer_enabled||!(trainer->page().starts_with("wardrobe")||
+       trainer->page().starts_with("character.body")||trainer->page()=="replacement.models")){
+        f.camera_due=0;return;
+    }
+    if(driving||f.camera_stopped||now<f.camera_due||!host||!host->is_blocked||host->is_blocked()||
+       !feature_qualification.native_profile_verified||!feature_qualification.camera_aim_verified||
+       !native->checked_calls_available()||trainer->travel().active()||(neo_flight&&neo_flight->flying())||
+       (diagnostic_camera_wake&&diagnostic_camera_wake->active())||(diagnostic_camera_aim&&diagnostic_camera_aim->active()))return;
+    f.camera_due=now+1500;
+    try{
+        const auto read=[](const char* name,std::initializer_list<std::uint64_t> args){
+            const auto r=native->checked_call(name,args);
+            if(r.state!=NativeCallState::Returned)throw std::runtime_error("Camera unavailable");
+            return r.values;
+        };
+        const bool idle=(read("IS_CINEMATIC_IDLE_CAM_RENDERING",{})[0]&255)!=0;
+        const bool gameplay=(read("IS_GAMEPLAY_CAM_RENDERING",{})[0]&255)!=0;
+        ++f.camera_samples;if(idle)++f.idle_samples;
+        if(!idle&&!gameplay)return;
+        const auto ped=slot_value<Entity>(read("PLAYER_PED_ID",{}));
+        if(!ped||slot_value<Entity>(read("GET_VEHICLE_PED_IS_USING",{ped.lo,ped.hi,0})))return;
+        const auto axis=static_cast<std::uint32_t>(engine_hash("INPUT_LOOK_LR"));
+        const auto look=float_value(read("GET_CONTROL_NORMAL",{0,axis})[0]);
+        if(!std::isfinite(look)||std::abs(look)>.001f)return;
+        f.camera_due=now+6500;
+        const float pulse=(f.camera_updates%2?-.16f:.16f);
+        f.camera_stopped=true;
+        const auto applied=native->checked_call("SET_CONTROL_VALUE_NEXT_FRAME",{0,axis,fslot(pulse)});
+        if(applied.state==NativeCallState::Returned){++f.camera_updates;f.camera_stopped=false;}
+    }catch(...){}
+}
 void draw() {
     if(!native->available("UI_DRAW_RECT")||!native->available("UI_DRAW_TEXT"))return;
     static const bool capture_label=[](){char value[2]{};return GetEnvironmentVariableA("PROJECT_MANDY_CAPTURE_LABEL",value,2)==1&&value[0]=='1';}();
@@ -2711,19 +3514,36 @@ void draw() {
         const auto now=GetTickCount64();
         const bool holding=sandbox_controller&&sandbox_controller->mode()==SandboxController::Mode::Telekinesis;
         const auto state=now<sandbox_target_preview_until.load()?sandbox_target_preview.load():0u;
-        const std::uint32_t color=holding?0xb793ffff:state==2?0x73e6a0ff:state==1?0xf1ce79ee:state==3?0xe7a0a0dd:0xe6eef0dd;
+        const auto surface=now<sandbox_target_preview_until.load()?sandbox_surface_preview.load():ReticleSurface::Unknown;
+        const bool busy=(lightning&&lightning->active())||(reticle_travel&&reticle_travel->active())||
+            (sandbox_controller&&sandbox_controller->target_waiting())||trainer->travel().active();
+        const auto mask=qualified_power_bindings();
+        const auto cue=reticle_cues(state,surface,holding,busy,(mask&power_binding_bit(PowerBindingId::Lightning))!=0,
+            (mask&power_binding_bit(PowerBindingId::Teleport))!=0,(mask&power_binding_bit(PowerBindingId::GrabDrop))!=0);
+        const auto color=cue.brackets;
         // Contrast-backed aiming cue. Eligibility comes from the same bounded
         // visibility proof consumed by Grab, never from renderer-side queries.
         constexpr float rx=.008f,ry=.014f,th=.0013f,lx=.004f,ly=.007f;
         const auto tick=[&](float x,float y,float w,float h){rect(x-.0005f,y-.0008f,w+.001f,h+.0016f,0x080b13d0);rect(x,y,w,h,color);};
         for(float x:{.5f-rx,.5f+rx-lx})for(float y:{.5f-ry,.5f+ry-th})tick(x,y,lx,th);
         for(float x:{.5f-rx,.5f+rx-th})for(float y:{.5f-ry,.5f+ry-ly})tick(x,y,th,ly);
-        tick(.4994f,.4989f,.0012f,.0022f);
+        // Keep the exact aim point visible against both sky and dark ground.
+        // The coloured outer brackets continue to describe Grab eligibility.
+        constexpr auto outline=reticle_dot(.004f,.0071f),dot=reticle_dot(.002f,.0036f);
+        rect(outline.x,outline.y,outline.width,outline.height,0x080b13ff);
+        rect(dot.x,dot.y,dot.width,dot.height,cue.dot);
+        if(cue.grab)for(const float x:{.5f-rx,.5f+rx-th})tick(x,.498f,th,.004f);
+        if(cue.floor){
+            rect(.494f,.516f,.012f,.004f,0x080b13ed);
+            rect(.495f,.517f,.010f,.002f,0x95baffff);
+        }
     }
 
     if(!trainer->open())return;
-    const float x=menu_layout.x,y=menu_layout.y;
-    constexpr float w=MenuLayout::width,row=.034f;
+    const bool docked=trainer->page().starts_with("wardrobe")||trainer->page().starts_with("character.body")||trainer->page()=="replacement.models";
+    const float x=docked?MenuLayout::dock(fitting.left_dock):menu_layout.x,y=menu_layout.y;
+    const float w=docked?MenuLayout::wardrobe_width:MenuLayout::width;
+    constexpr float row=.034f;
     const auto& rows=trainer->rows();if(rows.empty())return;
     const auto at=std::min(trainer->cursor(),rows.size()-1);const auto first=at>=11?at-10:0;
     const auto count=std::min<std::size_t>(11,rows.size()-first);
@@ -2732,7 +3552,7 @@ void draw() {
     rect(x,y,w,.057f,0x35234efb);
     rect(x,y,w,.003f,0x9b75eaff);rect(x+w-.12f,y,.12f,.003f,0x5bcad5ff);
     text("PROJECTMANDY",x+.016f,y+.009f,.46f);
-    text(clipped(trainer->page_title(),48),x+.016f,y+.064f,.30f,0xc7bfd8ff);
+    text(clipped(trainer->page_title(),docked?33:48),x+.016f,y+.064f,.30f,0xc7bfd8ff);
     text(std::to_string(at+1)+" / "+std::to_string(rows.size()),x+w-.072f,y+.064f,.26f,0x6bd2dbff);
     for(std::size_t j=0;j<count;++j){const auto i=first+j;const auto& r=rows[i];const float ry=y+.102f+row*static_cast<float>(j);
         if(i==at){rect(x+.006f,ry-.002f,w-.012f,row,0x443656ff);rect(x+.006f,ry-.002f,.003f,row,0x6bd2dbff);}
@@ -2741,24 +3561,26 @@ void draw() {
         if(r.id=="weapons.item"||r.id=="vehicle.item"||r.id=="armor.item"){
             const auto split=suffix.find(' ');if(split!=std::string::npos){label=suffix.substr(split+1);suffix.resize(split);}
         }
-        if(r.kind==Kind::Action)suffix="";
-        text(clipped(label,52),x+.016f,ry,.30f,color);
-        text(clipped(suffix,16),x+w-.106f,ry,.26f,color);
+        const bool variant=docked&&r.id.starts_with("wardrobe.pick.")&&suffix.starts_with("State ");
+        if(variant)suffix.erase(0,6);
+        else if(r.kind==Kind::Action)suffix="";
+        text(clipped(label,docked?(suffix.empty()?41:32):52),x+.012f,ry,docked?.267f:.30f,color);
+        text(clipped(suffix,docked?11:16),x+w-(docked?.071f:.106f),ry,.26f,variant?0x6bd2dbff:color);
     }
     rect(x+.014f,foot-.004f,w-.028f,.001f,0x4e456aff);
     const auto why=trainer->blocked(rows[at]);
     const auto help=why.empty()?trainer->row_description(rows[at]):why;
-    const auto explanation=menu_lines(help,74,2);
+    const auto explanation=menu_lines(help,docked?51:74,2);
     for(std::size_t i=0;i<explanation.size();++i)text(explanation[i],x+.016f,foot+.009f+.026f*static_cast<float>(i),.25f,why.empty()?0xb5cdd4ff:0xe9b3aaff);
-    const auto result=menu_lines(menu_search.active()&&!trainer->editing_amount()?"Search: "+trainer->search_query():trainer->last(),74,2);
+    const auto result=menu_lines(menu_search.active()&&!trainer->editing_amount()?"Search: "+trainer->search_query():trainer->last(),docked?51:74,2);
     for(std::size_t i=0;i<result.size();++i)text(result[i],x+.016f,foot+.066f+.025f*static_cast<float>(i),.25f,0xe0d9eeff);
     text(trainer->editing_amount()?"Digits  ENTER Use amount   ESC Cancel":menu_search.active()?"TYPE to filter   ENTER Done   ESC Clear":"ARROWS Navigate / adjust   ENTER Select   Y Details",x+.016f,foot+.122f,.24f,0xc3b8d9ff);
     text(trainer->search_supported()?"/ Search   BACK Return   F4 Close   SHIFT+ARROWS Move":"BACK Return   F4 Close   SHIFT+ARROWS Move",x+.016f,foot+.149f,.23f,0xa8a0b8ff);
     const auto variants=trainer->variant_options();
-    if(details_open||variants.size()>1){
+    if(details_open||(!docked&&variants.size()>1)){
         const float room_right=.99f-(x+w),room_left=x-.01f;
         const bool right=room_right>=room_left;const float sw=std::min(.30f,std::max(room_right,room_left)-.012f);
-        const float sx=right?x+w+.008f:x-sw-.008f;
+        const float sx=docked?MenuLayout::dock(!fitting.left_dock):right?x+w+.008f:x-sw-.008f;
         const auto columns=static_cast<std::size_t>(std::max(22.f,sw*145.f));
         std::vector<std::string> body;
         if(details_open)for(const auto& line:trainer->details_lines()){const auto wrapped=menu_lines(line,columns,3);body.insert(body.end(),wrapped.begin(),wrapped.end());}
@@ -2832,10 +3654,13 @@ void script(void*) {
     composition_assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
     composition_port=std::make_unique<CompositionPort>(host,*native,composition_functions(),process_creation_token(),composition_assets);
     outgoing_composition_assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
+    retained_assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
     replacement_reacquisition=std::make_unique<ReplacementSourceReacquisition>(*outgoing_composition_assets,[]{return composition_port->capture_owned_sources();},[]{return composition_port->capture();},[]{return ReplacementSourceProviderDiagnostic{outgoing_composition_assets->message(),outgoing_composition_assets->last_status(),outgoing_composition_assets->held(),outgoing_composition_assets->task_object()!=0};});
+    fitting.assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
+    fitting.source=std::make_unique<ReplacementSourceReacquisition>(*fitting.assets,[]{return composition_port->capture_owned_sources();},[]{return composition_port->capture();},[]{return ReplacementSourceProviderDiagnostic{fitting.assets->message(),fitting.assets->last_status(),fitting.assets->held(),fitting.assets->task_object()!=0};});
     auto player_backend=composition_port->backend();player_backend.capture=[](){const auto selected=composition_port->capture_selected();return selected&&selected->persona==0x072b3ff4&&selected->model==0xfbf1dae41545b75dull?composition_port->capture_targeted():composition_port->capture();};
     player_backend.observe_after_release=[](){return composition_port->observe_selected();};
-    composition_controller=std::make_unique<CompositionController>(std::move(player_backend),[](const CompositionPlan& plan){if(plan.replacement_model){const auto source=composition_port->replacement_source();CompositionPlan expected;std::string why;return source&&plan_replacement_preserving_clothes(plan.before,plan.replacement_model==default_vicki_profile().model?default_vicki_profile():default_mandy_profile(),*source,expected,why)&&expected.rows==plan.rows&&expected.replacement_model==plan.replacement_model;}return plan.mandy_identity?valid_mandy_composition_plan(plan,composition_port->planner_lookup()):valid_composition_plan(plan);});
+    composition_controller=std::make_unique<CompositionController>(std::move(player_backend),[](const CompositionPlan& plan){if(plan.replacement_model){const auto source=composition_port->replacement_source();return source&&valid_replacement_recipe(plan,*source,outgoing_details(plan.before));}return plan.mandy_identity?valid_mandy_composition_plan(plan,composition_port->planner_lookup()):valid_composition_plan(plan);});
     leaf_api=clothing_leaf_functions();
     clothing_leaf=std::make_unique<ClothingLeafController>(clothing_leaf_backend(leaf_api,[]{return composition_ready();},
         []{if(!leaf_before)return false;return composition_controller->recovery_pending()?composition_controller->recover(GetTickCount64()):composition_controller->recover_external(*leaf_before,GetTickCount64());},
@@ -2873,6 +3698,11 @@ void script(void*) {
         []{if(!flow_body_phase)return WardrobeFlowJobResult{targeted_clothing->active()?WardrobeFlowJobState::Pending:targeted_clothing->verified()?WardrobeFlowJobState::Succeeded:WardrobeFlowJobState::Failed,!targeted_clothing->active()&&!targeted_clothing->held(),targeted_clothing->message()};return WardrobeFlowJobResult{body_detail->active()?WardrobeFlowJobState::Pending:body_detail->states_verified()?WardrobeFlowJobState::Succeeded:WardrobeFlowJobState::Failed,!body_detail->active()&&!body_detail->lease_held()&&!body_detail->task_object(),body_detail->message()};},
         []{if(flow_body_phase)body_detail->cancel(GetTickCount64());else targeted_clothing->cancel();}});
     auto original_player_backend=composition_port->backend();original_player_backend.capture=[](){return composition_port->capture_targeted();};
+    auto costume_backend=original_player_backend;
+    // The outer preflight owns both source leases until the switch finishes.
+    costume_backend.assets.reset();
+    costume_switch.original=std::make_unique<OriginalWardrobe>(std::move(costume_backend),original_functions(),
+        [](Entity entity){return host->entity_ptr?reinterpret_cast<std::uintptr_t>(host->entity_ptr(&entity)):0ull;},process_creation_token()^0x434f5354554d4501ull);
     player_original=std::make_unique<OriginalWardrobe>(std::move(original_player_backend),original_functions(),[](Entity entity){return host->entity_ptr?reinterpret_cast<std::uintptr_t>(host->entity_ptr(&entity)):0ull;},process_creation_token()^0x504c595f57415244ull);
     player_jason_wardrobe=std::make_unique<NpcWardrobeSession>(player_wardrobe_capture,[](auto key,auto state){return composition_port->lookup(key,state);},WardrobeFlowBackend{
         {},[](const WardrobeFlowSubject& subject,WardrobeFlowPhase phase,const std::vector<WardrobeFlowChange>& input){
@@ -3004,7 +3834,7 @@ void script(void*) {
     air_steering_controller=std::make_unique<AirSteeringController>(*air_steering_port);
     trainer->configure_air_steering([]{return air_steering_controller&&air_steering_controller->enabled();},[](bool on)->ActionResult{
         if(!air_steering_controller||!air_steering_port)return {false,"Air steering is unavailable"};
-        if(on){const auto why=air_steering_port->blocked();if(!why.empty())return {false,why};if(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||trainer->vehicle_control_pending()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(area_power_active()))return {false,"Finish the current movement/player operation first"};if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);}
+        if(on){const auto why=air_steering_port->blocked();if(!why.empty())return {false,why};if(gameplay_busy()||trainer->travel().active()||trainer->features().active()||trainer->vehicle_control_pending()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(area_power_active()))return {false,"Finish the current movement/player operation first"};if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);}
         air_steering_controller->set_enabled(on);return {true,air_steering_controller->message()};
     },[]{return air_steering_port?air_steering_port->blocked():std::string("Air steering is unavailable");});
     trainer->configure_vehicle_controls([]{return VehicleControlQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.vehicle_hop_verified,host&&host->is_blocked&&!host->is_blocked(),feature_qualification.vehicle_repair_verified,feature_qualification.vehicle_upright_verified,feature_qualification.vehicle_boost_verified,feature_qualification.vehicle_clean_verified};});
@@ -3018,14 +3848,14 @@ void script(void*) {
         if(area_power_active())return "Finish the current area power before another movement action";
         if(trainer->vehicle_control_pending())return "Wait for the pending vehicle action; it will not be repeated";
         if(air_steering_controller&&air_steering_controller->enabled())return "Turn off Air steering before starting another movement action";
-        if((id=="vehicle.fix"||id=="vehicle.clean"||id.starts_with("vehicle.controls."))&&(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(area_power_active())))return "Finish the current movement/player operation before changing the vehicle";
+        if((id=="vehicle.fix"||id=="vehicle.clean"||id.starts_with("vehicle.controls."))&&(gameplay_busy()||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(vehicle_hop_controller&&vehicle_hop_controller->active())||(player_transform_controller&&player_transform_controller->active())||(area_power_active())))return "Finish the current movement/player operation before changing the vehicle";
         return {};
     });
     vehicle_hop_port=std::make_unique<NativeVehicleHopPort>(*native,[]{return VehicleHopQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.vehicle_hop_verified,host&&host->is_blocked&&!host->is_blocked()};});
     vehicle_hop_controller=std::make_unique<VehicleHopController>(*vehicle_hop_port);
     trainer->configure_vehicle_hop([]()->ActionResult{
         if(!vehicle_hop_controller)return {false,"Vehicle jump is unavailable"};
-        if(appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(sandbox_controller&&sandbox_controller->active())||(player_transform_controller&&player_transform_controller->active()))return {false,"Wait for the current player operation"};
+        if(gameplay_busy()||trainer->travel().active()||trainer->features().active()||(sandbox_controller&&sandbox_controller->active())||(player_transform_controller&&player_transform_controller->active()))return {false,"Wait for the current player operation"};
         const auto now=GetTickCount64();const auto action=vehicle_hop_controller->request(now);
         if(action.ok&&action.pending){vehicle_hop_resume_at=now+250;trainer->show(false);}
         return {action.ok,action.message};
@@ -3082,7 +3912,9 @@ void script(void*) {
         if(!trainer->set_number("teleport.x",destination.x)||!trainer->set_number("teleport.y",destination.y)||!trainer->set_number("teleport.z",destination.z))return false;
         // The normal route captures immutable XYZ and handles preserved-look
         // ownership before its existing collision / freeze-release transaction.
-        const auto result=trainer->activate("teleport.apply");log("Reticle destination: "+result.message);return result.ok;
+        const auto result=trainer->activate("teleport.apply");
+        if(result.ok&&neo_flight&&neo_flight->flying())neo_flight->stop("reticle travel took over");
+        log("Reticle destination: "+result.message);return result.ok;
     },[](const CameraSurfaceHit& hit,std::uint64_t now)->ReticleLandingDecision{
         using Kind=ReticleLandingDecision::Kind;
         if(!hit.entity)return {};
@@ -3092,6 +3924,7 @@ void script(void*) {
             reticle_vehicle_target=hit.entity;if(reticle_vehicle_generation!=UINT64_MAX)++reticle_vehicle_generation;
             const bool accepted=reticle_vehicle_entry&&reticle_vehicle_entry->begin(hit.entity,now);
             const auto message=reticle_vehicle_entry?reticle_vehicle_entry->result().message:std::string("Vehicle entry unavailable");
+            if(accepted&&neo_flight&&neo_flight->flying())neo_flight->stop("vehicle entry took over");
             log("Reticle vehicle: "+message);
             return {accepted?Kind::Submitted:Kind::Refused,message}; // never fall through to a moving roof drop
         }
@@ -3135,7 +3968,7 @@ void script(void*) {
         if(!reticle_travel)return {false,"Reticle travel is unavailable"};
         if(const auto queued=release_held_before_power(SandboxHotkeys::ReticleTeleport,GetTickCount64()))return *queued;
         if(reticle_vehicle_entry&&reticle_vehicle_entry->active())return {false,"A submitted vehicle entry is still being observed; no repeat entry was sent"};
-        if(appearance_busy_without_persistence()||wardrobe_gameplay_pending||trainer->travel().active()||deferred_travel||trainer->features().active()||trainer->vehicle_control_pending()||(sandbox_controller&&sandbox_controller->active())||(area_power_active())||(player_transform_controller&&player_transform_controller->active())||(animal_attack&&animal_attack->active()))return {false,"Drop the held target and finish current player cleanup before reticle travel"};
+        if(movement_busy()||trainer->travel().active()||deferred_travel||trainer->features().active()||trainer->vehicle_control_pending()||(sandbox_controller&&sandbox_controller->active())||(area_power_active())||(player_transform_controller&&player_transform_controller->active())||(animal_attack&&animal_attack->active()))return {false,"Drop the held target and finish current player cleanup before reticle travel"};
         reticle_travel->configure_reach(static_cast<float>(trainer->number("teleport.reach")),static_cast<unsigned>(trainer->number("teleport.stream_wait")));
         const auto now=GetTickCount64();const auto delay=current_power_dispatch_delay(now);const bool okay=reticle_travel->begin(now);if(okay){reticle_requires_powers=sandbox_hotkeys.armed();reticle_travel_resume_at=now+delay;trainer->show(false);}return {okay,reticle_travel->message()};
     });
@@ -3169,8 +4002,62 @@ void script(void*) {
     power_contact=std::make_unique<PowerContact>(*native,[]{return PowerContactProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.power_contact_verified};});
     power_crime=std::make_unique<PowerCrime>(*native,[]{return PowerCrimeProfile{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.power_crime_verified,trainer&&trainer->toggled("wanted.never")};});
     configure_live_money_heat();
+    heat_aim=std::make_unique<HeatAim>(*native);
+    heat_transfer=std::make_unique<HeatTransfer>(*native,[](std::string text){
+        const auto& s=trainer->live_heat().status();
+        log("Transfer Heat "+text+" search_cached="+std::to_string(s.level)+"/"+std::to_string(s.records)+
+            " scan="+std::to_string(s.scanning)+" serial="+std::to_string(s.serial));
+    },[]()->std::optional<std::uint32_t>{
+        if(!report_capacity(story_read,feature_qualification.title_base)){
+            log("Police report withheld for capacity");return {};
+        }
+        return incident_class(story_read,feature_qualification.title_base);
+    },[](Entity e,bool enabled){
+        if(!host||!host->entity_ptr||!host->is_blocked||host->is_blocked()||
+           !feature_qualification.conflict_reads_verified)return false;
+        return change_responder_role(story_read,feature_qualification.title_base,
+            [&]{return reinterpret_cast<std::uintptr_t>(host->entity_ptr(&e));},toggle_law_bit,enabled);
+    });
+    trainer->configure_npc_control([](std::string_view action,unsigned scope,unsigned stars,unsigned intensity)->ActionResult{
+        const auto ok=heat_transfer->control(host,feature_qualification,GetTickCount64(),sandbox_process_token,
+            !police_response.active()&&power_crime&&!power_crime->active(),heat_aim.get(),action,scope,stars,intensity);
+        return {ok,heat_transfer->message()};
+    });
+    trainer->configure_conflict([](bool suspects,bool rogue)->ActionResult{
+        if(!suspects&&!rogue){
+            const bool started=heat_transfer->control(host,feature_qualification,GetTickCount64(),sandbox_process_token,
+                !police_response.active(),nullptr,"npc.attack",2,5,2);
+            return {started,heat_transfer->message()};
+        }
+        const bool allowed=!police_response.active()&&(!rogue||(power_crime&&!power_crime->active()));
+        const auto accepted=heat_transfer->begin_responders(host,feature_qualification,GetTickCount64(),sandbox_process_token,
+            allowed,true,suspects,false,rogue);
+        return {accepted,heat_transfer->message()};
+    });
+    trainer->configure_mark_responders([](bool all_nearby)->ActionResult{
+        const bool allowed=!police_response.active()&&power_crime&&!power_crime->active();
+        const auto accepted=heat_transfer->begin_responders(host,feature_qualification,GetTickCount64(),sandbox_process_token,allowed,false,false,all_nearby);
+        return {accepted,heat_transfer->message()};
+    });
+    trainer->configure_mark_npc([](unsigned stars,bool patrol)->ActionResult{
+        const bool allowed=!police_response.active()&&power_crime&&!power_crime->active();
+        const auto accepted=heat_transfer->begin(host,feature_qualification,GetTickCount64(),sandbox_process_token,allowed,nullptr,stars,patrol);
+        return {accepted,heat_transfer->message()};
+    });
+    trainer->configure_transfer_heat([]()->ActionResult{
+        const bool allowed=!trainer->toggled("wanted.lock")&&!trainer->toggled("wanted.never")&&
+            !police_response.active()&&power_crime&&!power_crime->active();
+        const auto accepted=heat_transfer->begin(host,feature_qualification,GetTickCount64(),sandbox_process_token,allowed,heat_aim.get());
+        if(accepted&&trainer->live_heat().available()&&!trainer->live_heat().status().scanning)
+            trainer->live_heat().activate("wanted.heat.level");
+        return {accepted,heat_transfer->message()};
+    });
     trainer->configure_wanted_level([](unsigned desired)->ActionResult{
-        if(!power_crime)return {false,"Wanted-level control unavailable"};const bool accepted=power_crime->request_level(next_power_pulse(),desired,GetTickCount64());return {accepted,power_crime->message()};
+        if(!power_crime)return {false,"Wanted-level control unavailable"};
+        const auto now=GetTickCount64();
+        if(heat_transfer)heat_transfer->track_player(host,feature_qualification,now,sandbox_process_token);
+        const bool accepted=power_crime->request_level(next_power_pulse(),desired,now);
+        return {accepted,power_crime->message()};
     },[]{return power_crime?power_crime->current_level():std::nullopt;},[]{return !feature_qualification.native_profile_verified||!feature_qualification.power_crime_verified?std::string("Wanted-level contract is unavailable"):power_crime&&power_crime->active()?std::string("One wanted request is awaiting readback"):std::string{};});
     force_blast_port->contact(power_contact.get());
     sandbox_port->configure_power_contact([](const SandboxSubject& subject){if(power_contact)power_contact->submit(subject.entity,subject.model,subject.process);});
@@ -3178,7 +4065,7 @@ void script(void*) {
     trainer->configure_powers([]()->ActionResult{
         if(!force_blast_controller)return {false,"Force blast is unavailable"};
         if(const auto queued=release_held_before_power(SandboxHotkeys::ForcePush,GetTickCount64()))return *queued;
-        if(area_power_active()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active())return {false,"Wait for the current player operation"};
+        if(area_power_active()||gameplay_busy()||trainer->travel().active()||trainer->features().active()||sandbox_controller->active())return {false,"Wait for the current player operation"};
         force_blast_requires_equipped=sandbox_hotkeys.armed();
         const auto now=GetTickCount64();const auto result=force_blast_controller->begin(now);
         if(result.ok){force_blast_pulse=next_power_pulse();force_blast_resume_at=now+current_power_dispatch_delay(now);trainer->show(false);}return {result.ok,result.message};
@@ -3188,11 +4075,23 @@ void script(void*) {
         if(on){const auto why=super_jump_port->blocked();if(!why.empty())return {false,why};}
         super_jump_controller->set_enabled(on);return {true,super_jump_controller->message()};
     },[]{return super_jump_port?super_jump_port->blocked():std::string("Super jump is unavailable");});
+    lightning=std::make_unique<LightningStrike>(*native);
+    trainer->configure_lightning([]()->ActionResult{
+        if(!lightning)return {false,"Lightning is unavailable"};
+        const bool ok=lightning->begin(GetTickCount64(),sandbox_process_token,lightning_qualified());
+        if(ok){lightning_requires_powers=sandbox_hotkeys.armed();trainer->show(false);}
+        return {ok,lightning->message()};
+    },[]()->std::string{
+        if(!lightning)return "Lightning is unavailable";
+        if(trainer->travel().active()||deferred_travel||(reticle_travel&&reticle_travel->active()))
+            return "Finish the current teleport before aiming lightning";
+        return lightning->blocked(lightning_qualified());
+    });
     force_slam_controller=std::make_unique<ForceSlamController>(*force_blast_port);
     trainer->configure_force_slam([]()->ActionResult{
         if(!force_slam_controller||!force_blast_port)return {false,"Force slam is unavailable"};
         if(const auto queued=release_held_before_power(SandboxHotkeys::ForceSlam,GetTickCount64()))return *queued;
-        if(area_power_active()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active())||trainer->vehicle_control_pending())return {false,"Drop the held target and finish the current power or player operation"};
+        if(area_power_active()||gameplay_busy()||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active())||trainer->vehicle_control_pending())return {false,"Drop the held target and finish the current power or player operation"};
         force_slam_requires_equipped=sandbox_hotkeys.armed();const auto now=GetTickCount64();
         const auto result=force_slam_controller->begin(now);
         if(result.ok){force_slam_pulse=next_power_pulse();force_slam_resume_at=now+current_power_dispatch_delay(now);trainer->show(false);}return {result.ok,result.message};
@@ -3216,6 +4115,7 @@ void script(void*) {
         if(!player_transform_controller||!player_transform_port)return {false,"Player-model switching is unavailable"};
         if(player_transform_controller->active())return {false,player_transform_controller->result().message};
         if(appearance_busy()||(sandbox_spawner&&sandbox_spawner->busy())||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(sandbox_controller&&sandbox_controller->active())||(vehicle_hop_controller&&vehicle_hop_controller->active()))return {false,"Finish the current player/held-target operation before changing models"};
+        if(body_shape){const auto release=body_shape->prepare_swap();if(!release.ok)return {false,release.message};}
         {const auto disabled=keep_look_policy(false,false);if(!disabled.ok)return disabled;}
         if(animal_attack)animal_attack->cancel("Animal attack stopped before model change");animal_attack_requested=false;
         replacement_startup_pending=replacement_startup_redirect=false;sandbox_hotkeys.clear();if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);if(air_steering_controller)air_steering_controller->set_enabled(false);
@@ -3229,6 +4129,7 @@ void script(void*) {
         const auto& original=player_transform_port->original_player();
         if(!original||!player_transform_port->original_available())return {false,"Captured original body is unavailable or was retired; start a fresh story session. No duplicate body will be spawned"};
         if(appearance_busy()||(sandbox_spawner&&sandbox_spawner->busy())||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(sandbox_controller&&sandbox_controller->active())||(vehicle_hop_controller&&vehicle_hop_controller->active())||trainer->vehicle_control_pending()||area_power_active())return {false,"Finish the current player or movement operation before returning to the original body"};
+        if(body_shape){const auto release=body_shape->prepare_swap();if(!release.ok)return {false,release.message};}
         {const auto disabled=keep_look_policy(false,false);if(!disabled.ok)return disabled;}
         if(animal_attack)animal_attack->cancel("Animal attack stopped before original-body return");animal_attack_requested=false;
         replacement_startup_pending=replacement_startup_redirect=false;sandbox_hotkeys.clear();if(super_jump_controller)super_jump_controller->set_enabled(false);if(air_dash_controller)air_dash_controller->set_enabled(false);if(air_steering_controller)air_steering_controller->set_enabled(false);
@@ -3244,6 +4145,8 @@ void script(void*) {
     const auto favorite_path=(favorite_root.empty()?std::filesystem::path(local_root)/L"ProjectMandy"/L"trainer-settings":std::filesystem::path(favorite_root))/L"model_favorites.json";
     std::vector<std::uint64_t> favorite_keys;
     for(const auto& model:playable_models)if(suggested_model_favorite(model))favorite_keys.push_back(model.key);
+    fitting.directory=favorite_path.parent_path()/L"outfits";
+    trainer->configure_studio(fitting_action);
     const auto favorite_text=read_file(favorite_path,16384);
     if(!favorite_text.empty())try{
         const auto saved=json::parse(favorite_text,16384);const auto* values=saved.get("keys");
@@ -3315,9 +4218,31 @@ void script(void*) {
     native_menu_commands.ready();
     std::uint64_t poll_at{},hold_at{},wardrobe_poll_at{};
     while(!host->is_blocked()){
+        check_wardrobe_wait(GetTickCount64());
         // Keep the existing query alive before any UI work or 250 ms reticle
         // resume gate. This does not acquire a new target or authorize travel.
         if(reticle_travel)reticle_travel->service();
+        if(lightning){
+            const bool pending=lightning->active();
+            const auto tick=GetTickCount64();
+            const bool allowed=pending&&(focused_process()==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Reticle,tick))
+                &&(!lightning_requires_powers||sandbox_hotkeys.armed())&&!trainer->open()&&!host_settings_open()
+                &&!launch_catalog_inputs.blocked()&&trainer->toggled("settings.experimental")&&!trainer->travel().active()
+                &&!deferred_travel&&(!reticle_travel||!reticle_travel->active());
+            lightning->advance(tick,sandbox_process_token,lightning_qualified(),allowed);
+            if(pending&&!lightning->active()){
+                // Never rescan around a lightning hit. A static surface has
+                // no body to move, and a busy power keeps its own transaction.
+                if(lightning->submitted()&&lightning->snapshot().entity&&force_blast_controller&&
+                   !area_power_active()&&sandbox_controller&&!sandbox_controller->active()&&
+                   !gameplay_busy()&&force_blast_controller->begin_lightning(lightning->snapshot().entity,tick)){
+                    force_blast_requires_equipped=lightning_requires_powers;
+                    force_blast_pulse=next_power_pulse();force_blast_resume_at=tick;
+                }
+                sandbox_notice=lightning->message();sandbox_notice_until=tick+1700;
+                trainer->set_message(sandbox_notice);log("Lightning: "+sandbox_notice);
+            }
+        }
         // Service an earlier pulse before this callback can accept another UI
         // request. Neutral cleanup still runs if a menu or owner intervened.
         // This serialized ScriptMain resume IS the eligible script callback.
@@ -3354,7 +4279,9 @@ void script(void*) {
         if(trainer->open()){
             const auto moving=keys&(MenuMoveUp|MenuMoveDown|MenuMoveLeft|MenuMoveRight|MenuLayoutReset);
             if(moving){
-                if(keys&MenuLayoutReset)menu_layout.reset();
+                if(keys&MenuLayoutReset){menu_layout.reset();fitting.left_dock=false;}
+                else if((keys&(MenuMoveLeft|MenuMoveRight))&&(trainer->page().starts_with("wardrobe")||trainer->page().starts_with("character.body")||trainer->page()=="replacement.models"))
+                    fitting.left_dock=(keys&MenuMoveLeft)!=0;
                 else menu_layout.move((keys&MenuMoveRight?1:0)-(keys&MenuMoveLeft?1:0),(keys&MenuMoveDown?1:0)-(keys&MenuMoveUp?1:0));
                 layout_save_due=GetTickCount64()+400;
                 trainer->set_message("Menu position adjusted; Shift+Home resets layout");
@@ -3424,6 +4351,7 @@ void script(void*) {
             if(const auto on=powers_jump_owner.update(armed,human_jump&&sq.super_jump_verified,super_jump_controller&&super_jump_controller->enabled());on&&super_jump_controller)super_jump_controller->set_enabled(*on);
             if(const auto on=powers_dash_owner.update(armed,sq.native_profile_verified&&sq.super_jump_verified&&sq.sandbox_rendered_view_verified,air_dash_controller&&air_dash_controller->enabled());on&&air_dash_controller)air_dash_controller->set_enabled(*on);
             sandbox_hotkeys.native_jump_enabled(armed);
+            sandbox_hotkeys.lightning_enabled(lightning&&lightning_qualified());
             sandbox_pad_deadline=controls_enabled?now+2000:0;
             sandbox_hotkeys_enabled=shortcuts;
             // Pause/Map can drain the queued disarm while owning input. The
@@ -3432,7 +4360,7 @@ void script(void*) {
             auto command=sandbox_hotkeys.take(shortcuts);bool physical_command=command!=SandboxHotkeys::None;
             if(held_power_handoff.pending()){
                 const bool allowed=!input_owned&&!background&&trainer->toggled("settings.experimental")&&(!held_power_requires_equipped||armed);
-                const bool waiting=sandbox_controller->active()||sandbox_controller->cleanup_pending()||command!=SandboxHotkeys::None||trainer->travel().active()||trainer->travel().focus_owned()||(reticle_travel&&reticle_travel->active())||(reticle_vehicle_entry&&reticle_vehicle_entry->active())||deferred_travel||trainer->features().active()||trainer->vehicle_control_pending()||(player_transform_controller&&player_transform_controller->active())||appearance_busy()||wardrobe_gameplay_pending;
+                const bool waiting=sandbox_controller->active()||sandbox_controller->cleanup_pending()||command!=SandboxHotkeys::None||trainer->travel().active()||trainer->travel().focus_owned()||(reticle_travel&&reticle_travel->active())||(reticle_vehicle_entry&&reticle_vehicle_entry->active())||deferred_travel||trainer->features().active()||trainer->vehicle_control_pending()||(player_transform_controller&&player_transform_controller->active())||gameplay_busy();
                 if(const auto ready=held_power_handoff.poll(now,power_identity_snapshot,allowed,waiting)){command=*ready;physical_command=held_power_physical_dispatch;held_power_physical_dispatch=false;}
                 else if(held_power_handoff.pending()&&command!=SandboxHotkeys::ArmToggle&&command!=SandboxHotkeys::Disarm)command=SandboxHotkeys::None;
             }
@@ -3446,7 +4374,7 @@ void script(void*) {
             }
             if(reticle_chain_intent.pending()){
                 const auto actor=sandbox_port?sandbox_port->current():std::nullopt;
-                const bool allowed=shortcuts&&armed&&!background&&command==SandboxHotkeys::None&&!appearance_busy()&&!wardrobe_gameplay_pending&&!deferred_travel&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&!area_power_active()&&(!player_transform_controller||!player_transform_controller->active())&&(!sandbox_controller->active())&&(!reticle_vehicle_entry||!reticle_vehicle_entry->active())&&(!reticle_travel||!reticle_travel->active());
+                const bool allowed=shortcuts&&armed&&!background&&command==SandboxHotkeys::None&&!gameplay_busy()&&!deferred_travel&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&!area_power_active()&&(!player_transform_controller||!player_transform_controller->active())&&(!sandbox_controller->active())&&(!reticle_vehicle_entry||!reticle_vehicle_entry->active())&&(!reticle_travel||!reticle_travel->active());
                 if(reticle_chain_intent.poll(now,actor,allowed,trainer->travel().active(),trainer->travel().normal_chainable(),trainer->travel().verified(),trainer->travel().freeze_owned()||trainer->travel().focus_owned(),!sandbox_hotkeys.held())){command=SandboxHotkeys::ReticleTeleport;physical_command=true;}
                 else if(!reticle_chain_intent.pending()){sandbox_notice="Queued teleport cancelled after travel, controls or player changed";trainer->set_message(sandbox_notice);log(sandbox_notice);}
             }
@@ -3461,6 +4389,10 @@ void script(void*) {
                 sandbox_notice_until=now+4000;trainer->set_message(sandbox_notice);
             }else if(command==SandboxHotkeys::ReticleTeleport){
                 const auto result=trainer->activate("teleport.reticle");sandbox_notice=result.message;sandbox_notice_until=now+4000;trainer->set_message(result.message);log("Reticle shortcut: "+result.message);
+            }else if(command==SandboxHotkeys::Lightning){
+                const auto result=trainer->activate("sandbox.lightning");
+                sandbox_notice=result.message;sandbox_notice_until=now+1700;trainer->set_message(result.message);
+                log("Lightning shortcut: "+result.message);
             }else if(command==SandboxHotkeys::ForceSlam){
                 const auto result=trainer->activate("sandbox.slam");sandbox_notice=result.message;sandbox_notice_until=now+5000;trainer->set_message(result.message);log("Force slam shortcut: "+result.message);
                 if(result.ok)start_power_gesture(true,now);
@@ -3471,13 +4403,15 @@ void script(void*) {
                 sandbox_notice=human_jump?"Original jump input passed through; qualified super jump observes the takeoff":"Original jump/body action passed through; animal movement remains game-controlled";
                 sandbox_notice_until=now+3000;
             }else if(command==SandboxHotkeys::Dash){
-                const bool allowed=!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
-                const auto dash=air_dash_controller?air_dash_controller->request(now,allowed):AirDashResult{false,"Air dash is unavailable",{}};
+                const bool allowed=!movement_busy()&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+                const auto dash=neo_flight&&neo_flight->flying()&&neo_flight->enabled()&&allowed?
+                    AirDashResult{neo_flight->dash(now),"Flight dash",{}}:
+                    air_dash_controller?air_dash_controller->request(now,allowed):AirDashResult{false,"Air dash is unavailable",{}};
                 sandbox_notice=dash.message;sandbox_notice_until=now+4000;trainer->set_message(dash.message);log("Air dash: "+dash.message);
             }else if(command){
                 const auto action=command==SandboxHotkeys::Throw?(sandbox_controller->mode()==SandboxController::Mode::Telekinesis?"sandbox.throw":"sandbox.blast"):command==SandboxHotkeys::PullNear?"sandbox.pull":sandbox_controller->mode()==SandboxController::Mode::Telekinesis?"sandbox.release":"sandbox.hold";
                 const bool starting=command==SandboxHotkeys::HoldRelease&&!sandbox_controller->active();
-                if(starting&&(trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||(area_power_active()))){sandbox_notice="Wait for current player cleanup before holding a target";trainer->set_message(sandbox_notice);}
+                if(starting&&(trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||gameplay_busy()||trainer->travel().active()||trainer->features().active()||(area_power_active()))){sandbox_notice="Wait for current player cleanup before holding a target";trainer->set_message(sandbox_notice);}
                 else{const auto delay=current_power_dispatch_delay(now);const SandboxController::HoldDispatchDelay intent_delay(*sandbox_controller,delay);const auto result=trainer->activate(action);if(starting&&result.ok)sandbox_resume_at=now+delay;if(result.ok&&(std::string_view(action)=="sandbox.throw"||std::string_view(action)=="sandbox.blast"))start_power_gesture(false,now);sandbox_notice=result.message;trainer->set_message(result.message);log(std::string("Gameplay shortcut: ")+result.message);}
                 sandbox_notice_until=now+4000;
             }
@@ -3485,8 +4419,9 @@ void script(void*) {
             const bool holding=sandbox_controller->mode()==SandboxController::Mode::Telekinesis;
             if(shortcuts&&sandbox_hotkeys.armed()&&!sandbox_controller->active()&&!area_power_active()&&sandbox_port){
                 sandbox_target_preview=sandbox_port->preview_target(now);
-                sandbox_target_preview_until=now+350;
-            }else{sandbox_target_preview=0;sandbox_target_preview_until=0;if(sandbox_port&&!sandbox_controller->active()&&(!animal_attack||!animal_attack->active()))sandbox_port->cancel_preview();}
+                sandbox_surface_preview=sandbox_port->preview_surface();
+                sandbox_target_preview_until=now+100;
+            }else{sandbox_target_preview=0;sandbox_surface_preview=ReticleSurface::Unknown;sandbox_target_preview_until=0;if(sandbox_port&&!sandbox_controller->active()&&(!animal_attack||!animal_attack->active()))sandbox_port->cancel_preview();}
             auto motion_input=sandbox_keyboard.input(holding);motion_input.distance=holding?sandbox_hotkeys.distance_axis():0;
             if(now>=sandbox_resume_at)sandbox_controller->advance(now,motion_input,input_owned,background&&!semantic_hold);
             sandbox_input_capture=sandbox_controller->verified()&&sandbox_controller->mode()==SandboxController::Mode::FreeCamera;
@@ -3503,24 +4438,31 @@ void script(void*) {
             if((busy||sandbox_spawner->busy())&&!spawned.message.empty()&&spawned.message!=spawn_message){spawn_message=spawned.message;trainer->set_message(spawn_message);}}
         if(trainer->vehicle_control_pending()){
             DWORD foreground_pid{};foreground_pid=focused_process();
-            trainer->advance_vehicle_controls(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Vehicle,now))&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&!area_power_active()&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
+            trainer->advance_vehicle_controls(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Vehicle,now))&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!gameplay_busy()&&!trainer->travel().active()&&!trainer->features().active()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&!area_power_active()&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
         }
         if(air_steering_controller&&air_steering_controller->enabled()){
             DWORD foreground_pid{};foreground_pid=focused_process();
-            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&!area_power_active()&&trainer->toggled("settings.experimental");
+            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!gameplay_busy()&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&!sandbox_controller->active()&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!player_transform_controller||!player_transform_controller->active())&&!area_power_active()&&trainer->toggled("settings.experimental");
             const auto input=sandbox_keyboard.input();air_steering_controller->advance(now,{input.forward,input.right,input.up},allowed);
         }
-        // Space (pad A) drives both powers: held at takeoff it climbs, each
-        // fresh press in the air dashes. The runtime's Space-to-A mapping can
+        // Share Space (pad A) between hold, tap and double tap.
+        // The runtime's Space-to-A mapping can
         // drop out during a long hold, so the focused keyboard also counts.
-        const bool jump_held=sandbox_pad_deadline.load()>now&&(sandbox_hotkeys.button_held(SandboxHotkeys::PadA)||(focused_process()==GetCurrentProcessId()&&(GetAsyncKeyState(VK_SPACE)&0x8000)!=0));
-        const bool jump_pressed=jump_held&&!jump_was_held;jump_was_held=jump_held;
+        const bool slam_chord=sandbox_hotkeys.armed()&&sandbox_hotkeys.button_held(SandboxHotkeys::PadRB|SandboxHotkeys::PadX);
+        const bool jump_held=!slam_chord&&sandbox_pad_deadline.load()>now&&(sandbox_hotkeys.button_held(SandboxHotkeys::PadA)||(keyboard_process()==GetCurrentProcessId()&&(GetAsyncKeyState(VK_SPACE)&0x8000)!=0));
+        const double hold_limit=trainer->number("player.super_jump_hold");
+        const bool jump_allowed=focused_process()==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&
+            !menu_input.blocks_game(now)&&!movement_busy()&&!trainer->travel().active()&&!trainer->features().active()&&
+            !trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&
+            (!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&
+            (!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis)&&
+            !launch_catalog_inputs.blocked()&&trainer->toggled("settings.experimental");
+        const bool aim_active=reticle_travel&&reticle_travel->active();
         if(super_jump_controller&&super_jump_controller->enabled()&&!(neo_flight&&neo_flight->flying())){
             if(!trainer->toggled("settings.experimental"))super_jump_controller->set_enabled(false);
-            DWORD foreground_pid{};foreground_pid=focused_process();
-            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+            const bool allowed=jump_allowed&&!aim_active;
             super_jump_controller->set_speed(static_cast<float>(trainer->number("player.super_jump_speed")));
-            super_jump_controller->set_max_rise(static_cast<float>(trainer->number("player.super_jump_hold")));
+            super_jump_controller->set_max_rise(hold_limit<0?10.f:static_cast<float>(hold_limit));
             if(super_jump_port){
                 super_jump_port->set_forward(static_cast<float>(trainer->number("player.super_jump_forward")));
                 super_jump_port->set_off_owner_moves(trainer->toggled("player.super_jump_high"));
@@ -3530,10 +4472,23 @@ void script(void*) {
             const auto takeoffs=super_jump_controller->takeoffs();super_jump_controller->advance(now,allowed,jump_held);
             if(super_jump_controller->takeoffs()!=takeoffs)log("Super jump: "+super_jump_controller->last_takeoff());
         }
-        bool flight_press=false;
+        FlightGesture::Event gesture=FlightGesture::Event::None;
         if(neo_flight&&neo_flight_port){
             neo_flight->set_enabled(trainer->toggled("player.neo_flight")&&trainer->toggled("settings.experimental")&&super_jump_controller&&super_jump_controller->enabled()&&neo_flight_port->blocked().empty());
-            if(power_carry!=PowerCarry::None&&!neo_flight->carrying())power_carry=PowerCarry::None;
+            const bool dash_enabled=air_dash_controller&&air_dash_controller->enabled();
+            neo_flight_port->set_mode(static_cast<int>(trainer->number("player.flight_mode")));
+            neo_flight_port->configure_pose(feature_qualification.native_profile_verified&&feature_qualification.flight_pose_verified,
+                trainer->toggled("gesture.enabled")&&!power_gesture.until&&!sandbox_controller->active()&&!area_power_active()&&!aim_active,
+                feature_qualification.flight_frame_verified);
+            neo_flight_port->cleanup_pose();
+            if((neo_flight->enabled()||dash_enabled)&&jump_allowed&&!aim_active&&!slam_chord){
+                std::optional<SuperJumpState> body;
+                if(jump_held||flight_gesture.pending())try{body=super_jump_port->current();}catch(...){}
+                gesture=flight_gesture.update(now,jump_held,true,neo_flight->flying(),neo_flight->enabled(),dash_enabled,body);
+            }else flight_gesture.cancel(jump_held);
+            if(power_carry!=PowerCarry::None&&(!neo_flight->carrying()||neo_flight->coasting()))power_carry=PowerCarry::None;
+            if(neo_flight->coasting()&&(aim_active||!jump_allowed||!super_jump_controller->enabled()))
+                neo_flight->end_carry("coast interrupted");
             // The game's fall overrides speed and coordinate nudges sent to a
             // jumping body; flight's owner placements hold it, so a held climb
             // rides flight at the launch speed until jump is let go.
@@ -3541,27 +4496,32 @@ void script(void*) {
                 const auto run=super_jump_port->launch_carry();const float speed=super_jump_controller->speed();
                 super_jump_controller->stop_rise();
                 if(neo_flight->carry(now,{run.x,run.y,speed})){
-                    power_carry=PowerCarry::Climb;power_carry_held_at=now;power_carry_until=now+static_cast<std::uint64_t>(std::clamp(trainer->number("player.super_jump_hold"),0.0,10.0)*1000);
+                    power_carry=PowerCarry::Climb;power_carry_held_at=now;power_carry_until=hold_limit<0?UINT64_MAX:now+static_cast<std::uint64_t>(std::clamp(hold_limit,0.0,10.0)*1000);
                     log("Super jump: held climb carried at "+std::to_string(speed)+" m/s up, "+std::to_string(std::hypot(run.x,run.y))+" m/s along");
                 }else log("Super jump: held climb could not start; "+neo_flight->message());
             }
+            if(gesture==FlightGesture::Event::Rise&&(!neo_flight->flying()||(neo_flight->coasting()&&hold_limit<0))&&hold_limit!=0&&
+               neo_flight->carry(now,{0,0,super_jump_controller->speed()})){
+                power_carry=PowerCarry::Climb;power_carry_held_at=now;
+                power_carry_until=hold_limit<0?UINT64_MAX:now+static_cast<std::uint64_t>(hold_limit*1000);
+            }
             if(power_carry==PowerCarry::Climb){
                 if(jump_held)power_carry_held_at=now;
-                if(now-power_carry_held_at>=120||now>=power_carry_until)neo_flight->end_carry(now>=power_carry_until?"hold limit reached":"jump released");
+                if(!jump_allowed||aim_active||!super_jump_controller->enabled())neo_flight->end_carry("climb interrupted");
+                else if(now-power_carry_held_at>=40||now>=power_carry_until){
+                    neo_flight->coast();power_carry=PowerCarry::None;
+                    if(now>=power_carry_until)flight_gesture.cancel(jump_held);
+                }
             }
             if(neo_flight->enabled()||neo_flight->flying()){
-                DWORD foreground_pid{};foreground_pid=focused_process();
-                const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+                const bool allowed=jump_allowed;
                 neo_flight->set_speed(static_cast<float>(trainer->number("player.flight_speed")));
-                neo_flight_port->set_mode(static_cast<int>(trainer->number("player.flight_mode")));
-                if(jump_pressed&&allowed&&neo_flight->enabled()){
-                    const bool climbing=super_jump_controller&&super_jump_controller->rising();
-                    // The hint state only follows the player while powers are
-                    // equipped; flight is a separate toggle, so read the body.
-                    bool airborne=hint_flight||climbing||neo_flight->flying();
-                    if(!airborne&&super_jump_port)try{if(const auto body=super_jump_port->current())airborne=super_jump_in_flight(*body)||body->falling||body->jumping;}catch(...){}
-                    flight_press=neo_flight->press(now,airborne);
-                    if(flight_press&&neo_flight->flying()&&climbing)super_jump_controller->stop_rise();
+                if(gesture==FlightGesture::Event::Toggle){
+                    if(super_jump_controller)super_jump_controller->stop_rise();
+                    neo_flight->gesture_toggle(now);
+                }
+                if(gesture==FlightGesture::Event::Dash&&neo_flight->flying()&&neo_flight->enabled()){
+                    neo_flight->dash(now);gesture=FlightGesture::Event::None;
                 }
                 NeoFlightInput input;
                 if(neo_flight->flying()&&allowed&&native->available("GET_CONTROL_NORMAL")){
@@ -3578,12 +4538,13 @@ void script(void*) {
                         const auto stronger=[](float a,float b){return std::abs(a)>=std::abs(b)?a:b;};
                         frame_input.forward=-stronger(axis(0xFDA83190u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_LEFT_AXIS_Y"))));
                         frame_input.right=stronger(axis(0x4D8FB4C1u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_LEFT_AXIS_X"))));
-                        frame_input.sink=std::max(axis(0xDB096B85u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_RRIGHT"))))>.5f;
+                        frame_input.sink=!sandbox_hotkeys.lightning_chord_active()&&std::max(axis(0xDB096B85u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_RRIGHT"))))>.5f;
                         frame_input.boost=std::max(axis(0x8FFC75D6u),axis(static_cast<std::uint32_t>(engine_hash("INPUT_SCRIPT_LS"))))>.5f;
                     }
-                    input=frame_input;input.rise=jump_held&&!flight_press;
+                    input=frame_input;input.rise=gesture==FlightGesture::Event::Rise;
                 }
-                neo_flight->advance(now,allowed,input);
+                if(trainer->travel().active()&&neo_flight->flying())neo_flight->stop("travel took over");
+                neo_flight->advance(now,allowed,input,reticle_travel&&reticle_travel->active());
             }
             if(neo_flight->notes()!=neo_flight_notes){neo_flight_notes=neo_flight->notes();log("Neo flight: "+neo_flight->note());}
         }
@@ -3591,10 +4552,10 @@ void script(void*) {
         if(air_dash_controller&&air_dash_controller->enabled()){
             if(!trainer->toggled("settings.experimental"))air_dash_controller->set_enabled(false);
             DWORD foreground_pid{};foreground_pid=focused_process();
-            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!movement_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
+            const bool allowed=foreground_pid==GetCurrentProcessId()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!movement_busy()&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&(!player_transform_controller||!player_transform_controller->active())&&(!vehicle_hop_controller||!vehicle_hop_controller->active())&&(!sandbox_controller->active()||sandbox_controller->mode()==SandboxController::Mode::Telekinesis);
             air_dash_controller->set_max_dashes(static_cast<unsigned>(trainer->number("player.air_dash_count")));
             air_dash_controller->advance(now,allowed);
-            if(jump_pressed&&hint_flight&&!(neo_flight&&neo_flight->enabled())&&(!super_jump_controller||!super_jump_controller->rising())){
+            if(gesture==FlightGesture::Event::Dash&&!flying){
                 const auto dash=air_dash_controller->request(now,allowed);
                 sandbox_notice=dash.message;sandbox_notice_until=now+2000;log("Air dash (Space): "+dash.message);
             }
@@ -3628,11 +4589,12 @@ void script(void*) {
                 if(!landing_protection->active())landing_assisted=false;
                 else if(body&&!traveling&&!flying&&body->velocity.z<-9.f&&native->available("GET_ENTITY_HEIGHT_ABOVE_GROUND")&&native->available("SET_ENTITY_VELOCITY")){
                     const auto height=float_value(native->call("GET_ENTITY_HEIGHT_ABOVE_GROUND",{body->actor.lo,body->actor.hi,1})[0]);
-                    if(std::isfinite(height)&&height>0&&height<3.f-body->velocity.z*.15f){
+                    if(std::isfinite(height)&&height>0&&height<NeoFlightController::brake_height(-body->velocity.z)){
+                        const float approach=std::min(-body->velocity.z,NeoFlightController::max_descent(height));
                         const bool carried=neo_flight&&neo_flight_port&&neo_flight_port->blocked().empty()&&trainer->toggled("settings.experimental")&&
-                            neo_flight->carry(now,{body->velocity.x*.3f,body->velocity.y*.3f,-4.f});
+                            neo_flight->carry(now,{body->velocity.x*.3f,body->velocity.y*.3f,-approach});
                         if(carried)power_carry=PowerCarry::Landing;
-                        else native->call("SET_ENTITY_VELOCITY",{body->actor.lo,body->actor.hi,xy_slot(body->velocity),fslot(-4.f)});
+                        else native->call("SET_ENTITY_VELOCITY",{body->actor.lo,body->actor.hi,xy_slot(body->velocity),fslot(-std::min(4.f,approach))});
                         if(!landing_assisted){landing_assisted=true;log("Landing assist: slowed a "+std::to_string(body->velocity.z)+" m/s fall at "+std::to_string(height)+" m above ground"+(carried?" on flight placements":""));}
                     }
                 }
@@ -3640,7 +4602,7 @@ void script(void*) {
         }
         if(vehicle_hop_controller&&vehicle_hop_controller->active()&&now>=vehicle_hop_resume_at){
             DWORD foreground_pid{};foreground_pid=focused_process();
-            vehicle_hop_controller->advance(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Vehicle,now))&&!trainer->open()&&!host_settings_open()&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
+            vehicle_hop_controller->advance(now,(foreground_pid==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Vehicle,now))&&!trainer->open()&&!host_settings_open()&&!gameplay_busy()&&!trainer->travel().active()&&!trainer->features().active()&&!trainer->vehicle_control_pending()&&(!air_steering_controller||!air_steering_controller->enabled())&&trainer->toggled("settings.experimental"));
         }
         if(player_transform_controller&&player_transform_controller->active()&&now>=player_transform_resume_at){
             DWORD foreground_pid{};foreground_pid=focused_process();
@@ -3658,7 +4620,7 @@ void script(void*) {
         if(animal_loadout_queued&&(!trainer->toggled("settings.experimental")||now>=animal_loadout_resume_at+5000)){
             animal_loadout_queued=false;animal_loadout_notice="Unsubmitted attack-loadout intent cancelled after disable or preparation deadline; no installer dispatched";
         }
-        if(animal_loadout_queued&&now>=animal_loadout_resume_at&&!trainer->open()&&!host_settings_open()&&!appearance_busy()&&!wardrobe_gameplay_pending&&!trainer->features().active()&&(!player_transform_controller||!player_transform_controller->active())){
+        if(animal_loadout_queued&&now>=animal_loadout_resume_at&&!trainer->open()&&!host_settings_open()&&!gameplay_busy()&&!trainer->features().active()&&(!player_transform_controller||!player_transform_controller->active())){
             animal_loadout_queued=false;
             const auto actor=slot_value<Entity>(native->call("PLAYER_PED_ID",{}));
             if(!sandbox_same(actor,animal_loadout_queued_actor)||native->call("GET_ENTITY_MODEL",{actor.lo,actor.hi})[0]!=animal_loadout_queued_model){animal_loadout_notice="Attack-loadout actor changed before submission; nothing installed";}
@@ -3681,15 +4643,21 @@ void script(void*) {
         }
         if(reticle_travel&&now>=reticle_travel_resume_at){
             DWORD focus{};focus=focused_process();
-            const bool allowed=(focus==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Reticle,now))&&(!reticle_requires_powers||sandbox_hotkeys.armed())&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!launch_catalog_inputs.blocked()&&trainer->toggled("settings.experimental")&&!wardrobe_gameplay_pending&&!appearance_busy_without_persistence()&&(!player_transform_controller||!player_transform_controller->active())&&(!sandbox_controller||!sandbox_controller->active())&&!area_power_active();
-            const bool was_active=reticle_travel->active();reticle_travel->advance(now,allowed,true);
+            const bool allowed=(focus==GetCurrentProcessId()||diagnostic_action_lease.allows(DiagnosticActionLease::Reticle,now))&&(!reticle_requires_powers||sandbox_hotkeys.armed())&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!launch_catalog_inputs.blocked()&&trainer->toggled("settings.experimental")&&!movement_busy()&&(!player_transform_controller||!player_transform_controller->active())&&(!sandbox_controller||!sandbox_controller->active())&&!area_power_active();
+            const bool was_active=reticle_travel->active();
+            bool hover_blocked=false;
+            if(was_active&&allowed&&neo_flight&&neo_flight->flying()&&super_jump_port){
+                try{const auto body=super_jump_port->current();hover_blocked=body&&body->frozen;}
+                catch(...){hover_blocked=true;}
+            }
+            reticle_travel->advance(now,allowed,true,hover_blocked);
             if(was_active&&!reticle_travel->active()&&!reticle_travel->submitted())log("Reticle travel stopped: "+reticle_travel->message());
         }
         if(animal_attack){
             if(animal_attack_target)animal_attack_target->service();
             DWORD attack_focus{};attack_focus=focused_process();
             const bool attack_foreground=attack_focus==GetCurrentProcessId();
-            const bool animal_gameplay_allowed=!launch_catalog_inputs.blocked()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!sandbox_hotkeys.armed()&&(!sandbox_controller||!sandbox_controller->active())&&!area_power_active()&&(!player_transform_controller||!player_transform_controller->active())&&!trainer->travel().active()&&!appearance_busy()&&!wardrobe_gameplay_pending;
+            const bool animal_gameplay_allowed=!launch_catalog_inputs.blocked()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&!sandbox_hotkeys.armed()&&(!sandbox_controller||!sandbox_controller->active())&&!area_power_active()&&(!player_transform_controller||!player_transform_controller->active())&&!trainer->travel().active()&&!gameplay_busy();
             const bool attack_allowed=(attack_foreground||diagnostic_action_lease.allows(DiagnosticActionLease::AnimalCombat,now))&&animal_gameplay_allowed;
             if(now>=animal_availability_due){animal_availability_due=now+250;try{
                 const auto availability=native_animal_availability(animal_attack->eligible(),animal_gameplay_allowed,attack_foreground);
@@ -3756,7 +4724,7 @@ void script(void*) {
                 log(animal_input_probe_result);
             }
             animal_attack->advance(now,attack_allowed);
-            if(animal_intimidation)animal_intimidation->advance(now,!trainer->open()&&!host_settings_open()&&!launch_catalog_inputs.blocked()&&!trainer->travel().active()&&!appearance_busy()&&!wardrobe_gameplay_pending&&(!player_transform_controller||!player_transform_controller->active()));
+            if(animal_intimidation)animal_intimidation->advance(now,!trainer->open()&&!host_settings_open()&&!launch_catalog_inputs.blocked()&&!trainer->travel().active()&&!gameplay_busy()&&(!player_transform_controller||!player_transform_controller->active()));
             if(animal_reaction_observing&&animal_attack_target){
                 bool finished=false;
                 if(now>=animal_reaction_deadline||trainer->open()||host_settings_open()||!animal_attack->eligible()){animal_reaction_notice="Reaction observation interrupted; any reported counts are partial";finished=true;}
@@ -3772,36 +4740,97 @@ void script(void*) {
         }
         if(animal_loadout&&animal_loadout->active())animal_loadout->advance(now);
         if(animal_loadout&&animal_loadout->status().verified)animal_loadout_attempted.erase({animal_loadout->status().actor.lo,animal_loadout->status().actor.hi});
+        if(power_crime&&trainer->toggled("wanted.never"))power_crime->reset_suspicion();
+        const auto contributes_to_heat=[](Entity e,std::uint64_t model){
+            if(!native||!e||!model||!feature_qualification.native_profile_verified||
+               feature_qualification.animal_loadouts.contains(model))return false;
+            try{
+                const auto check=[&](const char* name)->std::optional<std::uint64_t>{
+                    if(!native->available(name))return {};
+                    const auto v=native->checked_call(name,{e.lo,e.hi});
+                    if(v.state!=NativeCallState::Returned)return {};
+                    return v.values[0];
+                };
+                if(!(check("DOES_ENTITY_EXIST").value_or(0)&255)||check("GET_ENTITY_MODEL")!=model)return false;
+                return ((check("IS_ENTITY_A_PED").value_or(0)|check("IS_ENTITY_A_VEHICLE").value_or(0))&255)!=0;
+            }catch(...){return false;}
+        };
         if(force_blast_controller&&force_blast_controller->active()&&now>=force_blast_resume_at){
             DWORD foreground_pid{};foreground_pid=focused_process();
-            const bool semantic_blast=diagnostic_action_lease.allows(DiagnosticActionLease::Blast,now);
-            const bool blocked=trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||(foreground_pid!=GetCurrentProcessId()&&!semantic_blast)||trainer->open()||!trainer->toggled("settings.experimental")||(force_blast_requires_equipped&&!sandbox_hotkeys.armed()&&!semantic_blast)||host_settings_open()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active());
+            const bool semantic_blast=diagnostic_action_lease.allows(force_blast_controller->lightning_contact()?DiagnosticActionLease::Reticle:DiagnosticActionLease::Blast,now);
+            const bool blocked=trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||(foreground_pid!=GetCurrentProcessId()&&!semantic_blast)||trainer->open()||!trainer->toggled("settings.experimental")||(force_blast_requires_equipped&&!sandbox_hotkeys.armed()&&!semantic_blast)||host_settings_open()||gameplay_busy()||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active());
             if(blocked)force_blast_controller->cancel();else force_blast_controller->advance(now);
             if(!force_blast_controller->active()){
                 const auto& result=force_blast_controller->result();
-                if(power_crime)power_crime->submit(force_blast_pulse,static_cast<unsigned>(result.submitted),now);
+                if(power_crime&&std::any_of(result.outcomes.begin(),result.outcomes.end(),[&](const auto& hit){
+                    return hit.state=="submitted"&&contributes_to_heat(hit.entity,hit.model);
+                }))power_crime->effect(force_blast_pulse,now);
                 if(sandbox_observer&&sandbox_port)try{for(const auto& outcome:result.outcomes)if(outcome.state=="submitted"){
                     const auto subject=sandbox_port->inspect(outcome.entity);
                     if(subject&&subject->model==outcome.model)sandbox_observer->capture_observed(now,*subject);
                     break; // A bounded representative exact target; later explicit readback reuses it.
                 }}catch(...){log("Blast effect readback unavailable; no physics operation repeated");}
                 sandbox_notice="Force blast: "+std::to_string(result.submitted)+" impulse requests"+(result.truncated?" (limited sample)":"")+(result.unknown?"; uncertain request was not retried":"");
+                if(force_blast_controller->lightning_contact())
+                    sandbox_notice=result.submitted?"Lightning: targeted impact requested":"Lightning: flash only, impact unconfirmed";
                 sandbox_notice_until=now+5000;trainer->set_message(sandbox_notice);log(result.message+"; "+sandbox_notice);
             }
         }
         if(force_slam_controller&&force_slam_controller->active()&&now>=force_slam_resume_at){
             DWORD foreground_pid{};foreground_pid=focused_process();
             const bool semantic=diagnostic_action_lease.allows(DiagnosticActionLease::Blast,now);
-            const bool blocked=trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||(foreground_pid!=GetCurrentProcessId()&&!semantic)||trainer->open()||!trainer->toggled("settings.experimental")||(force_slam_requires_equipped&&!sandbox_hotkeys.armed()&&!semantic)||host_settings_open()||appearance_busy()||wardrobe_gameplay_pending||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active());
+            const bool blocked=trainer->vehicle_control_pending()||(air_steering_controller&&air_steering_controller->enabled())||(foreground_pid!=GetCurrentProcessId()&&!semantic)||trainer->open()||!trainer->toggled("settings.experimental")||(force_slam_requires_equipped&&!sandbox_hotkeys.armed()&&!semantic)||host_settings_open()||gameplay_busy()||trainer->travel().active()||trainer->features().active()||sandbox_controller->active()||(player_transform_controller&&player_transform_controller->active());
             if(blocked)force_slam_controller->cancel();else force_slam_controller->advance(now);
             if(!force_slam_controller->active()){
-                const auto& result=force_slam_controller->result();if(power_crime)power_crime->submit(force_slam_pulse,static_cast<unsigned>(std::max(result.lift_requested,result.slam_requested)),now);sandbox_notice="Force slam: "+std::to_string(result.lift_observed)+" lifts observed, "+std::to_string(result.slam_requested)+" slams requested";
+                const auto& result=force_slam_controller->result();
+                if(power_crime&&std::any_of(result.outcomes.begin(),result.outcomes.end(),[&](const auto& hit){
+                    return (hit.lift_requested||hit.slam_requested)&&contributes_to_heat(hit.entity,hit.model);
+                }))power_crime->effect(force_slam_pulse,now);
+                sandbox_notice="Force slam: "+std::to_string(result.lift_observed)+" lifts observed, "+std::to_string(result.slam_requested)+" slams requested";
                 if(result.unknown)sandbox_notice+="; an uncertain request was not repeated";
                 sandbox_notice_until=now+5000;trainer->set_message(sandbox_notice);log(result.message+"; "+sandbox_notice);
             }
         }
-        if(power_crime&&power_crime->active())power_crime->advance(now);
-        if(power_crime&&trainer->open()&&trainer->page()=="wanted")power_crime->refresh_current(now);
+        // Red search stars may appear after the active wanted level drops.
+        // A single delayed scan belongs only to a verified explicit clear.
+        static std::uint64_t clear_due{},clear_id{};
+        if(power_crime&&power_crime->active()){
+            power_crime->advance(now);
+            if(power_crime->verified()&&!power_crime->active()&&power_crime->explicit_level_request()&&power_crime->requested_level()==0){
+                clear_due=now+1500;clear_id=power_crime->request_id();
+            }
+        }
+        if(clear_due&&now>=clear_due){
+            clear_due=0;
+            if(power_crime&&clear_id==power_crime->request_id()&&power_crime->verified()&&trainer->toggled("settings.experimental")&&trainer->live_heat().available()){
+                power_crime->refresh_current(now);
+                if(power_crime->current_level()==0u){
+                    const auto response=trainer->live_heat().activate("wanted.heat.clear");
+                    trainer->set_message(response.message);log("Post-chase search: "+response.message);
+                }
+            }
+        }
+        if(heat_transfer&&heat_transfer->needs_tick()){
+            const auto previous=heat_transfer->message();
+            heat_transfer->advance(host,feature_qualification,now,sandbox_process_token,
+                !police_response.active()&&(heat_transfer->npc_only()||(!trainer->toggled("wanted.lock")&&
+                !trainer->toggled("wanted.never")&&power_crime&&!power_crime->active())));
+            if(previous!=heat_transfer->message())trainer->set_message(heat_transfer->message());
+        }
+        if(heat_aim&&power_crime){
+            const bool menu=native_trainer_enabled?native_input_mode.load()!=0:trainer->open();
+            const auto& q=feature_qualification;
+            const bool verified=q.native_profile_verified&&q.sandbox_camera_ray_verified&&q.sandbox_rendered_view_verified&&
+                q.power_crime_verified&&host&&host->is_blocked&&!host->is_blocked();
+            if(verified&&(!menu||trainer->page()=="wanted"))power_crime->refresh_current(now);
+            const bool sample_target=!host_settings_open()&&(!heat_transfer||!heat_transfer->active());
+            heat_aim->advance(now,sandbox_process_token,verified,sample_target,menu,native_trainer_enabled?heat_menu_opened.load():0);
+            static bool previous_lock{};
+            const bool locked=heat_aim->preview(now);
+            if(previous_lock!=locked){
+                previous_lock=locked;trainer->transfer_lock(locked);native_menu_changed();
+            }
+        }
         if(reticle_vehicle_entry&&reticle_vehicle_entry->active()){
             reticle_vehicle_entry->advance(now,feature_qualification.native_profile_verified&&!host_settings_open());
             if(!reticle_vehicle_entry->active()){trainer->set_message(reticle_vehicle_entry->result().message);log("Vehicle entry: "+reticle_vehicle_entry->result().message);}
@@ -3817,8 +4846,18 @@ void script(void*) {
             &&runtime_in_vehicle.load()&&confirmed_menu_driver(*native,sq.native_profile_verified&&sq.reticle_vehicle_entry_verified);
         drive_until=drive?now+100:0;
         if(capture&&!native_selective_capture)capture_menu_controls(*native,drive);
+        wardrobe_camera(now,drive);
         advance_replacement_startup(now);
-        const auto previous_preview=preview->message();const bool was_active=preview->active();preview->advance(now);trainer->set_appearance_busy(appearance_busy());
+        if(police_response.due(now)){
+            police_response.advance(police_observation,*native,host,feature_qualification,now,
+                diagnostic_action_lease.enabled()&&!trainer->open()&&!host_settings_open(),
+                [&](const char* id){return trainer->toggled(id);});
+            if(!police_response.active()){
+                log("Private police experiment: "+police_response.message());
+                publish_ui(UiCommit::Status,status());
+            }
+        }
+        const auto previous_preview=preview->message();const bool was_active=preview->active();preview->advance(now);sync_appearance_gate();
         if(was_active&&!preview->active()){
             if(preview->stage()=="apply-accepted"){
                 if(selected_replacement.id=="mandy"){appearance_watch.applied(preview->target_player(),now);record_appearance_intent(preview_intent_epoch,keep_selected_look);}
@@ -3833,19 +4872,20 @@ void script(void*) {
             watch_attempt_active=false;
         }
         if(previous_preview!=preview->message()){trainer->set_message(preview->message());log(preview->message());publish_ui(UiCommit::Status,status());}
-        const auto previous_selective=selective->message();const bool selective_was_active=selective->active();selective->advance(now);trainer->set_appearance_busy(appearance_busy());
+        const auto previous_selective=selective->message();const bool selective_was_active=selective->active();selective->advance(now);sync_appearance_gate();
         if(selective_was_active&&!selective->active()&&selective->stage()=="states-confirmed")appearance_watch.applied(selective->target_player(),now);
         if(previous_selective!=selective->message()){trainer->set_message(selective->message());log(selective->message());publish_ui(UiCommit::Status,status());}
         advance_clothing(now);
+        advance_fitting(now);
         advance_body_detail(now);
         if(npc_wardrobe&&npc_wardrobe->session()){
-            const auto previous_npc=npc_wardrobe->message();npc_recovery->advance(now);if(npc_leaf->active()&&!npc_clothing->active())npc_leaf->advance(now);npc_wardrobe->advance(now);trainer->set_appearance_busy(appearance_busy());
+            const auto previous_npc=npc_wardrobe->message();npc_recovery->advance(now);if(npc_leaf->active()&&!npc_clothing->active())npc_leaf->advance(now);npc_wardrobe->advance(now);sync_appearance_gate();
             if(previous_npc!=npc_wardrobe->message()){trainer->set_message(npc_wardrobe->message());log("Jason NPC: "+npc_wardrobe->message());publish_ui(UiCommit::Status,status());}
         }
         advance_watch(now);
         advance_persistence(now);
         advance_deferred_travel();
-        if(body_shape)body_shape->advance(movement_busy()||(player_transform_controller&&player_transform_controller->active()),static_cast<double>(now)/1000.0);
+        if(body_shape)body_shape->advance(appearance_busy_without_persistence()||(persistence&&persistence->held())||(player_transform_controller&&player_transform_controller->active()),static_cast<double>(now)/1000.0);
         const auto previous=trainer->last();trainer->advance(now);advance_native_menu_requests(now);advance_native_menu_commands();finish_read_only_wardrobe_timeout();finish_feature_job();finish_native_operation_owner();
         if(previous!=trainer->last()){log(trainer->last());publish_ui(UiCommit::Status,status());}
         if(now>=poll_at){poll_at=now+500;reply_outbox->flush();trainer->set_feature_transport_busy(reply_outbox->feature_pending());poll_launch_catalogs();poll_feature_files();poll_catalog_preparation();publish_trainer_stats();trainer->set_selective_capability(false);if(trainer->open()&&!wardrobe_gameplay_pending)trainer->update_wardrobe_caps(current_wardrobe_caps(trainer->wardrobe().source()));poll_research();poll_ui();}
@@ -3925,13 +4965,21 @@ extern "C" __declspec(dllexport) int pm_trainer_menu_page_v2(const char* page,st
     std::uint64_t expected_generation,const char* search,std::uint32_t search_length,void* destination,std::uint32_t capacity){
     return native_menu_tree.read(page,page_length,first,selected,expected_generation,search,search_length,destination,capacity);
 }
-extern "C" __declspec(dllexport) int pm_trainer_native_toggle_v2(){return native_trainer_enabled&&native_menu_input.take_toggle()?1:0;}
+extern "C" __declspec(dllexport) int pm_trainer_native_toggle_v2(){
+    if(!native_trainer_enabled||!native_menu_input.take_toggle())return 0;
+    if(!native_input_mode.load())heat_menu_opened.store(GetTickCount64());
+    return 1;
+}
 extern "C" __declspec(dllexport) std::uint64_t pm_trainer_script_clock_v2(){return native_script_clock.load(std::memory_order_acquire);}
 extern "C" __declspec(dllexport) int pm_trainer_native_input_v2(std::uint32_t mode,std::uint32_t* keys,char* text,std::uint32_t capacity){
     if(!native_trainer_enabled||mode>2||!keys||!text||!capacity||capacity>129)return -1;
     const auto end=std::find(text,text+capacity,'\0');if(end==text+capacity)return -1;
     std::string search(text,end);unsigned input{};const auto now=GetTickCount64();
-    native_input_mode.store(mode);const auto flags=native_menu_input.poll(mode==1,now,input,search);
+    if(native_input_mode.exchange(mode)==0&&mode==1){
+        const auto saved=heat_menu_opened.load();
+        if(!saved||(now>saved&&now-saved>2500))heat_menu_opened.store(now);
+    }
+    const auto flags=native_menu_input.poll(mode==1,now,input,search);
     if(search.size()>=capacity)return -1;
     *keys=input;std::memcpy(text,search.c_str(),search.size()+1);
     input_capture.publish(sandbox_input_capture.load()||mode==2||native_menu_input.blocks_game(now),now,true,mode==1&&native_menu_input.selective_capture());

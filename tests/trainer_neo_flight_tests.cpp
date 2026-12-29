@@ -26,6 +26,196 @@ struct Port:NeoFlightPort {
 void fly(NeoFlightController& c,std::uint64_t& t,std::uint64_t until,NeoFlightInput input,Port& p,bool owner_every_other=true){
     for(;t<=until;t+=10){p.owner=owner_every_other&&(t/10)%2==1;c.advance(t,true,input);}p.owner=false;
 }
+void gesture_tests(){
+    using E=FlightGesture::Event;
+    FlightGesture g;Port p;
+    auto step=[&](std::uint64_t now,bool held,bool allowed=true){return g.update(now,held,allowed,false,true,true,p.state);};
+    check(step(10,true)==E::None&&step(90,false)==E::None,"wait for a second tap");
+    check(step(376,false)==E::Dash&&step(390,false)==E::None,"a single tap dashes once");
+    check(step(500,true)==E::None&&step(570,false)==E::None&&step(670,true)==E::Toggle,"double tap flies");
+    check(step(710,false)==E::None&&step(990,false)==E::None,"the flight tap cannot also dash");
+    check(step(1100,true)==E::None&&step(1300,true)==E::Rise&&step(11100,true)==E::Rise,"holding climbs beyond the old time limit");
+    check(step(11101,false)==E::None&&step(11401,false)==E::None,"release never dashes");
+    step(12000,true);step(12100,false);step(12150,false,false);
+    check(step(12400,false)==E::None,"menu cancels pending tap");
+    step(12500,true);step(12560,false);p.state.model++;
+    check(step(12801,false)==E::None,"changed player cannot receive pending dash");
+    p.state.airborne=p.state.falling=p.state.jumping=false;
+    step(13000,true);step(13050,false);p.state.airborne=true;
+    check(step(13400,false)==E::None,"normal takeoff never dashes on release");
+    p.state.airborne=true;
+    check(step(14100,true)==E::None&&step(14278,false)==E::None&&step(14436,true)==E::Toggle,"delayed second tap still takes over");
+    FlightPose stable;
+    for(int i=0;i<600;++i){
+        stable.step(i<200?Vec3{0,18,0}:i<400?Vec3{18,0,0}:Vec3{},{1,0,0},.05f,1,true);
+        check(std::abs(stable.angles.x)<=.381f&&std::abs(stable.angles.y)<=.096f,"relaxed pose bounds pitch and bank");
+        if(i==199)check(stable.hand({},1).y<-.3f&&stable.angles.x<-.30f,"relaxed cruise leans with trailing hands");
+    }
+    check(stable.angles.x<-.08f&&stable.angles.x>-.13f&&std::abs(stable.angles.y)<.015f&&std::abs(stable.angles.z+1.570796f)<.01f,"hover settles with relaxed shoulders");
+    check(stable.hand({},1).z<-.36f&&stable.hand({},-1).z<-.36f,"hands hang below the hips");
+    for(int i=0;i<2500;++i){
+        stable.observe_pitch(i<20?0.f:stable.angles.x);
+        stable.step({0,18,0},{0,1,0},.05f,1,true);
+        if(i>40)check(std::abs(stable.angles.x+.085f)<.001f,"motor conflict cannot alternate lean or restart it");
+    }
+    FlightPose pose;pose.angles.z=3.12f;
+    pose.step({.1f,-18,0},{0,-1,0},.05f);
+    check(std::abs(pose.angles.z)>3.f,"turn through pi uses shortest arc");
+    for(int i=0;i<40;++i)pose.step({0,18,0},{0,1,0},.03f);
+    check(pose.angles.x< -1.f&&std::abs(pose.angles.z)<.01f,"cruise leans forward and faces travel");
+    check(pose.hand({},-1).x<0&&pose.hand({},1).x>0&&pose.hand({},1).y<0,"both arms trail on their own side");
+    pose.step({18,0,0},{1,0,0},.05f);
+    check(pose.angles.y>.01f&&pose.angles.z<0,"bank into a turn");
+    for(int i=0;i<40;++i)pose.step({},{1,0,0},.03f);
+    check(pose.angles.x<-.21f&&pose.angles.x>-.29f&&std::abs(pose.angles.y)<.075f&&pose.reach>.5f,"hover keeps shoulders forward and arms active");
+    check(pose.hand({},1).y<-.24f&&pose.hand({},-1).y>.24f&&pose.hand({},1).z<-.22f&&std::abs(pose.hand({},1).y)<.34f,"hands follow the new facing in hover");
+    for(int i=0;i<30;++i)pose.step({0,0,-2},{1,0,0},.03f,0.f);
+    check(std::abs(pose.angles.x)<.01f&&pose.reach<.01f,"landing levels the body before handoff");
+    NeoFlightController c(p);c.set_enabled(true);c.toggle(10);
+    check(c.dash(20)&&!c.dash(60)&&c.dashes()==1,"in-flight dash is a single burst");
+    std::uint64_t now=20;fly(c,now,300,{},p);const auto start=p.at;
+    fly(c,now,900,{.07f,-.01f,false,false,false},p);
+    check(start.y>24&&start.y==p.at.y&&start.x==p.at.x,"dash brakes immediately into drift-free hover with pad noise");
+    check(c.gesture_toggle(1000)&&!c.flying(),"double tap exits from hover");
+}
+void hover_landing(){
+    Port p;NeoFlightController c(p);c.set_enabled(true);check(c.toggle(10),"start hover");
+    std::uint64_t now=20;fly(c,now,300,{},p);
+    check(c.hovering(),"idle flight is a hover");
+    const auto at=p.at;float peak=at.z,trough=at.z;
+    for(int i=0;i<650;++i){
+        p.owner=i%2==0;c.advance(now,true,{});now+=20;
+        peak=std::max(peak,p.at.z);trough=std::min(trough,p.at.z);
+        check(p.at.x==at.x&&p.at.y==at.y&&std::abs(p.at.z-at.z)<.13f,"hover has no accumulating drift");
+    }
+    check(peak-trough>.1f&&peak-trough<.13f,"bounded floating motion");
+    p.owner=true;c.advance(now,true,{},true);
+    const auto aim=p.at;
+    for(int i=0;i<40;++i)c.advance(now+=30,true,{},true);
+    check(!c.hovering()&&p.at.z==aim.z,"aiming overrides floating motion");
+    check(NeoFlightController::brake_height(40)>NeoFlightController::brake_height(10),"faster falls brake earlier");
+    c.stop("test");p.above=17.f;check(c.carry(now,{7,0,-18}),"start descending");
+    const auto ground=p.at.z-p.above;
+    float min_h=p.above;
+    for(int i=0;i<200&&c.flying();++i){
+        p.owner=true;p.above=p.at.z-ground;c.advance(now+=40,true,{});
+        min_h=std::min(min_h,p.at.z-ground);
+        if(p.above<3.f&&c.flying()){
+            check(c.approach_weight()<.35f,"flare before landing");
+            check(std::abs(p.drives.back().z)<4.3f,"brake near ground");
+        }
+    }
+    check(!c.flying()&&p.gravity_writes.back()&&min_h>=NeoFlightController::land_height,"descent hands back without clipping");
+    check(p.drives.back().x==0&&p.drives.back().z> -1.f,"handoff has no slide or drop impulse");
+    p.above=2.9f;check(c.toggle(now+=10)&&c.dash(now+=10),"low dash");
+    p.above=.9f;
+    check(c.gesture_toggle(now+=10)&&!c.flying()&&p.gravity_writes.back(),"double tap releases flight at the ground");
+    check(p.drives.back().x==0&&p.drives.back().y==0&&p.drives.back().z==0,"never push down through a newly streamed floor");
+    FlightPose pose;pose.angles.z=3.1f;
+    for(int i=0;i<100;++i){
+        const auto prev=pose.angles;
+        pose.step({i%2?.15f:-.15f,18,0},{0,1,0},.05f);
+        check(std::abs(FlightPose::wrap(prev.z-pose.angles.z))<=.251f&&std::abs(prev.x-pose.angles.x)<.18f,"body angles stay bounded during a reversal");
+    }
+}
+void blocked_visual(){
+    struct Blocked:Port{
+        Vec3 visual{};
+        void orient(const SuperJumpState&,Vec3 v,Vec3,std::uint64_t,float,bool)override{visual=v;}
+    } p;
+    NeoFlightController c(p);c.set_enabled(true);p.above=31.f;
+    check(c.toggle(10),"start blocked cruise");
+    std::uint64_t now=20;fly(c,now,800,{1,0},p);
+    p.follow=false;p.owner=true;
+    bool bridged=false;
+    for(int i=0;i<12;++i){
+        c.advance(now+=40,true,{1,0});
+        if(p.drives.back().y==0&&p.visual.y>1.5f){bridged=true;break;}
+    }
+    check(bridged,"blocked movement preserves visual cruise only");
+    c.advance(now+=10,true,{});
+    check(p.visual.y==0&&c.hovering(),"release immediately switches pose to hover");
+}
+void pose_cadence(){
+    struct Trace:Port{
+        unsigned movements{},aims{};
+        void orient(const SuperJumpState&,Vec3,Vec3,std::uint64_t,float,bool aiming)override{
+            if(aiming)++aims;else ++movements;
+        }
+    } trace;
+    NeoFlightController c(trace);c.set_enabled(true);
+    check(c.toggle(100),"start cadence test");trace.owner=true;
+    c.advance(110,true,{1,0});c.advance(115,true,{1,0});
+    check(trace.movements==2&&trace.places.size()==2,"every owner placement refreshes the pose");
+    c.advance(120,true,{},true);
+    check(trace.aims==1&&trace.places.size()==2,"aim refreshes pose without placement");
+    trace.owner=false;c.advance(130,true,{},true);
+    check(trace.aims==1,"no non-owner rotation while aiming");
+    trace.owner=true;trace.state.model++;c.advance(135,true,{},true);
+    check(trace.aims==1,"no aim pose on a changed character");
+    struct Body:SuperJumpPort{
+        SuperJumpState state{{1,2},3,4,{0,0,2},true,false,true};
+        std::string blocked()const override{return {};}
+        std::optional<SuperJumpState> current()override{return state;}
+        SuperJumpSubmission boost(const SuperJumpState&,float)override{return SuperJumpSubmission::NotSubmitted;}
+    } body;
+    struct Native:NativePort{
+        Slots angles{};std::uint64_t frame{1};unsigned unexpected{},hands{};
+        bool available(std::string_view)const override{return true;}
+        Slots call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
+            if(name=="GET_FRAME_COUNT")return {frame};
+            if(name=="SET_IK_TARGET"){++hands;return {};}
+            if(name=="GET_ENTITY_COORDS")return {xy_slot({50,40,30}),fslot(30)};
+            if(name=="GET_ENTITY_ROTATION")return angles;
+            if(name=="SET_ENTITY_ROTATION"){angles[0]=args.begin()[2];angles[1]=args.begin()[3];return {};}
+            ++unexpected;throw std::runtime_error("unexpected cadence call");
+        }
+    } native;
+    NativeNeoFlightPort port(native,body,[](){return std::optional<Vec3>{{0,1,0}};},[](){return true;});
+    port.set_mode(3);port.configure_pose(true,false);
+    port.orient(body.state,{0,18,0},{},100,1,false);
+    const auto original=native.angles;
+    port.sample_before_place(body.state);native.angles[0]=xy_slot({1,0,0});
+    port.orient(body.state,{0,18,0},{},105,1,false);
+    check(port.rotations()==2&&port.pose_counts().reapplied==1&&native.angles[0]==original[0],"restore pitch without a second integration");
+    native.angles[0]=xy_slot({1,0,0});port.sample_before_place(body.state);
+    port.orient(body.state,{0,18,0},{},144,1,false);
+    port.orient(body.state,{},{},150,1,true);
+    const auto stats=port.pose_counts();
+    check(stats.samples==2&&stats.between_resets==1&&stats.placement_resets==1,"classify reset timing separately");
+    check(stats.max_gap_ms==39&&stats.aim_writes==1&&stats.write_misses==0,"measure cadence and aiming refreshes");
+    const auto owner_pose=native.angles;
+    native.angles[0]=xy_slot({1,0,0});port.refresh_pose(body.state,151);
+    check(port.pose_counts().script_samples==0,"no unqualified script refresh");
+    port.configure_pose(true,false,true);port.refresh_pose(body.state,152);
+    check(native.angles==owner_pose&&port.pose_counts().script_repairs==1,"measured reset restores cached pose");
+    native.angles[0]=xy_slot({1,0,0});port.refresh_pose(body.state,153);
+    check(port.pose_counts().script_samples==1&&native.angles!=owner_pose,"same frame cannot repeat a repair");
+    ++native.frame;native.angles=owner_pose;port.refresh_pose(body.state,164);
+    check(port.pose_counts().script_samples==2&&port.pose_counts().script_repairs==1,"no rotation write if still aligned");
+    ++native.frame;const auto original_body=body.state;body.state.frozen=true;port.refresh_pose(original_body,168);
+    ++native.frame;body.state=original_body;++body.state.model;port.refresh_pose(original_body,170);
+    ++native.frame;body.state=original_body;port.refresh_pose(original_body,700);
+    check(port.pose_counts().script_samples==2,"no frozen, changed or stale actor repairs");
+    // Exercise a sustained reset on each between-owner frame for over two minutes.
+    for(std::uint64_t t=1000;t<125000;t+=50){
+        port.orient(body.state,{0,18,0},{},t,1,false);
+        native.angles[0]=xy_slot({1,0,0});++native.frame;port.refresh_pose(body.state,t+25);
+    }
+    check(port.pose_counts().script_repairs==2481&&native.unexpected==0,"script-only corrections stay bounded and never place, move or restart tasks");
+    port.release_pose();++native.frame;port.refresh_pose(body.state,125010);
+    check(port.pose_counts().script_repairs==2481,"no stale writes after release");
+    NativeNeoFlightPort soft(native,body,[](){return std::optional<Vec3>{{0,1,0}};},[](){return true;});
+    soft.set_mode(4);soft.configure_pose(true,true,true);
+    soft.orient(body.state,{0,18,0},{},130000,1,false);
+    const auto count=native.hands;
+    ++native.frame;soft.refresh_pose(body.state,130055);soft.refresh_pose(body.state,130056);
+    check(native.hands==count+2&&soft.rotations()==1,"only the hands follow between placements once per frame");
+    soft.configure_pose(true,false,true);++native.frame;soft.refresh_pose(body.state,130110);
+    check(native.hands==count+2,"a power gesture owns both hands");
+    soft.configure_pose(true,true,true);++native.frame;soft.refresh_pose(body.state,130500);
+    check(native.hands==count+2&&native.unexpected==0,"no stale IK after an owner gap");
+}
 void double_press(){
     Port p;NeoFlightController c(p);
     check(!c.press(0,true)&&!c.press(100,true)&&!c.flying(),"off ignores presses");
@@ -81,6 +271,26 @@ void body_state(){
     p.state.ragdoll=false;c.press(t+=1000,true);c.press(t+=50,true);p.gravity_answer=SuperJumpSubmission::Unknown;fly(c,t,t+600,{},p);
     check(!c.flying(),"an uncertain gravity restatement ends flight");
 }
+void reticle_hover(){
+    Port p;NeoFlightController c(p);c.set_enabled(true);c.toggle(100);
+    std::uint64_t now=120;fly(c,now,1200,{1,0,false,false,true},p);
+    const auto from=p.at;p.owner=true;const auto before=p.places.size();
+    for(;now<1700;now+=25)c.advance(now,true,{1,0,false,false,true},true);
+    check(c.flying()&&from.y==p.at.y&&p.drives.back().y==0,"flight brakes before a reticle query can drift off target");
+    check(p.places.size()==before,"reticle aim yields coordinate placement before travel checks the frozen flag");
+    c.stop("travel took over");const auto count=p.places.size();c.advance(now,true,{});
+    check(p.places.size()==count&&p.gravity_writes.back(),"travel cannot be snapped back to the pre-teleport goal");
+}
+void floor_clearance(){
+    Port p;NeoFlightController c(p);p.above=1.f;
+    check(!c.carry(0,{0,0,-4})&&!c.flying()&&p.gravity_writes.empty(),"near-floor descent cannot acquire flight or takeoff thrust");
+    p.above=6;check(c.carry(100,{0,0,-4}),"safe landing approach");
+    c.advance(120,true,{});c.advance(370,true,{});p.above=1.8f;p.owner=true;c.advance(371,true,{});
+    check(!c.flying()&&p.places.empty()&&p.gravity_writes.back(),"queued step crossing the floor margin is rejected even between throttled updates");
+    p.above=6;check(c.carry(500,{0,0,-4}),"fresh descent");
+    p.above=.2f;c.advance(501,true,{});
+    check(!c.flying()&&p.places.empty()&&p.gravity_writes.back(),"sudden terrain rise hands back before placement");
+}
 void takeoff_and_landing(){
     Port p;p.above=.3f;NeoFlightController c(p);c.set_enabled(true);
     c.press(0,false);check(c.press(100,true)&&c.flying(),"a double press at jump height flies");
@@ -102,6 +312,25 @@ void takeoff_and_landing(){
     p.throws=false;p.gravity_answer=SuperJumpSubmission::NotSubmitted;c.press(t+=1000,true);check(!c.press(t+=50,true)&&!c.flying(),"refused gravity write does not fly");
     p.gravity_answer=SuperJumpSubmission::Submitted;c.press(t+=1000,true);c.press(t+=50,true);c.set_enabled(false);check(!c.flying()&&p.gravity_writes.back(),"turning flight off lands");
 }
+void ballistic_release(){
+    Port p;p.above=100.f;NeoFlightController c(p);c.set_enabled(true);
+    check(c.carry(0,{4,0,20}),"start running jump");
+    std::uint64_t now=10;fly(c,now,5400,{},p);
+    const auto at=p.at;
+    c.coast();check(c.coasting(),"long hold becomes ballistic on release");
+    fly(c,now,6400,{},p);
+    check(p.drives.back().z>9.8f&&p.drives.back().z<10.5f&&p.at.x>at.x+3.8f,"ascent loses speed naturally and keeps running momentum");
+    fly(c,now,7440,{},p);
+    check(c.coasting()&&std::abs(p.drives.back().z)<.4f&&std::abs(p.at.z-at.z-20.39f)<.5f,"20 m/s launch reaches physical apex");
+    fly(c,now,8200,{},p);
+    check(!c.flying()&&p.drives.back().z< -3.9f&&p.gravity_writes.back(),"hand off after downward motion begins");
+    check(c.carry(now,{0,0,16}),"second jump");
+    fly(c,now,9100,{},p);c.coast();
+    check(c.dash(now)&&c.coasting(),"dash does not turn coast into flight");
+    fly(c,now,9280,{},p);
+    check(p.drives.back().z>13&&p.drives.back().y>25,"dash keeps upward momentum");
+    check(c.gesture_toggle(now)&&c.flying()&&!c.carrying(),"flight can take over before apex");
+}
 void carried(){
     Port p;NeoFlightController c(p);
     check(c.carry(0,{3,0,20})&&c.carrying()&&c.flying(),"a carry starts the mover even with flight switched off");
@@ -121,7 +350,7 @@ void carried(){
 }
 }
 int main(){
-    try{double_press();steering();owner_safety();body_state();takeoff_and_landing();carried();}
+    try{blocked_visual();pose_cadence();hover_landing();ballistic_release();gesture_tests();double_press();steering();owner_safety();body_state();reticle_hover();floor_clearance();takeoff_and_landing();carried();}
     catch(const std::exception& e){std::cerr<<"FAILED: "<<e.what()<<"\n";return 1;}
     std::cout<<checks<<" Neo flight checks passed\n";return 0;
 }

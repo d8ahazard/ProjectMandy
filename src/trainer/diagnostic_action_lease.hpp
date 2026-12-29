@@ -13,7 +13,7 @@ public:
     }
     void grant(std::string_view action,bool accepted,std::uint64_t now){
         if(!enabled_||!accepted)return;
-        const unsigned scope=action=="sandbox.hold"?Hold:(action=="sandbox.blast"||action=="sandbox.slam")?Blast:(action=="player.animal.attack"||action=="player.animal.charge"||action=="tests.animal.native_attack"||action=="tests.animal.native_melee"||action=="tests.animal.native_fire"||action=="tests.animal.native_hold_on"||action=="tests.animal.attack_spawned")?AnimalCombat:(action=="teleport.reticle"||action=="tests.camera.aim")?Reticle:
+        const unsigned scope=action=="sandbox.hold"?Hold:(action=="sandbox.blast"||action=="sandbox.slam")?Blast:(action=="player.animal.attack"||action=="player.animal.charge"||action=="tests.animal.native_attack"||action=="tests.animal.native_melee"||action=="tests.animal.native_fire"||action=="tests.animal.native_hold_on"||action=="tests.animal.attack_spawned")?AnimalCombat:(action=="teleport.reticle"||action=="tests.camera.aim"||action=="sandbox.lightning")?Reticle:
             action=="vehicle.fix"||action=="vehicle.clean"||action=="vehicle.hop"||action=="vehicle.controls.stop"||action=="vehicle.controls.boost"||action=="vehicle.controls.upright"?Vehicle:
             action.starts_with("player.model.0x")||action=="player.model.restore"||action=="player.model.continue"?Model:0;
         if(scope){scope_=scope;started_=now;}

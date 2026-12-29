@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 namespace mandy {
-enum class KeyboardAction : unsigned { Grab, Throw, Pull, Near, Far, Teleport, Dash, Slam, Push, Equip, Charge, Count };
+enum class KeyboardAction : unsigned { Grab, Throw, Pull, Near, Far, Teleport, Dash, Slam, Push, Equip, Charge, Lightning, Count };
 struct KeyboardBindings {
     std::array<std::uint32_t, static_cast<unsigned>(KeyboardAction::Count)> keys{};
     static KeyboardBindings defaults(){
@@ -28,6 +28,7 @@ struct KeyboardBindings {
         set(KeyboardAction::Push,power_binding(PowerBindingId::Push).key);
         set(KeyboardAction::Equip,0x71);
         set(KeyboardAction::Charge,0x7b);
+        set(KeyboardAction::Lightning,power_binding(PowerBindingId::Lightning).key);
         return out;
     }
     std::uint32_t get(KeyboardAction action)const{return keys[static_cast<unsigned>(action)];}
@@ -36,7 +37,7 @@ struct KeyboardBindings {
         case KeyboardAction::Grab:return "grab";case KeyboardAction::Throw:return "throw";case KeyboardAction::Pull:return "pull";
         case KeyboardAction::Near:return "near";case KeyboardAction::Far:return "far";case KeyboardAction::Teleport:return "teleport";
         case KeyboardAction::Dash:return "dash";case KeyboardAction::Slam:return "slam";case KeyboardAction::Push:return "push";
-        case KeyboardAction::Equip:return "equip";case KeyboardAction::Charge:return "charge";default:return {};
+        case KeyboardAction::Equip:return "equip";case KeyboardAction::Charge:return "charge";case KeyboardAction::Lightning:return "lightning";default:return {};
         }
     }
     static std::string_view action_label(KeyboardAction action,bool held){
@@ -52,6 +53,7 @@ struct KeyboardBindings {
         case KeyboardAction::Push:return "Force push";
         case KeyboardAction::Equip:return "Holster powers";
         case KeyboardAction::Charge:return "Animal charge";
+        case KeyboardAction::Lightning:return "Lightning strike";
         default:return {};
         }
     }
@@ -130,14 +132,30 @@ struct KeyboardBindings {
         return true;
     }
     bool load(const std::filesystem::path& path){
-        std::ifstream in(path);if(!in)return false;
+        std::ifstream in(path);
+        return load_stream(in);
+    }
+    bool load_stream(std::istream& in){
+        if(!in)return false;
         auto next=*this;std::string line;
+        // Pre-lightning profiles may already use backslash. Preserve those
+        // assignments and select an unused default only after loading them.
+        auto& lightning=next.keys[static_cast<unsigned>(KeyboardAction::Lightning)];
+        const auto preferred=lightning;
+        lightning=0;
         while(std::getline(in,line)){
             const auto split=line.find('=');if(split==std::string::npos)continue;
             const auto action=action_from_token(std::string_view(line).substr(0,split));if(action==KeyboardAction::Count)continue;
             const auto key=parse_key(std::string_view(line).substr(split+1));if(!key||key_name(key).empty()||reserved(key))continue;
             bool used=false;for(unsigned index=0;index<next.keys.size();++index)if(next.keys[index]==key&&static_cast<KeyboardAction>(index)!=action)used=true;
             if(!used)next.keys[static_cast<unsigned>(action)]=key;
+        }
+        if(!lightning){
+            for(const auto key:{preferred,0xdcu,0xbeu,0xbcu,0xbdu,0xbbu,0xc0u}){
+                bool used=false;
+                for(const auto bound:next.keys)if(bound==key)used=true;
+                if(!used&&!reserved(key)){lightning=key;break;}
+            }
         }
         *this=next;return true;
     }

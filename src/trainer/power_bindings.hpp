@@ -4,7 +4,7 @@
 #include "host_abi.hpp"
 #include <array>
 namespace mandy {
-enum class PowerBindingId {GrabDrop,ThrowPush,Pull,Near,Far,Teleport,Dash,Slam,Push,Jump,Unequip};
+enum class PowerBindingId {GrabDrop,ThrowPush,Pull,Near,Far,Teleport,Dash,Slam,Push,Jump,Unequip,Lightning};
 struct PowerBinding {
     PowerBindingId id;std::uint32_t buttons,key;std::string_view native,extra;
     std::uint32_t idle_label,held_label;
@@ -21,6 +21,7 @@ inline constexpr std::array power_bindings{
     PowerBinding{PowerBindingId::Push,0x410,0xde,"INPUT_FRONTEND_LB","INPUT_FRONTEND_X",0x71e00004,0x71e00004},
     PowerBinding{PowerBindingId::Jump,0x404,0,"INPUT_FRONTEND_LB","INPUT_FRONTEND_ACCEPT",0x71e00010,0x71e00010},
     PowerBinding{PowerBindingId::Unequip,8,0,"INPUT_FRONTEND_CANCEL","",0x71e00008,0x71e00008},
+    PowerBinding{PowerBindingId::Lightning,0x408,0xdc,"INPUT_FRONTEND_LB","INPUT_FRONTEND_CANCEL",0x71e00012,0x71e00012},
 };
 inline constexpr const PowerBinding& power_binding(PowerBindingId id){for(const auto& binding:power_bindings)if(binding.id==id)return binding;return power_bindings[0];}
 inline constexpr bool power_chord(std::uint32_t raw,PowerBindingId id){const auto buttons=power_binding(id).buttons;return (raw&buttons)==buttons;}
@@ -40,6 +41,7 @@ inline constexpr std::string_view power_control_name(PowerBindingId id,bool held
     case PowerBindingId::Push:return "Force push";
     case PowerBindingId::Jump:return "Native jump / supported boost";
     case PowerBindingId::Unequip:return "Holster powers";
+    case PowerBindingId::Lightning:return "Lightning strike";
     }return {};
 }
 inline constexpr std::string_view power_pad_chord(PowerBindingId id){
@@ -50,6 +52,7 @@ inline constexpr std::string_view power_pad_chord(PowerBindingId id){
     case PowerBindingId::Dash:return "LB + RB";case PowerBindingId::Slam:return "RB + X";
     case PowerBindingId::Push:return "LB + X";case PowerBindingId::Jump:return "LB + A";
     case PowerBindingId::Unequip:return "B";
+    case PowerBindingId::Lightning:return "LB + B";
     }return {};
 }
 inline constexpr std::string_view power_keyboard_alias(PowerBindingId id){
@@ -58,7 +61,7 @@ inline constexpr std::string_view power_keyboard_alias(PowerBindingId id){
     case PowerBindingId::Pull:return "N";case PowerBindingId::Near:return "Page Down";
     case PowerBindingId::Far:return "Page Up";case PowerBindingId::Teleport:return "F11";
     case PowerBindingId::Dash:return "Y";case PowerBindingId::Slam:return ";";
-    case PowerBindingId::Push:return "'";default:return {};
+    case PowerBindingId::Push:return "'";case PowerBindingId::Lightning:return "\\";default:return {};
     }
 }
 inline constexpr bool power_context_ready(PowerBindingId id,bool held){

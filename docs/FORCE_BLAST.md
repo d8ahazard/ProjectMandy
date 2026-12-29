@@ -7,12 +7,18 @@ change collision, alter player health/injury flags or take mission ownership.
 
 The equipped ability routes Throw contextually: with a held target it throws that
 target; without a held target it requests a blast. The parent integration owns
-keyboard U / controller X and the direct `sandbox.blast` menu action. Input
+keyboard B or U / controller X and the direct `sandbox.blast` menu action. Input
 callbacks must queue work for the owning script thread, never invoke this port.
 
 ## Limits and eligibility
 
-Default settings are a 60-metre radius, 45-degree half-angle, forward delta velocity 45
+The blast allows up to 650 ms to resolve one target on the original camera
+ray. A confirmed target can be beyond the nearby cone and counts toward the
+same limit of 24. If the ray misses or times out, the nearby blast still runs.
+A visible model needs a loaded physics body to receive force. The distant
+target does not create a second shockwave.
+
+Default settings are a 60-metre radius, 85-degree half-angle, forward delta velocity 45
 and upward lift 10. The cone originates at the captured on-foot player position
 and uses the captured final-rendered camera direction. A 1.5-metre near exclusion
 keeps the player and immediate body space out of the sample. The vector magnitude

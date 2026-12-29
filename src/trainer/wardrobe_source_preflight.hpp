@@ -9,7 +9,7 @@ public:
         :assets_(std::move(assets)),observed_(std::move(observed)),strict_(std::move(strict)),identity_(std::move(identity)){}
     bool begin(CompositionSubject before,std::uint64_t epoch,std::uint64_t now,std::vector<CompositionChoice> choices={},bool host_recovery=false,std::uint64_t replacement_model=0,std::uint64_t replacement_provider=0){
         if(active()||held()||!assets_||!observed_||!strict_||!identity_||!epoch||!before.ped||(before.parts.empty()&&!host_recovery))return false;
-        before_=std::move(before);choices_=std::move(choices);epoch_=epoch;cancelled_=success_=job_finished_=false;verified_=false;stable_=0;next_=now+500;
+        before_=std::move(before);choices_=std::move(choices);epoch_=epoch;cancelled_=success_=job_finished_=false;verified_=false;stable_=0;next_=now+80;
         CompositionPlan plan;plan.before=before_;plan.mandy_identity=!replacement_model;plan.replacement_model=replacement_model;plan.replacement_provider={replacement_provider,0xff030404};
         stage_="preparing-user-provider";message_="Preparing selected-character metadata for the captured clothing choice";
         auto result=CompositionAssetState::Uncertain;try{result=assets_->begin(plan,now);}catch(...){}
@@ -18,7 +18,7 @@ public:
         return active();
     }
     void advance(std::uint64_t now,std::uint64_t epoch){
-        if(!active()||now<next_)return;next_=now+500;
+        if(!active()||now<next_)return;next_=now+80;
         if(epoch!=epoch_){cancel(now);return;}
         if(stage_=="user-provider-job")return; // Original backend owns gameplay cleanup.
         if(stage_=="draining-user-provider"){drain(now);return;}

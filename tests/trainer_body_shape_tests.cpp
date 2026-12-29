@@ -65,7 +65,7 @@ void idle_and_gates(){
     check(s.blocked().empty()&&s.lead()==BodyLead::Lucia,"Lucia is recognised");
     g.subject.reset();g.subject_why="Body shape works on Jason and Lucia (including Lucia as Mandy or Vicki)";s.advance(false,10);
     check(s.blocked()==g.subject_why&&!s.lead(),"another model blocks with the reason");
-    check(!s.set_slider("chest_fat",151)&&!s.set_slider("chest_fat",-101)&&!s.set_slider("size",99)&&!s.set_slider("size",126)&&!s.set_slider("nope",10)&&!s.set_slider("chest_fat",std::nan("")),"slider ranges are enforced");
+    check(!s.set_slider("chest_fat",401)&&!s.set_slider("chest_fat",-101)&&!s.set_slider("size",99)&&!s.set_slider("size",126)&&!s.set_slider("nope",10)&&!s.set_slider("chest_fat",std::nan("")),"slider ranges are enforced");
 }
 
 void pair_and_single_controls(){
@@ -87,7 +87,19 @@ void pair_and_single_controls(){
 
 void caps_and_macros(){
     Game g;const auto ped=g.subject->ped;const auto& fat=control("belly_fat");g.body(ped).values[fat.more]=1.4f;BodyShape s(g.backend());
-    s.set_slider("belly_fat",150);s.advance(false,1);check(near(g.at(ped,fat.more),1.5f),"a control never leaves the game's bounds");
+    s.set_slider("belly_fat",150);s.advance(false,1);check(near(g.at(ped,fat.more),2.9f),"previous 150 remains additive");
+    check(s.set_slider("belly_fat",400),"400 percent available");s.advance(false,2);
+    check(near(g.at(ped,fat.more),4.0f)&&s.peak_control()==4.0,"control capped at 4.0 even over a positive starting value");
+    check(s.reset(false).ok&&near(g.at(ped,fat.more),1.4f)&&!s.holding(),"reset restores pre-ceiling value");
+    check(s.set_slider("all_fat",400)&&s.slider("calf_fat")==400,"macro also accepts the new limit");
+    s.reset(false);
+    auto limited=g.backend();auto write=limited.write;
+    limited.write=[write](auto target,auto id,float expected,float value,float& after){
+        auto result=write(target,id,expected,std::min(value,2.f),after);
+        return result==BodyWrite::Applied&&value>2.f?BodyWrite::NotApplied:result;
+    };
+    BodyShape clamped(limited);clamped.set_slider("belly_fat",400);clamped.advance(false,3);
+    check(clamped.peak_control()==2.0&&clamped.reset(false).ok&&near(g.at(ped,fat.more),1.4f),"intermediate native clamp retains exact reset receipt");
     check(s.set_slider("all_muscle",40)&&s.slider("all_muscle")==40&&s.slider("biceps")==40&&s.slider("chest_fat")==0,"all-muscle moves every muscle control only");
     s.set_slider("biceps",0);check(s.slider("all_muscle")==std::round(40.0*13/14),"the macro shows the rounded average");
 }
@@ -132,6 +144,48 @@ void paused_and_leads(){
     check(s.reset(false).ok&&near(g.at(lucia,c.more),0.25f),"reset restores Mandy's own value, not Lucia's");
     g.subject.reset();g.subject_why="Waiting for the played character";s.set_slider("calf_fat",10);s.advance(false,6);
     check(!s.lead()&&s.blocked()==g.subject_why,"loss of the player is reported");
+}
+
+void swap_rebind(){
+    Game g;BodyShape s(g.backend());auto& b=g.body(g.subject->ped);
+    const auto id=control("calf_fat").more;
+    s.advance(false,0);s.set_slider("calf_fat",30);s.set_slider("size",110);s.advance(false,1);
+    check(s.prepare_swap().ok&&!s.holding()&&near(b.values[id],0.2f)&&near(b.size,0.942f),"release before rebuilding a reused ped");
+    b.values[id]=0.5f;b.size=1.0362f; // incoming defaults equal the old modified values
+    s.advance(true,2);check(!s.holding()&&near(b.values[id],0.5f),"no writes while swapping");
+    s.advance(false,3);check(near(b.values[id],0.8f)&&near(b.size,1.13982f),"new store gets both deltas even when old values coincide");
+    for(int i=0;i<4;++i){
+        check(s.prepare_swap().ok&&near(b.values[id],0.5f)&&near(b.size,1.0362f),"never compound over repeated swaps");
+        s.advance(false,4+i);
+    }
+    g.force=BodyWrite::Stale;
+    check(!s.prepare_swap().ok&&s.holding(),"failed release keeps ownership");
+    g.force.reset();s.advance(false,8);g.force_size=BodyWrite::Refused;
+    check(!s.prepare_swap().ok&&s.holding(),"failed size release keeps ownership");
+    g.force_size.reset();check(s.prepare_swap().ok,"recover after failed release");
+    g.ignore.insert(id);s.advance(false,9);g.ignore.clear();
+    check(near(b.values[id],0.5f)&&s.prepare_swap().ok,"discard previous body's blocked controls");
+    s.advance(false,10);check(near(b.values[id],0.8f),"fresh body retries a previously refused slider");
+    g.subject=BodySubject{0x2000,0xfbf1dae41545b75dull,BodyLead::Jason};
+    const auto writes=g.writes;check(s.prepare_swap().ok&&g.writes==writes,"never write a lost subject");
+    s.advance(false,11);check(s.slider("calf_fat")==0&&!s.holding(),"Jason has separate settings");
+}
+
+void post_swap_settle(){
+    Game g;BodyShape s(g.backend());const auto id=control("calf_fat").more;
+    s.advance(false,1);s.set_slider("calf_fat",25);s.prepare_swap();
+    g.ignore.insert(id);s.advance(false,2);const auto first=g.writes;
+    g.ignore.clear();s.advance(false,2.05);check(g.writes==first,"no retry every tick");
+    s.advance(false,2.16);check(s.holding()&&near(g.at(0x1000,id),0.45f),"transient post-swap refusal recovers automatically");
+    s.prepare_swap();g.ignore.insert(id);s.advance(false,3);const auto second=g.writes;
+    g.ignore.clear();g.body(0x1000).values[id]=0.45f;s.advance(false,3.3);
+    check(s.holding()&&g.writes==second,"late readback never gets the delta twice");
+    check(s.prepare_swap().ok&&near(g.at(0x1000,id),0.2f),"late readback keeps original baseline");
+    g.ignore.insert(id);const auto start=g.writes;for(int i=0;i<20;++i)s.advance(false,4+0.15*i);
+    check(g.writes==start+4&&!s.holding(),"one initial attempt plus three retries maximum");
+    s.prepare_swap();s.advance(false,9);const auto deadline=g.writes;
+    s.advance(false,10.1);check(g.writes==deadline,"no delayed retry past one second");
+    check(s.reset(false).ok&&s.message().empty(),"reset clears old warnings");
 }
 
 void body_size(){
@@ -209,6 +263,7 @@ void trainer_page(){
     s.advance(false,1);t.activate("settings.experimental");
     check(t.blocked(*size).empty(),"qualified, experimental and on Lucia: available");
     check(t.activate("character.body.chest").ok&&find_row(t,"body.slider.breast_size"),"group pages list their controls");
+    check(find_row(t,"body.slider.breast_size")->maximum==400,"menu exposes +400 percent");
     check(t.select("body.slider.breast_size")&&t.adjust(1).ok&&t.number("body.slider.breast_size")==5,"Right moves the slider one step");
     check(t.suffix(*find_row(t,"body.slider.breast_size"))=="+5%","slider shows a signed percent");
     s.advance(false,1.1);check(near(g.at(0x1000,control("breast_size").more),0.25f),"the slider applies to Lucia");
@@ -221,7 +276,7 @@ void trainer_page(){
 }
 }
 int main(){
-    try{idle_and_gates();pair_and_single_controls();caps_and_macros();game_puts_values_back();write_results();paused_and_leads();body_size();native_binding();trainer_page();}
+    try{idle_and_gates();pair_and_single_controls();caps_and_macros();game_puts_values_back();write_results();paused_and_leads();swap_rebind();post_swap_settle();body_size();native_binding();trainer_page();}
     catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<" checks: "<<e.what()<<"\n";return 1;}
     std::cout<<"trainer body shape tests passed: "<<checks<<" checks\n";return 0;
 }

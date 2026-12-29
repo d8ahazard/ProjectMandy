@@ -13,16 +13,20 @@ struct ReplacementProfile {
     std::uint64_t model{};
     std::uint32_t model_name{},outfit{};
     bool valid() const {
+        if(id=="lucia")return label=="Lucia"&&model==0x6b13b6b43f959856ull&&expected_descriptor()==0xe472b6872f6863ddull;
         if((id!="mandy"&&id!="vicki")||label.empty()||label.size()>48||!model||!model_name||!outfit)return false;
         for(const auto c:label)if(static_cast<unsigned char>(c)<32)return false;
         return true;
     }
     std::uint64_t expected_descriptor() const {return (static_cast<std::uint64_t>(model_name)<<32)|outfit;}
 };
+// Manual return only. Never configured as a startup replacement.
+inline ReplacementProfile default_lucia_profile(){return {"lucia","Lucia",0x6b13b6b43f959856ull,0xe472b687u,0x2f6863ddu};}
 inline ReplacementProfile default_mandy_profile(){return {"mandy","Mandy",0x95460bfdb3907738ull,0xd7c0cdffu,0xefe7506bu};}
 // Small build-specific interoperability identifiers, not a recovered catalog.
 inline ReplacementProfile default_vicki_profile(){return {"vicki","Vicki",0x63073d1ee4a0783aull,0x13ee48c8u,0xc9754acfu};}
 inline std::optional<ReplacementProfile> parse_replacement_profile(std::string_view text,std::string_view id,std::uint32_t build){
+    if(id!="mandy"&&id!="vicki")return {};
     try {
         const auto root=json::parse(text);const auto* version=root.get("version");const auto* stamp=root.get("game_build");const auto* profiles=root.get("profiles");
         if(!version||version->number()!=1||!stamp||stamp->number()!=build||!profiles)return {};

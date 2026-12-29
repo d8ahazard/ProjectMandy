@@ -1,28 +1,26 @@
 ![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.4.0
+# ProjectMandy 1.5.0
 
 **Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
 
-[Download the installer or portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.4.0) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+[Download the installer or portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.5.0) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
 
 ## Download and play
 
 1. Install the per-user **MSI**, or extract the **portable ZIP** into a fresh folder. Keep **ProjectMandy_Launcher.exe** beside **Data**. If you have an older shortcut, check that it points to this launcher.
 2. Select your own supported installation. The first setup requires internet for pinned native metadata. Settings and saves stay in %LOCALAPPDATA%\ProjectMandy unless you set PROJECTMANDY_DATA_DIR. Back up your saves before trying experimental features.
-3. Choose **Launch**. Leave the window open while ProjectMandy prepares pipelines and catalogs. Select the player when prompted. **Preload** also prepares the game in the same window.
+3. Choose **Launch**. Leave the window open while ProjectMandy prepares shaders and verifies the bundled catalogs. **Preload** also prepares the game in the same window.
 4. In single-player, open **F4** for the trainer. Use the arrow keys, Enter and Backspace. **F10** opens graphics and control settings.
 
-## What's new in 1.4.0 beta
+## What's new in 1.5.0 beta
 
-- The compatibility runtime now uses [Vodka Continued 1.1.3](https://codefloe.com/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.1.3). ProjectMandy keeps its own launcher and F4 menu. The second trainer is disabled.
-- First startup prepares **all recorded pipelines**. Later starts check the local cache and reuse compatible entries. New areas, a driver update or a change in graphics settings can require more work. A busy first load can take several minutes.
-- The trainer waits for the offline game session before starting its verification timer. This prevents a long shader warmup from using up that timer.
-- Input routing separates menu navigation and powers. F11 handles reticle travel with powers equipped. Ctrl+F11 opens the advisor.
-- **Character → Money → Type custom amount** selects a whole-dollar amount. Enter confirms the amount. You must choose a separate action to change cash or bank balances. Esc cancels.
-- Experimental driving with F4 open, timed weather and story-stat locks have separate safeguards. Automatic weather and stat corrections require a verified mission list, which the public download omits. Leave these options off during missions. Police behavior is unchanged.
+- **F4 → Character behavior** groups Wanted & heat, Police behavior, NPC aggression and Fun presets. Never wanted pairs player suppression with police ignore while keeping NPC dispatch available.
+- **NPC aggression** works on the aimed person or nearest eligible person, everyone nearby, or responders within 35 metres. You can start fights, request stars, or do both. Stop and restore roles ends the action for surviving tracked actors. The game can keep existing incidents, and police may refuse to fight one another.
+- **Wardrobe** supports previews, preset outfits and saved combinations. Clothing, model and vehicle display mappings ship with the package.
+- **Powers** include lightning and updated jump, air dash, flight and contextual controls. F3 shows real and generated frame rates.
 
-Windows x64 with x86-64-v3 CPU features is required. The public build uses translated shaders. Hardware, driver and scene affect frame times. The three included display catalogs contain reviewed names, identifiers, categories and rejection notes. Item availability is checked separately against your installation.
+The experimental runtime is based on Vodka Continued 1.1.3. Use single-player only. Compatibility with every mission, model, controller and graphics driver has not been verified.
 
 ## Screenshots
 
@@ -81,7 +79,7 @@ Read the feature matrix for tested versus experimental behavior. A successful na
 
 ## Menu and controls
 
-**Character · Wardrobe · Weapons & Armor · Vehicles · Teleport · World · Tools.** Ordinary actions are grouped first; diagnostics and research controls stay under Advanced. The native Settings-page experiment has been retired: F4 is the trainer.
+**Character · Wardrobe · Weapons & Armor · Vehicles · Teleport · World · Character behavior · Tools.** Ordinary actions are grouped first; diagnostics and research controls stay under Advanced. The native Settings-page experiment has been retired: F4 is the trainer.
 
 | Key | Action |
 | --- | --- |

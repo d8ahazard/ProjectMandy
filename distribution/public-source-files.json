@@ -1100,6 +1100,10 @@
       "path": "src/trainer/wardrobe_model.hpp"
     },
     {
+      "source": "src/trainer/wardrobe_studio.hpp",
+      "path": "src/trainer/wardrobe_studio.hpp"
+    },
+    {
       "source": "src/trainer/wardrobe_ownership.hpp",
       "path": "src/trainer/wardrobe_ownership.hpp"
     },
@@ -2504,12 +2508,20 @@
       "path": "src/trainer/police_observation.hpp"
     },
     {
+      "source": "src/trainer/police_response.hpp",
+      "path": "src/trainer/police_response.hpp"
+    },
+    {
       "source": "src/trainer/timed_weather.hpp",
       "path": "src/trainer/timed_weather.hpp"
     },
     {
       "source": "tests/police_observation_tests.cpp",
       "path": "tests/police_observation_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_police_response_tests.cpp",
+      "path": "tests/trainer_police_response_tests.cpp"
     },
     {
       "source": "tests/test_qualification_preload_wait.py",
@@ -2602,6 +2614,70 @@
     {
       "source": "tests/trainer_power_contact_tests.cpp",
       "path": "tests/trainer_power_contact_tests.cpp"
+    },
+    {
+      "source": "src/trainer/heat_transfer.hpp",
+      "path": "src/trainer/heat_transfer.hpp"
+    },
+    {
+      "source": "src/trainer/incident_report.hpp",
+      "path": "src/trainer/incident_report.hpp"
+    },
+    {
+      "source": "src/trainer/lightning.hpp",
+      "path": "src/trainer/lightning.hpp"
+    },
+    {
+      "source": "src/trainer/responder_role.hpp",
+      "path": "src/trainer/responder_role.hpp"
+    },
+    {
+      "source": "src/trainer/reticle_cues.hpp",
+      "path": "src/trainer/reticle_cues.hpp"
+    },
+    {
+      "source": "tests/test_catalog_finish_deadline.py",
+      "path": "tests/test_catalog_finish_deadline.py"
+    },
+    {
+      "source": "tests/test_police_study.py",
+      "path": "tests/test_police_study.py"
+    },
+    {
+      "source": "tests/test_save_sources.py",
+      "path": "tests/test_save_sources.py"
+    },
+    {
+      "source": "tests/test_shipped_catalog.py",
+      "path": "tests/test_shipped_catalog.py"
+    },
+    {
+      "source": "tests/trainer_lightning_tests.cpp",
+      "path": "tests/trainer_lightning_tests.cpp"
+    },
+    {
+      "source": "tests/trainer_reticle_cues_tests.cpp",
+      "path": "tests/trainer_reticle_cues_tests.cpp"
+    },
+    {
+      "source": "tools/freeze_display_catalog.py",
+      "path": "tools/freeze_display_catalog.py"
+    },
+    {
+      "source": "tools/lightning_qualification.py",
+      "path": "tools/lightning_qualification.py"
+    },
+    {
+      "source": "tools/police_study.py",
+      "path": "tools/police_study.py"
+    },
+    {
+      "source": "tools/shipped_catalog.py",
+      "path": "tools/shipped_catalog.py"
+    },
+    {
+      "source": "tools/test_pc_start.py",
+      "path": "tools/test_pc_start.py"
     },
     {
       "source": "assets/screenshots/colossus-suit.png",

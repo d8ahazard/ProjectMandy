@@ -17,6 +17,8 @@ import catalog_preparation
 from portable_launch import resolve_shader_policy,shader_policy_warnings,SHADER_POLICIES
 
 BACKEND='larp-v1.1.6'
+# Mirrors the runtime's bounded cold export and indexing window.
+CATALOG_PREPARATION_SECONDS = 1200
 REVISION='c048b3a54c9539a79e781dd6c46a09a08603256f'
 RELEASE_SHA='ac64bea2f372cd341448e34cf246c9b3773b736fe71b84edc25bdbb9a5673d12'
 PREFIXES=('VICTORY_','VIC_','PROJECTMANDY_','PROJECT_MANDY_','LARP_','DARNER_','SHVI_')
@@ -270,6 +272,15 @@ def plan(profile,mode='play',inherited=None,*,catalog_pending=False):
         image=exe.read_bytes()
         required=b'PROJECTMANDY_PREPARE_CONTINUE' if persistent else b'PROJECTMANDY_PRELOAD_CONTINUE'
         if required not in image:raise ValueError('Update ProjectMandy runtime: single-process preparation is not supported by this executable')
+    if mode=='play' and profile.get('display_catalog'):
+        from shipped_catalog import GENERATION
+        if (profile['display_catalog']!=GENERATION or persistent or profile.get('_metadata_preparation') is not None
+                or profile.get('_catalog_preparation') is not None):
+            raise ValueError('Portable catalog version or launch mode differs. Reopen the launcher.')
+        block=profile.get('projectmandy_addon') or {}
+        if block.get('enabled') and block.get('environment',{}).get('PROJECTMANDY_CATALOG_MODE')!='prepared':
+            raise ValueError('Portable trainer is missing its staged catalog')
+        explicit['PROJECTMANDY_SKIP_START']='1'
     if mode=='preload' or continuing_preload:
         explicit['LARP_PRELOAD']='1'
         if reviewed.reports_writer_backlog:explicit['LARP_PRELOAD_FLUSH_S']=str(flush_budget)
@@ -482,6 +493,10 @@ def _start(profile,mode,run_dir):
     prepared=profile.get('_catalog_preparation')
     if mode=='play' and prepared is not None and (profile.get('projectmandy_addon')or{}).get('enabled'):
         profile=stage_prepared_metadata(profile,prepared)
+    shipped=mode=='play' and bool(profile.get('display_catalog'))
+    if shipped and (profile.get('projectmandy_addon') or {}).get('enabled'):
+        from shipped_catalog import preparation
+        prepared=preparation()
     deferred=profile.get('_persistent_preparation') is True
     spec=plan(profile,mode,catalog_pending=deferred);run_dir=private_path(run_dir)
     home_receipt=None
@@ -508,7 +523,9 @@ def _start(profile,mode,run_dir):
             receipt.update(qualification=None,catalog_service=None,catalog_readiness='pending')
         else:
             receipt['qualification']=start_addon_qualification(receipt)
-            receipt['catalog_service']=catalog_preparation.start(receipt,prepared)
+            # The trainer reads its three display files directly. Keep fresh
+            # process qualification, without a discovery or indexing service.
+            receipt['catalog_service']=None if shipped else catalog_preparation.start(receipt,prepared)
         write_json(run_dir/'launch.private.json',receipt)
     except BaseException as error:
         # Preserve the exact handle through a public startup error. The caller
@@ -679,18 +696,43 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
             raise ValueError('Cached catalog validation required discovery; this install-only launch cannot export or restart')
         directory=owned['job'];nonce=owned['nonce'];receipt=owned['receipt']
         preparation_stage(catalog_progress,'catalogs','running','Preparing installed item metadata')
+        # Static archive discovery has completed. Initialize only the local
+        # profile required for live registration. This cannot authorize release.
+        write_json(directory/'initialize.json',dict(schema='ProjectMandy.MetadataPreparation',
+            version=1,pid=receipt['pid'],nonce=nonce,state='initialize'))
         result=read_only_prepare(receipt,directory,nonce,Path(profile['game'])/'game_scarlett_master.exe',
-            run_directory=owned['run'],registration_timeout=1200,emit=catalog_progress,locale=profile.get('catalog_locale','en-US'),
+            run_directory=owned['run'],registration_timeout=CATALOG_PREPARATION_SECONDS,emit=catalog_progress,locale=profile.get('catalog_locale','en-US'),
             catalog_mode=selected.get('catalog_mode','installation'))
         wait_prepared(receipt,directory,nonce)
         publisher.update('mapping','Resolving installed item relationships')
-        owned['continue_deadline']=time.monotonic()+180
+        owned['continue_deadline']=time.monotonic()+CATALOG_PREPARATION_SECONDS
         return result
 
     try:
-        preparation_stage(emit,'files','running','Checking installed catalog generation identity')
+        preparation_stage(emit,'files','running','Checking launch files')
         addon_enabled=isinstance(profile.get('projectmandy_addon'),dict)and profile['projectmandy_addon'].get('enabled')is True
-        if addon_enabled:
+        # A portable starts with a complete display projection already staged.
+        # Neither Launch nor Preload can enter the runtime metadata gate. The
+        # game-only path likewise needs no catalog or idle service.
+        if profile.get('display_catalog') or not addon_enabled:
+            preparation_stage(emit,'files','ready','Portable files verified' if addon_enabled else 'Game settings verified')
+            if preload or preload_only:
+                profile['_persistent_preload']=True
+            preparation_stage(emit,'pipelines','running','Preparing recorded pipelines')
+            child,receipt=start_once(profile)
+            prepared=receipt.get('catalog_preparation')
+            if preload or preload_only:
+                deadline=time.monotonic()+7200
+                while True:
+                    text=log_tail(owned['run']/'stdout.log')+'\n'+log_tail(owned['run']/'stderr.log')
+                    state=progress(text,spec['release'])
+                    if 'pipelines: preload done, continuing in same process'in text and state.get('blobs_not_written')==0:break
+                    if child.poll()is not None:raise RuntimeError('Game exited before persistent pipeline preparation completed; no restart was attempted')
+                    if time.monotonic()>=deadline:raise TimeoutError('Pipeline preparation exceeded its deadline; game was left running')
+                    sleep(1)
+            preparation_stage(emit,'pipelines','ready','Recorded startup in the game window')
+            preparation_stage(emit,'catalogs','ready','Using bundled display tables' if addon_enabled else 'Trainer disabled')
+        else:
             # Metadata bootstrap already owns the post-pipeline rendezvous;
             # combining it with the separate preload continuation is invalid.
             profile.pop('_persistent_preload',None)
@@ -720,8 +762,7 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
             preparation_stage(emit,'pipelines','ready','Recorded pipelines prepared; the same game process continues')
             preparation_stage(catalog_progress,'catalogs','running','Validating cached catalogs'if cached else'Resolving installed catalogs')
             receipt['qualification']=start_addon_qualification(receipt);receipt['qualification_started']=True;record()
-        profile,prepared=(catalog_preparer or catalog_preparation.prepare_profile)(profile,emit=catalog_progress,runtime_prepare=runtime_snapshot)
-        if addon_enabled:
+            profile,prepared=(catalog_preparer or catalog_preparation.prepare_profile)(profile,emit=catalog_progress,runtime_prepare=runtime_snapshot)
             publisher.update('staging','Installing prepared catalog files')
             profile=stage_prepared_metadata(profile,prepared)
             validated=plan(profile,'play');receipt=owned['receipt']
@@ -754,28 +795,10 @@ def session(profile,run_dir,*,preload=False,preload_only=False,emit=print,starte
                 except OSError:pass
             owned['installation']=threading.Thread(target=observe_installation,name='catalog-installation',daemon=True)
             owned['installation'].start()
-        else:
-            # No addon means no catalog authority or input gate is requested.
-            preparation_stage(emit,'files','ready','Installed settings validated')
-            if preload or preload_only:
-                profile['_persistent_preload']=True
-                preparation_stage(emit,'pipelines','running','Preparing recorded pipelines in the game window')
-            else:preparation_stage(emit,'pipelines','ready','Using normal runtime pipeline preparation')
-            start_once(profile)
-            if preload or preload_only:
-                deadline=time.monotonic()+7200
-                while True:
-                    text=log_tail(owned['run']/'stdout.log')+'\n'+log_tail(owned['run']/'stderr.log')
-                    state=progress(text,spec['release'])
-                    if 'pipelines: preload done, continuing in same process'in text and state.get('blobs_not_written')==0:break
-                    if owned['child'].poll()is not None:raise RuntimeError('Game exited before persistent pipeline preparation completed; no restart was attempted')
-                    if time.monotonic()>=deadline:raise TimeoutError('Pipeline preparation exceeded its deadline; game was left running')
-                    sleep(1)
-                preparation_stage(emit,'pipelines','ready','Pipelines prepared; the same game process continues')
-        preparation_stage(emit,'catalogs','ready',catalog_completion_message(prepared))
+            preparation_stage(emit,'catalogs','ready',catalog_completion_message(prepared))
         preparation_stage(emit,'launch','running','Returning to the same game window')
         preparation_stage(emit,'launch','ready','Game is running · preparation did not close or restart it')
-        emit('LARP_PROGRESS F3/F9 performance / F4 trainer / F10 graphics and controls. Select the player and load normally.',flush=True)
+        emit('LARP_PROGRESS F3/F9 performance / F4 trainer / F10 graphics and controls. Startup preparation complete.',flush=True)
     except BaseException as error:
         if publisher is not None:
             try:publisher.update('catalogs',str(error),failed=True)

@@ -22,6 +22,25 @@ CompositionSubject strict(const CompositionSubject&s){auto out=s;for(auto&p:out.
 }
 int main(){try{
  const auto selected=default_mandy_profile();
+ {Assets a;auto owned=subject();auto source=provider(owned);
+  auto retained=owned.parts.back();retained.key=99;retained.category=88;
+  retained.kind=CompositionKind::Unknown;retained.registered=false;owned.parts.push_back(retained);
+  ReplacementSourceReacquisition r(a,[&]{return owned;},[]{return std::optional<CompositionSubject>{};});
+  check(r.begin(selected,source,0),"retained unknown category can bind the outgoing source");
+  check(r.stage_switch(1)==CompositionAssetState::Pending&&!r.staged_subject(),"wait for outgoing task");
+  a.state=CompositionAssetState::Ready;
+  check(r.stage_switch(2)==CompositionAssetState::Ready&&r.staged_subject()&&!r.ready_subject()&&a.held(),"stage incoming without treating outgoing as registered");
+  const auto fresh=strict(owned);
+  check(same_exact_source_snapshot(*r.staged_subject(),fresh),"same actor and full rows survive change of registration");
+  auto changed=fresh;changed.parts.back().source_extra^=1;
+  check(!same_exact_source_snapshot(*r.staged_subject(),changed),"changed source flags refuse the handoff");
+  check(r.release(3)&&!r.staged_subject()&&!r.ready_subject(),"release clears both forms of evidence");}
+ {Assets a;auto owned=subject();auto source=provider(owned);
+  ReplacementSourceReacquisition r(a,[&]{return owned;},[]{return std::optional<CompositionSubject>{};});
+  check(r.begin(selected,source,0),"bind current generation");a.state=CompositionAssetState::Ready;
+  ++owned.ped.hi;
+  check(r.stage_switch(1)==CompositionAssetState::Refused&&!r.staged_subject()&&r.release(2),"no incoming request after player handle changes");}
+
  {Assets a;auto owned=subject(),registered=strict(owned);const auto source=provider(owned);ReplacementSourceReacquisition r(a,[&]{return owned;},[&]{return registered;});
  check(r.begin(selected,source,0)&&a.begins==1&&r.held(),"actor-owned nonresident rows bind one provider request without registration authority");check(r.missing_keys()==std::vector<std::uint32_t>({1,2,3}),"missing exact keys retained for diagnostics");check(r.advance(10)==CompositionAssetState::Pending&&!r.ready_subject(),"pending source does not publish mutation-ready appearance");a.state=CompositionAssetState::Ready;check(r.advance(11)==CompositionAssetState::Ready&&r.ready_subject()&&same_exact_source_snapshot(*r.ready_subject(),owned),"only full strict registered recapture authorizes next preflight");check(r.held()&&a.releases==0,"outgoing lease remains held through incoming work");a.release_ok=false;check(!r.release(12)&&r.held()&&a.begins==1,"failed cleanup retains lease and cannot replay acquisition");a.release_ok=true;check(r.release(13)&&!r.held(),"explicit cleanup acknowledgement releases previous provider");}
  {Assets a;auto owned=subject();const auto source=provider(owned);ReplacementSourceReacquisition r(a,[&]{return owned;},[]{return std::optional<CompositionSubject>{};});r.begin(selected,source,0);a.state=CompositionAssetState::Ready;check(r.advance(1)==CompositionAssetState::Refused&&!r.ready_subject()&&r.held(),"ready provider never substitutes for missing strict registration");check(r.message().find("0x1,0x2,0x3")!=std::string::npos,"exact unresolved keys included instead of generic loading failure");}

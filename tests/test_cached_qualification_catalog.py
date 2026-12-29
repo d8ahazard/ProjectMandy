@@ -70,6 +70,15 @@ class CachedQualificationTests(unittest.TestCase):
         self.assertTrue((self.home/'wardrobe-prepared.json').is_file())
         self.assertFalse(pm_larp_addon.validate_prepared_metadata(profile,self.home,cached.read_json(self.session/'staging-manifest.private.json'))['coverage_complete'])
 
+    def test_external_garments_never_provide_model_authority(self):
+        _,prepared=catalog_preparation.prepare_profile(self.profile)
+        for title,generation in [('0'*64,self.generation),(self.title,'other')]:
+            with self.assertRaisesRegex(ValueError,'identity differs'):
+                pm_larp_addon.prepared_user_models(prepared,title=title,generation=generation)
+        self.assertEqual(pm_larp_addon.prepared_user_models(prepared,title=self.title,generation=self.generation),(None,None))
+        with self.assertRaisesRegex(ValueError,'identity differs'):
+            pm_larp_addon.prepared_user_models(dict(prepared,external_manifest=None),title=self.title,generation=self.generation)
+
     def test_prewarm_launch_joins_cached_generation_without_readers_or_runtime(self):
         with patch('installation_catalog.prepare_installation',side_effect=AssertionError('No archive/runtime preparation allowed')):
             profile,first=catalog_preparation.prepare_profile(self.profile)

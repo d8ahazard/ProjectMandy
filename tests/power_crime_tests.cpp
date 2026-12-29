@@ -34,10 +34,24 @@ struct Port final:NativePort {
     }
 };
 void policy_and_readback(){
+    {
+        Port p;PowerCrime c(p,[]{return PowerCrimeProfile{7,true,false};});
+        check(!c.effect(1,0)&&!c.effect(1,500)&&!p.requests,"single use and duplicate do not add stars");
+        check(c.effect(2,1100)&&p.target==1,"second independent use adds one");
+        for(auto t:{1200,1300,1400})c.advance(t);
+        check(!c.effect(3,2000)&&!c.effect(4,13099)&&!c.effect(5,13100),"cooldown does not bank uses");
+        check(c.effect(6,13500)&&p.target==2,"next pair adds just one");
+        for(auto t:{13600,13700,13800})c.advance(t);
+        check(!c.effect(7,26000)&&!c.effect(8,56001),"unpaired use fades");
+        ++p.actor.hi;check(!c.effect(9,56100),"actor swap resets");
+        check(c.request_level(1,0,56500),"explicit clear");
+        for(auto t:{56600,56700,56800})c.advance(t);
+        check(!c.effect(10,57000)&&!p.wanted,"clear resets stored suspicion");
+    }
     for(auto count:{1u,4u,10u,1000000u}){
         Port p;PowerCrimeProfile q{7,true,false};PowerCrime c(p,[&]{return q;});
         check(c.submit(1,count,0)&&c.active()&&!c.verified(),"pulse submits once and awaits later readback");
-        check(p.target==(count>=10?4u:count>=4?3u:2u),"bounded target count severity policy");
+        check(p.target==1,"crowd size cannot increase severity");
         c.advance(100);c.advance(200);check(!c.verified(),"two readings cannot claim confirmation");c.advance(300);
         check(c.verified()&&!c.active()&&p.requests==1,"three agreeing readings confirm engine wanted, one mutation");
         check(!c.submit(1,count,400)&&p.requests==1,"same pulse never repeats request");

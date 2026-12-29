@@ -38,6 +38,11 @@ struct Fake:NativePort{
         if(name=="IS_ENTITY_A_MISSION_ENTITY")return {id==3};
         if(name=="GET_VEHICLE_PED_IS_USING")return (id==2||id==3)?Slots{900,999}:Slots{};
         if(name=="GET_DRIVER_OF_VEHICLE")return {seat_change&&++driver_reads>1?3ull:2ull,999};
+        if(name=="GET_MELEE_TARGET_FOR_PED")return id==2?Slots{1,999}:Slots{};
+        if(name=="HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY"){
+            expect(args.size()==6&&args[3]==999&&args[2]!=id&&!args[4]&&!args[5],"directional pair selectors");
+            return {id==1&&args[2]==2};
+        }
         if(name=="IS_PED_SHOOTING")return {id==2};
         if(name=="_0xC6083B9EAAA46238"){
             expect(args.size()==4&&!args[2]&&!args[3],"fixed incident selectors");
@@ -76,6 +81,8 @@ void run(){
     expect(actors[2].get("mission")->boolean(),"mark script entity");
     expect(actors[2].get("vehicle")->get("driver")->text()=="2:999","passenger distinct from driver");
     expect(std::get<json::Value::Array>(actors[1].get("aim_candidates")->data).at(0).text()=="1:999","directed pair");
+    expect(actors[1].get("melee_target")->text()=="1:999"&&actors[1].get("damage_to_player")->boolean()&&
+        !actors[1].get("damage_from_player")->boolean(),"keep both damage directions separate");
     now-=249;expect(!capture()&&json::dump(study.snapshot())=="null","throttled, no stale reply");
     port.too_large=true;expect(!capture(),"reject width");port.too_large=false;
     port.changed=true;expect(!capture(),"generation changed");port.changed=false;

@@ -63,7 +63,7 @@ private:
 // script threads; no native calls, file access or Trainer state live here.
 class SandboxHotkeys {
 public:
-    enum Command:unsigned {None,HoldRelease,Throw,PullNear,ArmToggle,Disarm,Dash,ReticleTeleport,ForceSlam,ForcePush,NativeJump,ToggleArmed=ArmToggle};
+    enum Command:unsigned {None,HoldRelease,Throw,PullNear,ArmToggle,Disarm,Dash,ReticleTeleport,ForceSlam,ForcePush,NativeJump,Lightning,ToggleArmed=ArmToggle};
     static constexpr std::uint32_t mode_key=0x71; // F2; F6 belongs to mouse capture.
     void set_keyboard_bindings(const KeyboardBindings& bindings){std::lock_guard lock(mutex_);keyboard_keys_=bindings;}
     // U is unbound in the supported runtime keyboard/pad maps. T reaches the
@@ -77,6 +77,14 @@ public:
     }
     bool armed()const{std::lock_guard lock(mutex_);return armed_;}
     void native_jump_enabled(bool enabled){std::lock_guard lock(mutex_);native_jump_enabled_=enabled;}
+    void lightning_enabled(bool enabled){
+        std::lock_guard lock(mutex_);lightning_enabled_=enabled;
+        if(!enabled){holster_pending_.fill(false);lightning_chord_.fill(false);}
+    }
+    bool lightning_chord_active()const{
+        std::lock_guard lock(mutex_);
+        return std::any_of(lightning_chord_.begin(),lightning_chord_.end(),[](bool down){return down;});
+    }
     bool set_armed(bool value){
         std::lock_guard lock(mutex_);if(value&&!enabled_)return false;
         armed_=value;quarantine_actions();pending_=None;return true;
@@ -94,10 +102,18 @@ public:
             if(!(before&bit)&&!(blocked_keys_&bit)){toggle();owned_keys_|=bit;}
             return true;
         }
+        // Q also belongs to the runtime's right bumper. Observe its edge
+        // without claiming it, then dispatch just one command on B down.
+        if(bit==KeyCover)return false;
         if(!armed_)return owned;
         owned_keys_|=bit;
         if(!(before&bit)&&!(blocked_keys_&bit)){
             if(bit==KeyGrab)queue(HoldRelease);else if(bit==KeyThrow)queue(Throw);else if(bit==KeyPull)queue(PullNear);else if(bit==KeyDash)queue(Dash);else if(bit==KeyTeleport)queue(ReticleTeleport);else if(bit==KeySlam)queue(ForceSlam);else if(bit==KeyPush)queue(ForcePush);
+            else if(bit==KeyLightning)queue(Lightning);
+            else if(bit==KeyBlast){
+                const bool slam=(keys_&~blocked_keys_&KeyCover)&&keyboard_keys_.get(KeyboardAction::Slam)==power_binding(PowerBindingId::Slam).key;
+                queue(slam?ForceSlam:ForcePush);
+            }
         }
         return true;
     }
@@ -112,7 +128,7 @@ public:
     float distance_axis()const{
         std::lock_guard lock(mutex_);if(!enabled_||!allowed_||!armed_)return 0;
         const auto keys=keys_&~blocked_keys_;int value=int((keys&KeyFar)!=0)-int((keys&KeyNear)!=0);
-        for(std::size_t i=0;i<4;++i){const auto buttons=raw_pads_[i]&~blocked_pads_[i];if(power_chord(buttons,PowerBindingId::Pull)||power_chord(buttons,PowerBindingId::Teleport)||power_chord(buttons,PowerBindingId::Slam)||power_chord(buttons,PowerBindingId::Push)||power_chord(buttons,PowerBindingId::Jump))continue;value+=int((buttons&PadRB)!=0)-int((buttons&PadLB)!=0);}
+        for(std::size_t i=0;i<4;++i){const auto buttons=raw_pads_[i]&~blocked_pads_[i];if(lightning_chord_[i]||power_chord(buttons,PowerBindingId::Pull)||power_chord(buttons,PowerBindingId::Teleport)||power_chord(buttons,PowerBindingId::Slam)||power_chord(buttons,PowerBindingId::Push)||power_chord(buttons,PowerBindingId::Jump))continue;value+=int((buttons&PadRB)!=0)-int((buttons&PadLB)!=0);}
         return float(std::clamp(value,-1,1));
     }
     // Physical pad buttons as last delivered, including keys the runtime maps
@@ -126,10 +142,13 @@ public:
     }
     void clear(){std::lock_guard lock(mutex_);armed_=false;drain();}
 private:
-    static constexpr unsigned KeyGrab=1,KeyThrow=2,KeyPull=4,KeyFar=8,KeyNear=16,KeyMode=32,KeyPause=64,KeyDash=128,KeyTeleport=256,KeySlam=512,KeyPush=1024;
+    static constexpr unsigned KeyGrab=1,KeyThrow=2,KeyPull=4,KeyFar=8,KeyNear=16,KeyMode=32,KeyPause=64,KeyDash=128,KeyTeleport=256,KeySlam=512,KeyPush=1024,KeyBlast=2048,KeyCover=4096,KeyLightning=8192;
     static constexpr std::uint32_t Chord=PadLS|PadRS,Actions=PadB|PadX|PadY|PadLB|PadRB;
     static_assert(power_binding(PowerBindingId::GrabDrop).buttons==PadY&&power_binding(PowerBindingId::ThrowPush).buttons==PadX&&power_binding(PowerBindingId::Pull).buttons==(PadRB|PadY));
     static_assert(power_binding(PowerBindingId::Near).buttons==PadLB&&power_binding(PowerBindingId::Far).buttons==PadRB&&power_binding(PowerBindingId::Unequip).buttons==PadB);
+    static_assert(power_binding(PowerBindingId::Lightning).buttons==(PadLB|PadB));
+    bool lightning_enabled_{};
+    std::array<bool,4> holster_pending_{},lightning_chord_{};
     KeyboardBindings keyboard_keys_{KeyboardBindings::defaults()};
     mutable std::mutex mutex_;
     bool enabled_{true},allowed_{true},armed_{},native_jump_enabled_{};unsigned keys_{},blocked_keys_{},owned_keys_{},pending_{};std::size_t pending_pad_{4};
@@ -141,6 +160,17 @@ private:
         if(const auto bit=match(KeyboardAction::Teleport,KeyTeleport))return bit;if(const auto bit=match(KeyboardAction::Far,KeyFar))return bit;
         if(const auto bit=match(KeyboardAction::Near,KeyNear))return bit;if(const auto bit=match(KeyboardAction::Slam,KeySlam))return bit;
         if(const auto bit=match(KeyboardAction::Push,KeyPush))return bit;if(const auto bit=match(KeyboardAction::Equip,KeyMode))return bit;
+        if(const auto bit=match(KeyboardAction::Lightning,KeyLightning))return bit;
+        // Keep the original push key and physical B independent on key-up.
+        // Any explicit B binding (including animal charge) takes precedence.
+        if(key=='B'&&keyboard_keys_.get(KeyboardAction::Push)==power_binding(PowerBindingId::Push).key){
+            for(const auto bound:keyboard_keys_.keys)if(bound==key)return 0;
+            return KeyBlast;
+        }
+        if(key=='Q'){
+            for(const auto bound:keyboard_keys_.keys)if(bound==key)return 0;
+            return KeyCover;
+        }
         if(key==0x1b)return KeyPause;return 0;
     }
     bool native_jump_chord(std::uint32_t raw)const{return native_jump_enabled_&&(raw&(Actions|PadA))==power_binding(PowerBindingId::Jump).buttons;}
@@ -161,9 +191,9 @@ private:
         if(pending_!=None&&(pending_!=constituent||pending_pad_!=source_pad))return false;
         pending_=command;pending_pad_=source_pad;return true;
     }
-    void quarantine_actions(){blocked_keys_|=keys_&~KeyMode;for(std::size_t i=0;i<4;++i)blocked_pads_[i]|=raw_pads_[i]&Actions;}
+    void quarantine_actions(){holster_pending_.fill(false);lightning_chord_.fill(false);blocked_keys_|=keys_&~KeyMode;for(std::size_t i=0;i<4;++i)blocked_pads_[i]|=raw_pads_[i]&Actions;}
     void toggle(){armed_=!armed_;quarantine_actions();pending_=ArmToggle;}
-    void drain(){pending_=None;blocked_keys_|=keys_;for(std::size_t i=0;i<4;++i)blocked_pads_[i]|=raw_pads_[i];}
+    void drain(){holster_pending_.fill(false);lightning_chord_.fill(false);pending_=None;blocked_keys_|=keys_;for(std::size_t i=0;i<4;++i)blocked_pads_[i]|=raw_pads_[i];}
     PadButtons pads_locked(const PadButtons& raw,bool allowed){
         const auto before=raw_pads_;raw_pads_=raw;PadButtons masks{};
         for(std::size_t i=0;i<4;++i){blocked_pads_[i]&=raw[i];owned_pads_[i]&=raw[i];if(!(raw[i]&Chord))chord_latched_[i]=false;if(!(raw[i]&(PadLB|PadRB)))dash_latched_[i]=false;if(!(raw[i]&(PadRB|PadX)))slam_latched_[i]=false;if(!(raw[i]&(PadRB|PadY)))pull_latched_[i]=false;}
@@ -192,7 +222,19 @@ private:
             if(!power_chord(raw[i],PowerBindingId::Jump))jump_latched_[i]=false;
             if(armed_){
                 const auto pressed=raw[i]&~before[i]&~blocked_pads_[i];
-                if(pressed&PadB){armed_=false;quarantine_actions();pending_=Disarm;}
+                // The first down edge can be B or LB. Defer solo B until its
+                // release so an overlapping chord never holsters the powers.
+                constexpr auto strike=power_binding(PowerBindingId::Lightning).buttons;
+                if(!(raw[i]&strike))lightning_chord_[i]=false;
+                if(lightning_enabled_&&(pressed&PadB))holster_pending_[i]=true;
+                if(holster_pending_[i]&&(raw[i]&PadB)&&(raw[i]&PadLB)){
+                    holster_pending_[i]=false;lightning_chord_[i]=true;
+                    if(!(blocked_pads_[i]&strike)&&(raw[i]&Actions)==strike)queue(Lightning,i);
+                }
+                else if((holster_pending_[i]&&!(raw[i]&PadB))||(!lightning_enabled_&&(pressed&PadB))){
+                    armed_=false;quarantine_actions();pending_=Disarm;
+                }
+                else if(lightning_chord_[i]&&(raw[i]&PadB)){/* consume residual B */}
                 else if(power_chord(raw[i],PowerBindingId::Teleport)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Teleport).buttons)&&!teleport_latched_[i]){teleport_latched_[i]=queue_teleport(i);}
                 else if(power_chord(raw[i],PowerBindingId::Pull)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Pull).buttons)){if(!pull_latched_[i])pull_latched_[i]=queue_upgrade(PullNear,HoldRelease,i);}
                 else if(power_chord(raw[i],PowerBindingId::Slam)&&!(blocked_pads_[i]&power_binding(PowerBindingId::Slam).buttons)){if(!slam_latched_[i])slam_latched_[i]=queue_slam(i);}
@@ -224,6 +266,7 @@ public:
     virtual std::optional<SandboxSubject> current()=0;
     virtual std::optional<SandboxSubject> inspect(Entity)=0;
     virtual std::optional<SandboxSubject> target()=0;
+    virtual std::optional<SandboxSubject> power_target(){return target();}
     virtual bool target_pending()const{return false;}
     virtual void cancel_target(){}
     // Only drain a previously cancelled asynchronous probe. Idle adapters do no work.
@@ -360,7 +403,7 @@ private:
             if(now<start_not_before_)return;
             if(pending_target_){
                 if(!pending_target_result_){
-                    const auto target=port_.target();
+                    const auto target=port_.power_target();
                     if(!target&&port_.target_pending())return;
                     if(!target){const auto expected_actor=pending_actor_;pending_mode_=Mode::Off;pending_actor_.reset();pending_target_=false;begin_ready(requested,now,{},true,expected_actor);return;}
                     pending_target_result_=*target;
@@ -514,7 +557,7 @@ private:
     }
     SandboxResult begin_ready(Mode mode,std::uint64_t now,std::optional<SandboxSubject> prepared_target={},bool target_prepared=false,std::optional<SandboxSubject> expected_actor={}){
         const bool camera=mode==Mode::FreeCamera,target=mode==Mode::Telekinesis;
-        const auto current=port_.current(),subject=target?(target_prepared?prepared_target:port_.target()):current;
+        const auto current=port_.current(),subject=target?(target_prepared?prepared_target:port_.power_target()):current;
         const auto view=port_.gameplay_view();
         if(expected_actor&&(!current||!same_subject(*current,*expected_actor))){port_.cancel_target();return result(false,"Player changed as the aim result completed; no target acquired");}
         if(target&&!subject){

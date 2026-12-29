@@ -105,11 +105,13 @@ def _write(path, value):
 
 
 def classify(path, default='unknown'):
-    text = str(path).replace('\\', '/').casefold()
-    for kind, words in (('vodka', ('vodka',)), ('darner', ('darner',)), ('victory', ('victory', 'foxhound')),
-                        ('projectmandy', ('projectmandy',)), ('larp', ('larp',))):
-        if any(word in text for word in words):
-            return kind
+    # A LARP install may sit under a ProjectMandy backups folder.
+    # The nearest recognizable folder identifies the runtime.
+    for part in reversed(str(path).replace('\\', '/').casefold().split('/')):
+        for kind, words in (('vodka', ('vodka',)), ('darner', ('darner',)), ('victory', ('victory', 'foxhound')),
+                            ('projectmandy', ('projectmandy',)), ('larp', ('larp',))):
+            if any(word in part for word in words):
+                return kind
     return default
 
 

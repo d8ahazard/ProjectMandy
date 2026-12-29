@@ -45,6 +45,15 @@ public:
         desired_=std::move(desired);revision_=next;accepted_epoch_=committed_epoch_=epoch;request_pending_=false;enabled_=enable||enabled_;suspended_=false;verified_=true;attempts_=0;next_poll_=now+500;candidate_=0;candidate_since_=0;stable_match_since_=now;window_since_=now;
         controller_.reset();stage_=enabled_?"watching":"off";message_="Explicit chosen replacement core and clothes recorded; streamed outfits cannot update this intent";return true;
     }
+    void timeout(std::uint64_t now){
+        // Preserve the preference. A new explicit choice can resume it, but
+        // a stalled restoration cannot reacquire on its own after cleanup.
+        suspended_=true;verified_=false;
+        if(controller_&&controller_owned())controller_->cancel();
+        if(provider_waiting_||provider_stopping_)stop_provider("Restoration timed out",now);
+        stage_=held()?"draining":"suspended";
+        message_="Automatic outfit restoration timed out. Select a look to resume";
+    }
     void disable(){enabled_=false;suspended_=true;verified_=false;if(controller_&&controller_owned())controller_->cancel();if(provider_waiting_||provider_stopping_)stop_provider("Persistence disabled during source preparation",last_now_);stage_=held()?"draining":"off";message_="Appearance persistence disabled; outstanding native ownership still drains normally";}
     bool recover(std::uint64_t now){return controller_&&!controller_->active()&&controller_->recovery_pending()&&controller_->recover(now);}
     void yield_to_travel(std::uint64_t now){if(controller_&&controller_owned())controller_->cancel();if(provider_waiting_||provider_stopping_)stop_provider("Travel cancelled source preparation",now);retry_after_=now+5000;message_="Travel waits for existing appearance ownership to drain; no relocation may start yet";}
@@ -104,6 +113,21 @@ public:
         replacement_model_=model;replacement_provider_=provider;replacement_source_=std::move(source);
     }
     bool selected_role(const CompositionSubject& subject)const{return same_role(subject);}
+    // A clothing-only edit may use the live story outfit even when it has
+    // replaced the selected costume. Never treat it as a verified replacement.
+    bool wardrobe_identity(const CompositionSubject& live)const{
+        if(!live.ped||!live.process_token||live.persona!=0xd058819f||live.parts.empty()||live.parts.size()>128||
+           !pm::appearance::replacement_identity::player_model(live.model))return false;
+        if(replacement_model_&&matches_selected_core(live))return true;
+        if(live.model!=0x6b13b6b43f959856ull&&live.model!=0x95460bfdb3907738ull)return false;
+        const auto marker=[&](std::uint32_t key){
+            return std::count_if(live.parts.begin(),live.parts.end(),[&](const auto& p){
+                return (p.registered||p.owned_definition_observed)&&p.key==key&&p.state==0x44e21c90&&p.kind!=CompositionKind::Clothing;
+            })==1;
+        };
+        return (marker(0xda41b1ae)&&marker(0x806b7d17)&&marker(0x2d338191))||
+               (marker(0x144e6ee3)&&marker(0x492eee75)&&marker(0x07d27af3));
+    }
     bool matches_selected_core(const CompositionSubject& subject)const{
         if(!replacement_model_)return core(subject);if(subject.persona!=0xd058819f||!pm::appearance::replacement_identity::player_model(subject.model))return false;
         std::vector<CompositionRow> actual,source;std::map<std::uint32_t,CompositionKind> kinds;

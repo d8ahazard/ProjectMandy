@@ -40,7 +40,7 @@ public:
     static constexpr std::uint32_t collision_mask(){return 0xffffff7fu;}
     static constexpr float aperture(){return .016f;}
     static constexpr std::uint64_t cache_lifetime(){return 180;}
-    explicit CameraTargetProbe(NativePort& port,bool wide=false,bool surface=false):port_(port),wide_(wide),surface_(surface){}
+    explicit CameraTargetProbe(NativePort& port,bool wide=false,bool surface=false,bool recover_range=false):port_(port),wide_(wide),surface_(surface),recover_range_(recover_range){}
     bool pending()const{return flight_&&!flight_->discard;}
     bool draining()const{return flight_&&flight_->discard;}
     bool transport_uncertain()const{return blocked_;}
@@ -49,17 +49,17 @@ public:
     const CameraProbeSnapshot& last_result()const noexcept{return last_;}
     // Center-ray solid-world selection accepts anonymous static geometry. It
     // never borrows the entity/aperture cache used for manipulation targeting.
-    std::optional<CameraSurfaceHit> select_surface(const CameraProbeFrame& frame,std::uint64_t now){
+    std::optional<CameraSurfaceHit> select_surface(const CameraProbeFrame& frame,std::uint64_t now,float maximum_span=range()){
         if(!surface_||blocked_||!valid(frame))return {};
         if(flight_&&flight_->discard)return {};
-        if(!flight_){sequence_deadline_=now+4000;next_ray_=sequence_preferred_=0;start_ray(frame,now);return {};}
+        if(!flight_){sequence_deadline_=now+4000;next_ray_=sequence_preferred_=next_prefix_=0;start_ray(frame,now,maximum_span);return {};}
         if(now>=flight_->deadline||!same_view(frame,flight_->frame)){last_.rejection=now>=flight_->deadline?"query-deadline":"view-changed";cancel();message_="Reticle surface query cancelled after its deadline or aim/player change";return {};}
         if(!flight_->terminal)return {};
-        const auto request=flight_->frame;const auto result=*flight_->terminal;flight_.reset();
+        const auto request=flight_->frame;const auto to=flight_->to;const auto result=*flight_->terminal;flight_.reset();
         if(!result.guarded){last_.rejection="output-contract-violated";message_="Surface query output contract was violated";return {};}
         if(result.status!=2){last_.rejection="invalid-handle";message_="Surface query handle expired before completion";return {};}
-        if(result.hit!=1){last_.rejection="no-hit";message_="No collision hit on this ray; distant visible scenery may not have resident collision";return {};}
-        if(!point_on_ray(result.point,request)){last_.rejection=finite(result.point)?"hit-outside-original-ray":"nonfinite-hit-point";message_="Surface hit is outside the submitted ray";return {};}
+        if(result.hit!=1){if(retry_prefix(request,now))return {};last_.rejection="no-hit";message_="No collision hit on this ray; distant visible scenery may not have resident collision";return {};}
+        if(!point_on_ray(result.point,request)||!within_span(result.point,request.origin,to)){last_.rejection=finite(result.point)?"hit-outside-original-ray":"nonfinite-hit-point";message_="Surface hit is outside the submitted ray";return {};}
         if(!point_in_aperture(result.point,frame)){last_.rejection="aim-moved-off-hit";message_="Current aim no longer covers the completed surface hit";return {};}
         if(!finite(result.normal)||std::abs(length2(result.normal)-1.f)>.05f){last_.rejection="invalid-surface-normal";message_="Surface normal is unavailable or invalid";return {};}
         last_.rejection.clear();++completed_generation_;message_="Solid surface observed at the reticle";return CameraSurfaceHit{result.point,result.normal,result.entity};
@@ -130,6 +130,17 @@ public:
         last_.rejection="ineligible-entity";message_=std::move(reason);
         if(!flight_)continue_aperture(frame,now);
     }
+    // Inspect the completed centre ray before select() can replace it with
+    // an aperture ray. Never poll, submit or consume a native handle here.
+    const CameraProbeSnapshot* preview_center(const CameraProbeFrame& frame,std::uint64_t now)const{
+        if(!pending()||!flight_->terminal||flight_->segment||flight_->ray||now>=flight_->deadline||
+           blocked_||!valid(frame))return nullptr;
+        const auto& from=flight_->frame;
+        if(frame.process!=from.process||frame.model!=from.model||frame.actor.lo!=from.actor.lo||frame.actor.hi!=from.actor.hi)return nullptr;
+        const auto& r=*flight_->terminal;
+        if(r.hit&&(!point_on_ray(r.point,from)||!within_span(r.point,from.origin,flight_->to)))return nullptr;
+        return &last_;
+    }
     std::optional<Entity> select(const CameraProbeFrame& frame,std::uint64_t now){
         if(blocked_){message_="Camera probe output/submission was uncertain; this session cannot submit another probe";return {};}
         if(flight_&&flight_->discard){message_="Previous camera probe is draining; try again after it finishes";return {};}
@@ -139,7 +150,7 @@ public:
         if(!flight_){
             if(cached_&&now<refresh_at_)return recent();
             if(!cached_&&now<retry_at_&&cache_view(frame,sequence_frame_))return {};
-            sequence_frame_=frame;sequence_preferred_=cached_?cached_->ray:0;next_ray_=0;sequence_deadline_=now+2000;start_ray(frame,now);return recent();
+            sequence_frame_=frame;sequence_preferred_=cached_?cached_->ray:0;next_ray_=next_prefix_=0;sequence_deadline_=now+2000;start_ray(frame,now);return recent();
         }
         if(now>=flight_->deadline||!same_view(frame,flight_->frame)){
             last_.rejection=now>=flight_->deadline?"query-deadline":"view-changed";cancel();message_="Camera/player changed or probe timed out; pending result will be discarded";return {};
@@ -148,8 +159,8 @@ public:
         const auto result=flight_->terminal;
         const auto request=*flight_;flight_.reset();cached_.reset();retry_at_=now+80;
         if(result->status!=2){last_.rejection="invalid-handle";message_="Camera probe handle became invalid";return {};}
-        if(result->hit!=1){last_.rejection="no-hit";message_="Camera ray did not hit collision geometry";continue_aperture(frame,now);return {};}
-        if(!point_on_ray(result->point,request.frame)){last_.rejection=finite(result->point)?"hit-outside-original-ray":"nonfinite-hit-point";message_="Camera probe returned a hit outside its original ray";return {};}
+        if(result->hit!=1){if(!request.ray&&retry_prefix(request.frame,now))return {};last_.rejection="no-hit";message_="Camera ray did not hit collision geometry";continue_aperture(frame,now);return {};}
+        if(!point_on_ray(result->point,request.frame)||!within_span(result->point,request.from,request.to)){last_.rejection=finite(result->point)?"hit-outside-original-ray":"nonfinite-hit-point";message_="Camera probe returned a hit outside its original ray";return {};}
         if(!point_in_aperture(result->point,frame)){last_.rejection="aim-moved-off-hit";message_="Aim moved off the completed hit; acquiring the current view";retry_at_=0;return {};}
         if(!result->entity){last_.rejection="world-geometry-without-entity";message_="Camera ray hit world geometry without a manipulable entity";continue_aperture(frame,now);return {};}
         last_.rejection.clear();cached_=Cached{result->entity,frame,now+cache_lifetime(),request.ray};refresh_at_=now+80;++completed_generation_;
@@ -165,7 +176,7 @@ private:
     struct Flight {CameraProbeFrame frame;std::uint32_t handle;std::uint64_t deadline;bool discard;unsigned ray;std::optional<Result> terminal;bool poll_uncertain{};std::string discard_reason;bool segment{};Vec3 from{},to{};};
     struct Cached {Entity entity;CameraProbeFrame frame;std::uint64_t until;unsigned ray;};
     std::optional<Cached> cached_;std::uint64_t refresh_at_{},retry_at_{},completed_generation_{},rays_started_{},results_polled_{},cache_hits_{},invalid_handles_{};
-    NativePort& port_;CameraProbeSnapshot last_{};std::optional<Flight> flight_;bool blocked_{},wide_{},surface_{},read_not_submitted_{};std::string message_;
+    NativePort& port_;CameraProbeSnapshot last_{};std::optional<Flight> flight_;bool blocked_{},wide_{},surface_{},recover_range_{},read_not_submitted_{};unsigned next_prefix_{};std::string message_;
     CameraProbeFrame sequence_frame_{};unsigned next_ray_{},sequence_preferred_{};std::uint64_t sequence_deadline_{};
     void discard_terminal(){
         if(!flight_||!flight_->discard||!flight_->terminal)return;
@@ -175,7 +186,22 @@ private:
     void continue_aperture(const CameraProbeFrame& frame,std::uint64_t now){
         if(wide_&&next_ray_<5&&now<sequence_deadline_&&same_view(frame,sequence_frame_))start_ray(sequence_frame_,now);
     }
-    void start_ray(CameraProbeFrame frame,std::uint64_t now){
+    // A very long ray can miss in resident physics. Confirm shorter
+    // spans from the same camera, only after a definite centre-ray miss.
+    // Never jump past an obstruction, use stale points or fire on uncertainty.
+    bool retry_prefix(const CameraProbeFrame& frame,std::uint64_t now){
+        static constexpr float prefixes[]{512.f,4096.f,32768.f};
+        if(!recover_range_||now>=sequence_deadline_||next_prefix_>=3)return false;
+        const auto distance=prefixes[next_prefix_++];
+        if(distance>=ray_distance(frame))return false;
+        const Vec3 end{frame.origin.x+frame.direction.x*distance,frame.origin.y+frame.direction.y*distance,frame.origin.z+frame.direction.z*distance};
+        start_query(frame,frame.origin,end,now,0,false);
+        return true;
+    }
+    static bool within_span(Vec3 point,Vec3 from,Vec3 to){
+        return std::sqrt(distance2(point,from))<=std::sqrt(distance2(to,from))+.1f;
+    }
+    void start_ray(CameraProbeFrame frame,std::uint64_t now,float maximum_span=range()){
         const unsigned index=next_ray_++;
         // Refresh the winning visible ray first. A center-wall hit must not
         // flicker an independently visible off-center target out of selection.
@@ -188,7 +214,7 @@ private:
             frame.direction={frame.direction.x+side.x*aperture()*sign,frame.direction.y+side.y*aperture()*sign,frame.direction.z+side.z*aperture()*sign};
             const float length=std::sqrt(length2(frame.direction));frame.direction={frame.direction.x/length,frame.direction.y/length,frame.direction.z/length};
         }
-        const float distance=ray_distance(frame);
+        const float distance=std::min(ray_distance(frame),maximum_span);
         if(distance<.1f){message_="Camera ray is outside supported world coordinates";return;}
         const Vec3 end{frame.origin.x+frame.direction.x*distance,frame.origin.y+frame.direction.y*distance,frame.origin.z+frame.direction.z*distance};
         start_query(frame,frame.origin,end,now,ray,false);

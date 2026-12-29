@@ -4,7 +4,7 @@
 #include <stdexcept>
 namespace {unsigned checks{};void check(bool pass,const char* message){++checks;if(!pass)throw std::runtime_error(message);}struct Port:mandy::NativePort{unsigned calls{};bool available(std::string_view)const override{return false;}mandy::Slots call(std::string_view,std::initializer_list<std::uint64_t>)override{++calls;return {};}};}
 int main(){try{
-    Port p;mandy::Trainer t(p);check(t.rows().size()==7,"seven clean primary sections remain");
+    Port p;mandy::Trainer t(p);check(t.rows().size()==8,"eight clean primary sections remain");
     check(t.load_feature_catalogue(R"({"version":1,"build":1794606036,"entries":[{"kind":"weapon","key":"0x1","label":"RPG","category":"Launchers & heavy","source":"synthetic"},{"kind":"weapon","key":"0x2","label":"Rocket Turret Apc","category":"Launchers & heavy","source":"synthetic"},{"kind":"weapon","key":"0x3","label":"Weapon 0x00000003","category":"Other","source":"synthetic"}]})"),"synthetic registered catalogue loads");
     t.set_page("weapons.search");check(t.search_items("rpg").ok&&t.page()=="weapons.search"&&t.rows().size()==1&&t.rows()[0].label=="RPG","RPG search never substitutes a turret or ammunition name");
     check(t.details_selected().ok&&t.page()=="weapons.search"&&!t.details_lines().empty()&&p.calls==0,"Y details are cached and do not navigate or probe a native");

@@ -92,6 +92,12 @@ struct SourceAuthority {
 std::array<SourceAuthority,128> source_authority{};std::uint32_t source_authority_count=0,source_authority_next=0;
 struct ReplacementCore {std::uint64_t model{},provider{};std::array<SourceRow,128> rows{};std::uint32_t count{};};
 std::array<ReplacementCore,2> replacement_cores{};
+struct ActorDetails {
+    std::uint64_t ped{},model{};
+    std::uint32_t handle{};
+    replacement_identity::IntroducedDetails<SourceRow> details;
+};
+std::array<ActorDetails,2> actor_details{};
 struct Binding {
  std::uintptr_t base=0;std::uint64_t size=0;bool consent=false;
  std::uint32_t timestamp=1794606036;
@@ -513,7 +519,7 @@ std::uint32_t attached() {
 bool install(const Binding& value) noexcept {
     if(owned.held||owned.poisoned||recovery.valid||leaf_reservation.token)return false;
     if(++binding_epoch==0)++binding_epoch;
-    binding=value;source_authority={};source_authority_count=source_authority_next=0;replacement_cores={};
+    binding=value;source_authority={};source_authority_count=source_authority_next=0;replacement_cores={};actor_details={};
     if(!fingerprints(binding.spans)){binding={};return false;}
     HMODULE module=nullptr;
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -621,7 +627,7 @@ void retain_authority(const SourceAuthority& receipt) noexcept {
 }
 bool replacement_source(const Descriptor& desc,std::array<SourceRow,128>& rows,std::uint32_t& count) noexcept {
     const auto low=(static_cast<std::uint64_t>(desc.state)<<32)|desc.key;
-    if(desc.flags!=0xff030404||(low!=0xd7c0cdffefe7506bull&&low!=0x13ee48c8c9754acfull))return false;
+    if(desc.flags!=0xff030404||!replacement_identity::donor_model(low))return false;
     std::uintptr_t resource=0;if(cached(desc,resource)!=1||resource>UINTPTR_MAX-0x3ec)return false;
     struct Header{std::uint32_t capacity,count;std::uintptr_t pointer;bool operator==(const Header&)const=default;};
     Descriptor first{},last{};Header a{},b{};std::uint8_t ready=0;
@@ -750,7 +756,14 @@ int construct_fresh_source24(std::uintptr_t resource,const Descriptor& desc,cons
     return result;
 }
 int acquire_source24(const Descriptor& desc,const std::array<SourceRow,128>& rows,std::uint32_t count) noexcept {
+    // For a replacement the only opaque bytes are in unchanged clothing
+    // confirmed against the host capture in prepare_v2. The constructor still
+    // has to reproduce all 22 meaningful bytes of every row.
     bool authoritative_copy=false;
+    if(owned.snapshot_authority&&!owned.recovering){
+        if(!snapshot_copy_profile()||rows!=owned.source_rows||count!=owned.count)return 5;
+        authoritative_copy=true;
+    }
     if(owned.baseline_token){const auto* original=baselines.find(owned.baseline_token,owned.ped,owned.baseline_session);
         if(!original||!snapshot_copy_profile()||original->count!=count||original->rows!=rows)return static_cast<int>(ApplyResult::EngineRejected);
         authoritative_copy=true;
@@ -799,10 +812,23 @@ int prepare_v2(std::uint64_t ped,const void* before,std::uint32_t before_count,c
     if(owned.held||owned.poisoned||recovery.valid||leaf_reservation.token)return static_cast<int>(ApplyResult::EngineRejected);
     if(!before_count||before_count>128||!count||count>128||!before||!desired||!out)return static_cast<int>(ApplyResult::InvalidDescriptor);
     std::array<SourceRow,128> old{},rows{},actual{};std::uint32_t actual_count=0,handle=0;std::uint64_t model=0;
-    if(!copy(reinterpret_cast<std::uintptr_t>(before),old.data(),before_count*24u)||!copy(reinterpret_cast<std::uintptr_t>(desired),rows.data(),count*24u)||
-        !source24_rows(old,before_count,true)||!source24_rows(rows,count,true))return static_cast<int>(ApplyResult::InvalidDescriptor);
+    if(!copy(reinterpret_cast<std::uintptr_t>(before),old.data(),before_count*24u)||!copy(reinterpret_cast<std::uintptr_t>(desired),rows.data(),count*24u))return static_cast<int>(ApplyResult::InvalidDescriptor);
     if(!ped_handle(ped,handle)||!actual_model(ped,model)||!source_current(ped,actual,actual_count)||actual_count!=before_count||
         !std::equal(old.begin(),old.begin()+before_count,actual.begin()))return static_cast<int>(ApplyResult::InvalidPed);
+    const bool retained_snapshot=replacement_provider&&std::any_of(actual.begin(),actual.begin()+actual_count,
+        [](const SourceRow& row){return (row.extra&0xffff0000u)!=0;});
+    const auto actor_rows=std::span<const SourceRow>(actual.data(),actual_count);
+    const auto qualified_row=[&](const SourceRow& row){
+        return row_metadata(row,true)||(retained_snapshot&&replacement_identity::retained_clothing(row,actor_rows,kind));
+    };
+    if(retained_snapshot){
+        // Require full metadata, unique keys, valid constructor flags and a
+        // measured copy profile. The derived provider plan below must reproduce
+        // the ordered result byte for byte. New provider rows stay strict.
+        if(!snapshot_copy_profile()||!baseline_snapshot_rows(actual,actual_count)||!baseline_snapshot_rows(rows,count))
+            return static_cast<int>(ApplyResult::InvalidDescriptor);
+    }else if(!source24_rows(old,before_count,true)||!source24_rows(rows,count,true))
+        return static_cast<int>(ApplyResult::InvalidDescriptor);
     std::array<Row,128> old20{},rows20{};
     for(std::uint32_t i=0;i<before_count;++i)old20[i]=projection(old[i]);
     for(std::uint32_t i=0;i<count;++i)rows20[i]=projection(rows[i]);
@@ -811,14 +837,31 @@ int prepare_v2(std::uint64_t ped,const void* before,std::uint32_t before_count,c
         std::uint32_t persona=0,provider_count=0;std::array<SourceRow,128> provider_rows{};
         if(!actual_persona(handle,persona)||!replacement_source(*replacement_provider,provider_rows,provider_count))return 3;
         const auto provider_low=(static_cast<std::uint64_t>(replacement_provider->state)<<32)|replacement_provider->key;
-        const auto donor_model=provider_low==0x13ee48c8c9754acfull?0x63073d1ee4a0783aull:0x95460bfdb3907738ull;
+        const auto donor_model=replacement_identity::donor_model(provider_low);
         std::vector<SourceRow> expected;std::string why;
-        if(!replacement_identity::supported(donor_model,provider_low)||!replacement_identity::plan(model,persona,
-            std::span<const SourceRow>{old.data(),before_count},std::span<const SourceRow>{provider_rows.data(),provider_count},kind,
-            [](const auto& row){return row_metadata(row,true);},expected,why)||expected.size()!=count||!std::equal(expected.begin(),expected.end(),rows.begin()))return 3;
+        const auto source=std::span<const SourceRow>{provider_rows.data(),provider_count};
+        const auto valid=[&](const replacement_identity::IntroducedDetails<SourceRow>* prior){
+            return replacement_identity::plan(model,persona,actor_rows,source,kind,qualified_row,expected,why,prior)&&
+                   expected.size()==count&&std::equal(expected.begin(),expected.end(),rows.begin());
+        };
+        const ActorDetails* outgoing=nullptr;
+        for(const auto& entry:actor_details)
+            if(entry.ped==ped&&entry.model==model&&entry.handle==handle&&entry.details.matches(actor_rows,kind)){
+                outgoing=&entry;break;
+            }
+        if(!replacement_identity::supported(donor_model,provider_low)||(!valid(nullptr)&&(!outgoing||!valid(&outgoing->details))))return 3;
         std::uintptr_t resource=0;if(cached(*replacement_provider,resource)!=1)return 3;
         for(std::uint32_t i=0;i<provider_count;++i)retain_authority(SourceAuthority{*replacement_provider,resource,provider_rows[i]});
-        auto& core=replacement_cores[provider_low==0x13ee48c8c9754acfull?1:0];core={donor_model,provider_low,provider_rows,provider_count};
+        // Returning to stock never grants replacement persistence authority.
+        if(donor_model!=0x6b13b6b43f959856ull){
+            const auto index=provider_low==0x13ee48c8c9754acfull?1:0;
+            ActorDetails next{ped,model,handle,{}};
+            if(outgoing)next.details=outgoing->details;
+            next.details.remember(actor_rows,source,kind);
+            actor_details[index]=std::move(next);
+            auto& core=replacement_cores[index];
+            core={donor_model,provider_low,provider_rows,provider_count};
+        }
     }
     int action=0;Row delta{};
     if(body_request&&!body_delta(old20,before_count,rows20,count,action,delta))return static_cast<int>(ApplyResult::InvalidDescriptor);
@@ -853,7 +896,7 @@ int prepare_v2(std::uint64_t ped,const void* before,std::uint32_t before_count,c
     const Descriptor empty{};if(!write_out(out,&empty,12))return static_cast<int>(ApplyResult::InvalidDescriptor);
     std::uint32_t hash=0;if(!hash_rows(rows20.data(),count,hash))return static_cast<int>(ApplyResult::EngineRejected);
     const Descriptor desc{hash,0,0xff0f0002};owned={desc,old20,rows20,before_count,count,handle,ped,0,true,false,false,model,action,delta,false,mandy_request||replacement_request};
-    owned.provenance24=true;owned.source_before=old;owned.source_rows=rows;
+    owned.provenance24=true;owned.source_before=actual;owned.source_rows=rows;owned.snapshot_authority=retained_snapshot;
     const auto result=acquire_source24(desc,rows,count);if(result){if(!owned.resource&&result!=6)owned={};else if(result==6)owned.poisoned=true;return result;}
     if(!write_out(out,&desc,12)){owned.poisoned=true;return 6;}return 0;
 }

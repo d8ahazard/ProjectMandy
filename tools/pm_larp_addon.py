@@ -59,6 +59,15 @@ def prepared_user_models(prepared, *, title, generation):
     if not source.is_file() or not 0<source.stat().st_size<=128<<20:
         raise ValueError('Prepared model ledger is missing or exceeds its bound')
     identity=sha256(source);document=read_json(source)
+    # External wardrobe manifests describe garment dispositions only. They
+    # supply no pedestrian models and must never authorize a model handoff.
+    if (prepared.get('external_manifest') and prepared.get('mode') in ('prepared','qualification')
+            and document.get('schema')=='ProjectMandy.CachedWardrobeQualificationLedger'
+            and document.get('version')==1 and document.get('title_sha256')==title
+            and document.get('generation')==generation and document.get('trainer_ready') is False
+            and document.get('coverage_complete') is False and isinstance(document.get('items'),list)
+            and not (prepared.get('installation') or {}).get('index_file')):
+        return None,None
     if document.get('schema')!='ProjectMandy.InstallationCatalog' or document.get('version')!=1 or document.get('title_sha256')!=title or document.get('generation')!=generation:
         raise ValueError('Prepared model ledger identity differs')
     ledger=(document.get('coverage_report') or {}).get('ped_model_ledger')
@@ -167,7 +176,10 @@ def validate_prepared_metadata(profile,home,manifest):
     generation=metadata.get('generation')
     if not isinstance(generation,str) or not 0<len(generation.encode('utf-8'))<=128 or any(ord(c)<32 for c in generation):
         raise ValueError('Prepared catalog generation is invalid')
-    if metadata.get('title_sha256')!=sha256(Path(profile['game'])/'game_scarlett_master.exe'):
+    if profile.get('display_catalog'):
+        from shipped_catalog import validate_session
+        validate_session(profile,metadata)
+    elif metadata.get('title_sha256')!=sha256(Path(profile['game'])/'game_scarlett_master.exe'):
         raise ValueError('Prepared metadata belongs to another installed executable')
     files=metadata.get('files')
     expected_files={row[0]for row in metadata_files(mode)}

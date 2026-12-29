@@ -67,8 +67,8 @@ struct BodyGroupInfo { BodyGroup group; std::string_view key, label; };
 inline constexpr BodyGroupInfo kBodyGroups[] = {{BodyGroup::Chest,"chest","Chest"},{BodyGroup::Belly,"belly","Belly & waist"},
     {BodyGroup::Hips,"hips","Hips & butt"},{BodyGroup::Legs,"legs","Legs"},{BodyGroup::Arms,"arms","Arms & shoulders"},{BodyGroup::Back,"back","Back & neck"}};
 // Slider percent; a control value is kept inside the game's own bounds.
-inline constexpr double kBodySliderMin=-100,kBodySliderMax=150,kBodySizeMin=100,kBodySizeMax=125;
-inline constexpr float kBodyControlMin=-0.5f,kBodyControlMax=1.5f,kBodyMaxSize=1.25f,kBodyOwnSizeMin=0.8f;
+inline constexpr double kBodySliderMin=-100,kBodySliderMax=400,kBodySizeMin=100,kBodySizeMax=125;
+inline constexpr float kBodyControlMin=-0.5f,kBodyControlMax=4.0f,kBodyMaxSize=1.25f,kBodyOwnSizeMin=0.8f;
 inline constexpr std::uint32_t kBodyJasonPersona=0x072B3FF4u,kBodyLuciaPersona=0xD058819Fu;
 
 enum class BodyLead { Jason, Lucia };
@@ -103,6 +103,13 @@ public:
     const std::string& message() const { return message_; }
     std::optional<BodyLead> lead() const { return present_ && bound_ ? std::optional(bound_->lead) : std::nullopt; }
     // Values of ours on the body being played.
+    // Diagnostic readback of the largest held control, excluding size.
+    double peak_control() const {
+        double peak = 0;
+        if (const auto* state = body()) for (const auto& item : state->written)
+            peak = std::max(peak, static_cast<double>(item.second));
+        return peak;
+    }
     bool holding() const { const auto* b = body(); return b && (!b->written.empty() || b->size_written); }
     // Why the sliders can't be changed now ("" when they can). Uses the lead
     // observed by the last advance; never calls the game.
@@ -134,10 +141,39 @@ public:
         for (std::size_t i = 0; i < kBodyControlCount; ++i) if (kBodyControls[i].key == key) { c.body[i] = value; return true; }
         return false;
     }
+    // A composition swap can replace the store without changing the ped or
+    // model. Release only our own confirmed writes before the engine rebuilds
+    // it. Keep each lead's choices and probe again on the first idle tick.
+    BodyShapeResult prepare_swap() {
+        next_probe_ = 0;
+        swapping_ = true;
+        if (!bound_ || faulted_) return {true, {}};
+        auto& state = bodies_.at(bound_->ped);
+        if (holding() || !state.retry.empty()) {
+            if (const auto why = backend_.unavailable(); !why.empty()) return {false, why};
+            std::string why;
+            const auto current = backend_.subject(why);
+            if (!current || *current != *bound_) {
+                // The old body is no longer ours to edit. Retain its receipts
+                // in case it returns with the old values still in place.
+                present_ = false;
+                return {true, {}};
+            }
+            if (!state.written.empty() || !state.retry.empty()) apply_controls(*current, state, Choices{});
+            if (!faulted_ && state.size_written) apply_size(*current, state, Choices{});
+            if (faulted_ || holding() || !state.retry.empty()) return {false, "Body shape could not be released: " + message_};
+        }
+        state = {};
+        present_ = false;
+        subject_reason_ = "Waiting for the played character";
+        message_.clear();
+        return {true, {}};
+    }
     // Sliders back to the start for the current lead, then the character's
     // own values go back at once (read first, read back after).
     BodyShapeResult reset(bool paused) {
         choices(current_lead()) = {};
+        message_.clear();
         if (bound_) if (auto found = bodies_.find(bound_->ped); found != bodies_.end()) { found->second.let_go.clear(); found->second.fights.clear(); }
         if (paused) return {true, "Original body will be restored after the current appearance operation"};
         advance(false, clock_);
@@ -152,21 +188,33 @@ public:
         clock_ = seconds;
         if (faulted_ || paused || !configured()) return;
         if (const auto why = backend_.unavailable(); !why.empty()) { present_ = false; subject_reason_ = why; return; }
-        if (!any_active() && !holding() && seconds < next_probe_) return;
+        if (!any_active() && !holding() && (!body() || body()->retry.empty()) && seconds < next_probe_) return;
         next_probe_ = seconds + 0.5;
         std::string why;
         const auto subject = backend_.subject(why);
         // A body we lose sight of keeps its state: values of ours may still
         // be on it, and must never be mistaken for its own later.
         if (!subject) { present_ = false; subject_reason_ = why.empty() ? std::string(kNotLead) : why; return; }
+        auto& state = bodies_[subject->ped];
+        if (!present_ || bound_ != subject) {
+            state.retry.clear();
+            state.retry_until = 0;
+            state.fights.clear();
+            state.let_go.clear();
+            message_.clear();
+        }
+        if (swapping_) {
+            swapping_ = false;
+            state.retry.clear();
+            state.retry_until = seconds + 1.0;
+        }
         present_ = true;
         bound_ = *subject;
-        auto& state = bodies_[subject->ped];
         state.seen = ++seen_;
         evict();
         const auto& c = choices(subject->lead);
         const bool body_active = std::any_of(c.body.begin(), c.body.end(), [](double v) { return v != 0; });
-        if (body_active || !state.written.empty()) apply_controls(*subject, state, c);
+        if (body_active || !state.written.empty() || !state.retry.empty()) apply_controls(*subject, state, c);
         if (!faulted_ && (c.size > kBodySizeMin || state.size_written)) apply_size(*subject, state, c);
     }
     std::string status() const {
@@ -182,7 +230,10 @@ private:
     struct Choices { std::array<double, kBodyControlCount> body{}; double size{kBodySizeMin}; };
     // What we know of one body: its own values and ours on it. Keyed by ped;
     // a model swap that rebuilds the store shows up as values we did not write.
+    struct Retry { float requested{}; double after{}; unsigned count{}; };
     struct BodyState {
+        std::map<std::uint32_t, Retry> retry;
+        double retry_until{};
         std::map<std::uint32_t, float> base, written;
         std::map<std::uint32_t, std::pair<unsigned, double>> fights;
         std::set<std::uint32_t> let_go;
@@ -194,7 +245,7 @@ private:
     std::optional<BodySubject> bound_;
     std::map<std::uint64_t, BodyState> bodies_;
     std::uint64_t seen_{};
-    bool faulted_{}, present_{};
+    bool faulted_{}, present_{}, swapping_{};
     double clock_{}, next_probe_{};
     static constexpr std::string_view kNotLead = "Body shape works on Jason and Lucia (including Lucia as Mandy or Vicki)";
     std::string message_, subject_reason_{"Waiting for the played character"};
@@ -243,15 +294,30 @@ private:
             const float s = static_cast<float>(c.body[i] / 100.0);
             const bool pair = control.less && at(control.less).has_value();
             hold(subject, state, control.more, at(control.more), pair ? std::max(s, 0.f) : s);
-            if (pair) hold(subject, state, control.less, at(control.less), std::max(-s, 0.f));
+            if (control.less) hold(subject, state, control.less, at(control.less), std::max(-s, 0.f));
         }
     }
     // One control: the body's own value is the base until we write; after
     // that, a value the game puts back becomes the new base.
     void hold(const BodySubject& subject, BodyState& state, std::uint32_t id, std::optional<float> current, float delta) {
         if (faulted_) return;
-        if (!current) { state.written.erase(id); return; }
+        if (!current) { state.written.erase(id); state.retry.erase(id); return; }
         const float now = *current;
+        // A rebuilt store can acknowledge a setter one frame late. Read the
+        // slot before retrying so a late write never becomes the new base.
+        if (auto pending = state.retry.find(id); pending != state.retry.end()) {
+            if (std::fabs(now - pending->second.requested) <= kEps) {
+                state.written[id] = now;
+                state.retry.erase(pending);
+            } else if (delta == 0) state.retry.erase(pending);
+            else if (clock_ < pending->second.after) return;
+            else if (clock_ > state.retry_until) {
+                state.retry.erase(pending);
+                state.let_go.insert(id);
+                message_ = "Body value did not settle after the character change";
+                return;
+            }
+        }
         if (const auto w = state.written.find(id); w == state.written.end()) state.base[id] = now;
         else if (std::fabs(now - w->second) > kEps) {
             state.base[id] = now; state.written.erase(id);
@@ -265,19 +331,38 @@ private:
                 float readback{};
                 const auto result = backend_.write(subject.ped, id, now, base, readback);
                 if (result == BodyWrite::Fault) { fault("A game call faulted while restoring; body shape is off until the game restarts"); return; }
-                if (result != BodyWrite::Applied) message_ = "An original body value did not read back after restoring";
+                if (result != BodyWrite::Applied) { message_ = "An original body value did not read back after restoring"; return; }
                 state.written.erase(id);
             }
             return;
         }
         if (state.let_go.contains(id)) return;
         const float wanted = std::clamp(base + delta, kBodyControlMin, kBodyControlMax);
-        if (std::fabs(now - wanted) <= kEps) { state.written[id] = now; return; }
-        float readback{};
+        if (std::fabs(now - wanted) <= kEps) { state.retry.erase(id); state.written[id] = now; return; }
+        float readback = now;
         switch (backend_.write(subject.ped, id, now, wanted, readback)) {
-            case BodyWrite::Applied: state.written[id] = readback; break;
+            case BodyWrite::Applied: state.retry.erase(id); state.written[id] = readback; break;
             case BodyWrite::Stale: break;
-            case BodyWrite::NotApplied: case BodyWrite::Refused:
+            case BodyWrite::NotApplied:
+                // A setter can report an intermediate clamped value. Keep
+                // the exact receipt for Reset, without driving it higher.
+                if (readback > now + kEps && readback < wanted - kEps) {
+                    state.retry.erase(id);
+                    state.written[id] = readback;
+                    state.let_go.insert(id);
+                    message_ = "The game limited this control. Reset restores the original value";
+                    return;
+                }
+                [[fallthrough]];
+            case BodyWrite::Refused:
+                if (clock_ < state.retry_until) {
+                    auto& pending = state.retry[id];
+                    if (pending.count < 3) {
+                        pending = {wanted, clock_ + 0.12, pending.count + 1};
+                        break;
+                    }
+                }
+                state.retry.erase(id);
                 state.let_go.insert(id); message_ = "A body value did not read back after writing; it is left to the game"; break;
             case BodyWrite::Fault: fault("A game call faulted; body shape is off until the game restarts"); break;
         }
@@ -297,7 +382,7 @@ private:
             float readback{};
             const auto result = backend_.write_size(subject.ped, *now, own, readback);
             if (result == BodyWrite::Fault) { fault("A game call faulted while restoring size; body shape is off until the game restarts"); return; }
-            if (result != BodyWrite::Applied) message_ = "The original body size did not read back after restoring";
+            if (result != BodyWrite::Applied) { message_ = "The original body size did not read back after restoring"; return; }
             state.size_written.reset();
             return;
         }

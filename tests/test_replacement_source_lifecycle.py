@@ -15,8 +15,16 @@ class ReplacementSourceLifecycle(unittest.TestCase):
  def test_previous_verified_source_not_pending_source_binds_reacquisition(self):
   s=(ROOT/'src/trainer/plugin.cpp').read_text(encoding='utf-8')
   self.assertIn('begin(selected_replacement,replacement_verified_source_parts,GetTickCount64())',s)
-  self.assertIn('if(mandy_clothes_verified){replacement_verified_source_parts=replacement_source_parts;',s)
+  self.assertIn('if(mandy_clothes_verified){const bool had_previous=!replacement_verified_source_parts.empty();replacement_verified_source_parts=replacement_source_parts;',s)
   self.assertIn('capture_owned_sources();},[]{return composition_port->capture();}',s)
+ def test_suit_transfer_is_actor_bound_and_separate_from_restore_action(self):
+  s=(ROOT/'src/trainer/plugin.cpp').read_text(encoding='utf-8')
+  self.assertNotIn('replacement.restoreoutfit',s)
+  self.assertIn('same_exact_source_snapshot(*current,*suit.worn)',s)
+  self.assertIn('same_exact_source_snapshot(*original,*live)',s)
+  self.assertIn('suit.original->verified()',s)
+  self.assertIn('keep_intent_epoch==user_intent_epoch&&mandy_clothes_verified',s)
+  self.assertIn('costume_backend.assets.reset()',s)
  def test_authority_keeps_strict_capture_and_registration(self):
   s=(ROOT/'src/trainer/composition_port.hpp').read_text(encoding='utf-8')
   prepare=s[s.index('CompositionBackend backend()'):]

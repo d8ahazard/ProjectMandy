@@ -29,8 +29,8 @@ struct StoryOutcome {bool ok{};std::string message;};
 // whose band is the profile, and a separate Irredeemable condition.
 class CriminalProfile {
 public:
-    static constexpr std::uint64_t kGetScore=0xDBC5FD94E329B1B7ull,kSetScore=0x4FA3A918D3A62600ull,kGetProfile=0x6FD083FFCF8D1155ull,
-        kGetCondition=0x8E7E5529D775CC9Full,kSetCondition=0xB99BA0E3611EFFBBull;
+    static constexpr std::uint64_t kGetScore=engine_hash("_0xDBC5FD94E329B1B7"),kSetScore=engine_hash("_0x4FA3A918D3A62600"),kGetProfile=engine_hash("_0x6FD083FFCF8D1155"),
+        kGetCondition=engine_hash("_0x8E7E5529D775CC9F"),kSetCondition=engine_hash("_0xB99BA0E3611EFFBB");
     static constexpr std::uint32_t kKeys[2]{story_joaat("jason"),story_joaat("lucia")};
     static_assert(kKeys[0]==0x257E5BACu&&kKeys[1]==0x2FE5AF54u);
     static constexpr std::array<std::string_view,5> kNames{"Professional","Hardened","Violent","Psycho","Irredeemable"};
@@ -92,7 +92,7 @@ private:
 // one call and put back at once; the value stays.
 class Relationship {
 public:
-    static constexpr std::uint64_t kGet=0x90E741FD01D39097ull,kSet=0xE511D254B392363Dull,kGrade=0x3F29BC097139E9E0ull;
+    static constexpr std::uint64_t kGet=engine_hash("_0x90E741FD01D39097"),kSet=engine_hash("_0xE511D254B392363D"),kGrade=engine_hash("_0x3F29BC097139E9E0");
     static constexpr std::uint32_t kObjectRva=0x0A94B7A8u,kHigh=0x188,kLow=0x18C,kHeld=0x190,kBlocked=0x191,kGradeField=0x194;
     // The setter's and the grade setter's reads of the object and its fields.
     static constexpr std::uint32_t kSetterSigRva=0x02851BDEu,kGradeSigRva=0x02853590u;

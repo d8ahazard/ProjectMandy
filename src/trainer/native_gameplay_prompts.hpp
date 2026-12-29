@@ -33,7 +33,7 @@ struct NativeGameplayPromptLabel {
 struct NativeGameplayPromptSpec {
  std::uint32_t action{};NativeGameplayPromptLabel label;
  std::array<std::uint32_t,3> additional_actions{};
- bool contextual_coexist{};
+ bool contextual_coexist{},flight_supplement{},independent_grip{};
  friend bool operator==(const NativeGameplayPromptSpec&,const NativeGameplayPromptSpec&)=default;
 };
 // A bounded value snapshot of addon registration work, never an engine
@@ -49,9 +49,9 @@ public:
  static constexpr std::size_t capacity=12;
  // Attribute-37 prompts append to a four-slot engine list with no bounds
  // check (original 0x6f9e28); a fifth entry overwrites the list count. The
- // limit stays adjustable so larger sets can be tested against the readback.
+ // limit applies only to these entries, never to ordinary flight prompts.
  static constexpr std::size_t contextual_capacity=4;
- void set_contextual_limit(std::size_t limit){contextual_limit_=std::clamp<std::size_t>(limit,1,capacity);}
+ void set_contextual_limit(std::size_t limit){contextual_limit_=std::clamp<std::size_t>(limit,1,contextual_capacity);}
  std::size_t contextual_limit()const{return contextual_limit_;}
  explicit NativeGameplayPrompts(NativePort& port):port_(port){}
  // Engine text references replace addon-owned pointer lifetimes. Explicit
@@ -109,10 +109,23 @@ private:
  }
  bool acceptable(const std::vector<NativeGameplayPromptSpec>& wanted,const NativeGameplayPromptContract& contract,NativeGameplayPromptOwner owner)const{
   if(wanted.empty()||wanted.size()>capacity||!available(contract))return false;
-  const bool contextual=wanted.front().contextual_coexist;
-  if(contextual&&wanted.size()>contextual_limit_)return false;
+  const bool contextual=std::any_of(wanted.begin(),wanted.end(),[](const auto& s){return s.contextual_coexist;});
+  std::size_t shared{},flight{},grips{};
+  for(const auto& spec:wanted){
+   if(!spec.action||!spec.label.valid_for(owner))return false;
+   if(spec.flight_supplement){
+    if(spec.independent_grip||++flight>2||spec.label.key<0x71e0000c||spec.label.key>0x71e0000e)return false;
+    if(spec.contextual_coexist&&spec.label.key!=0x71e0000e)return false;
+   }else if(spec.independent_grip){
+    if(flight||spec.contextual_coexist||++grips>1||
+       (spec.label.key!=0x71e00001&&spec.label.key!=0x71e00002)||
+       spec.action!=static_cast<std::uint32_t>(engine_hash("INPUT_FRONTEND_Y"))||
+       spec.additional_actions!=std::array<std::uint32_t,3>{})return false;
+   }else if(flight||spec.contextual_coexist!=contextual)return false;
+   if(spec.contextual_coexist&&++shared>contextual_limit_)return false;
+  }
   if(contextual&&(!contract.contextual_coexistence_verified||!port_.available("_UI_PROMPT_SET_ATTRIBUTE")))return false;
-  for(const auto& spec:wanted)if(!spec.action||!spec.label.valid_for(owner)||spec.contextual_coexist!=contextual)return false;
+
   return true;
  }
  // A rejected registration is not automatically retried: the unchanged request
@@ -154,7 +167,13 @@ private:
  }
  bool register_all(NativeGameplayPromptOwner owner,const NativeGameplayPromptContract& contract,const std::vector<NativeGameplayPromptSpec>& wanted){
   owner_=owner;wanted_=wanted;contract_=contract;
-  for(const auto& spec:wanted){if(!register_slot(owned_[count_++],spec,contract))return fail();}
+  for(const auto& spec:wanted){
+   auto& slot=owned_[count_++];
+   if(!register_slot(slot,spec,contract)){
+    if(spec.flight_supplement&&std::any_of(wanted.begin(),wanted.end(),[](const auto& s){return !s.flight_supplement&&s.contextual_coexist;})){retire(slot);slot.present=false;continue;}
+    return fail();
+   }
+  }
   visible_=true;return true;
  }
  bool revise(NativeGameplayPromptOwner owner,const NativeGameplayPromptContract& contract,const std::vector<NativeGameplayPromptSpec>& wanted){
@@ -170,6 +189,13 @@ private:
     next[i]=owned_[static_cast<std::size_t>(source[i])];
     if(wanted_[static_cast<std::size_t>(source[i])].label!=wanted[i].label)port_.call(contract.text_setter,{next[i].handle,wanted[i].label.key});
    }else if(!register_slot(next[i],wanted[i],contract)){
+    // A rejected extra key must not tear down four working prompts
+    // or lose ownership of a later handle being kept through this edit.
+    if(wanted[i].flight_supplement&&std::any_of(wanted.begin(),wanted.end(),[](const auto& s){return !s.flight_supplement&&s.contextual_coexist;})){
+     retire(next[i]);next[i].present=false;continue;
+    }
+    for(std::size_t k=i+1;k<wanted.size();++k)
+     if(source[k]>=0)retire(owned_[static_cast<std::size_t>(source[k])]);
     for(std::size_t k=0;k<=i;++k)owned_[k]=next[k];
     for(std::size_t k=i+1;k<capacity;++k)owned_[k]={};
     count_=i+1;wanted_=wanted;owner_=owner;contract_=contract;return fail();

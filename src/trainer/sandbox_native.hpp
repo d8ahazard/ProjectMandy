@@ -4,6 +4,7 @@
 #include "sandbox_motion.hpp"
 #include "script_owner_lookup.hpp"
 #include "camera_target_probe.hpp"
+#include "reticle_cues.hpp"
 #include "physics_impulse.hpp"
 #include "ped_physics_preparation.hpp"
 #include "ped_detach_preparation.hpp"
@@ -77,14 +78,18 @@ public:
         if(!out.model||!sandbox_position(out.position))return {};
         return out;
     }
-    std::optional<SandboxSubject> target()override {
+    std::optional<SandboxSubject> target()override {return observe_target(std::nullopt);}
+    std::optional<SandboxSubject> observe_target(std::optional<std::uint64_t> preview_time){
         target_error_="Aim at a nearby local vehicle, object or non-player NPC";
         if(const auto reason=blocked(false,true);!reason.empty()){target_error_=reason;return {};}
         if(profile().camera_ray){
             if(!has({"START_SHAPE_TEST_LOS_PROBE","GET_SHAPE_TEST_RESULT"})){target_error_="Camera-ray native is unavailable; no fallback was dispatched";return {};}
             const auto actor=current();const auto view=gameplay_view();
             if(!actor||!view){probe_.cancel();target_error_="Current player or camera is unavailable";return {};}
-            const auto hit=probe_.select({actor->entity,actor->model,actor->process,view->position,sandbox_forward(view->rotation)},clock());
+            const CameraProbeFrame frame{actor->entity,actor->model,actor->process,view->position,sandbox_forward(view->rotation)};
+            const auto tick=clock();
+            if(preview_time)surface_=cue_cache_.update(frame,probe_.preview_center(frame,tick),*preview_time);
+            const auto hit=probe_.select(frame,tick);
             target_error_=probe_.message();
             if(!hit)return {};
             const auto subject=inspect(*hit);
@@ -109,12 +114,49 @@ public:
         const auto subject=inspect(out.entity);
         return subject&&eligible(*subject,true,true)?subject:std::nullopt;
     }
-    bool target_pending()const override{return probe_.pending();}
-    void cancel_target()override{probe_.cancel();proof_subject_.reset();preview_state_=0;preview_due_=0;}
+    // Presses own a fresh query, independent of the reticle preview. Keep
+    // the original sight line when the camera moves in flight and recheck
+    // both actor and target identity before any existing physical operation.
+    std::optional<SandboxSubject> power_target()override{
+        if(!profile().camera_ray)return target();
+        if(const auto reason=blocked(false,true);!reason.empty()){cancel_power_target();target_error_=reason;return {};}
+        const auto actor=current();
+        if(!actor){cancel_power_target();target_error_="Current player is unavailable";return {};}
+        if(!power_frame_){
+            cancel_preview();
+            const auto view=gameplay_view();
+            if(!view){target_error_="Current camera is unavailable";return {};}
+            power_ray_.cancel();
+            power_frame_=CameraProbeFrame{actor->entity,actor->model,actor->process,view->position,sandbox_forward(view->rotation)};
+        }
+        if(!sandbox_same(actor->entity,power_frame_->actor)||actor->model!=power_frame_->model||actor->process!=power_frame_->process){
+            cancel_power_target();target_error_="Player changed before targeting completed";return {};
+        }
+        const auto hit=power_ray_.select(*power_frame_,clock());
+        target_error_=power_ray_.message();
+        if(!hit){
+            if(!power_ray_.pending())power_frame_.reset();
+            return {};
+        }
+        const auto subject=inspect(*hit);
+        if(!subject||!eligible(*subject,true,true)){
+            if(!subject)target_error_="The aimed entity is no longer available";
+            power_ray_.reject_selection(*hit,target_error_,clock());
+            if(!power_ray_.pending())power_frame_.reset();
+            return {};
+        }
+        power_frame_.reset();return subject;
+    }
+    bool power_pending()const{return power_frame_&&power_ray_.pending();}
+    void cancel_power_target(){power_frame_.reset();power_ray_.cancel();}
+    bool target_pending()const override{return power_pending()||probe_.pending();}
+    void cancel_target()override{cancel_power_target();cancel_preview();}
     void poll_target_cleanup()override{
-        if(!probe_.pending()&&!probe_.draining())return;
+        if(!probe_.pending()&&!probe_.draining()&&!power_ray_.pending()&&!power_ray_.draining())return;
         const auto q=profile();
-        if(q.camera_ray&&q.process_token==probe_.process()&&base_ready()&&has({"GET_SHAPE_TEST_RESULT"}))probe_.service();
+        if(!q.camera_ray||!base_ready()||!has({"GET_SHAPE_TEST_RESULT"}))return;
+        if(q.process_token==probe_.process())probe_.service();
+        if(q.process_token==power_ray_.process())power_ray_.service();
     }
     bool acquire_target(const SandboxSubject& subject)override {
         if(manipulation_){target_error_="Release the previous target before taking another";return false;}
@@ -129,27 +171,30 @@ public:
         if(same_lease(subject)){manipulation_.reset();hold_ped_ready_=hold_wake_sent_=hold_wake_unknown_=false;}
     }
     std::string target_reason()const override{return target_error_;}
-    const CameraProbeSnapshot& target_probe_result()const noexcept{return probe_.last_result();}
-    std::uint64_t target_rays_started()const noexcept{return probe_.rays_started();}
-    std::uint64_t target_results_polled()const noexcept{return probe_.results_polled();}
-    std::uint64_t target_cache_hits()const noexcept{return probe_.cache_hits();}
-    std::uint64_t target_keepalive_polls()const noexcept{return probe_.keepalive_polls();}
-    std::uint64_t target_invalid_handles()const noexcept{return probe_.invalid_handles();}
+    const CameraProbeSnapshot& target_probe_result()const noexcept{return power_frame_?power_ray_.last_result():probe_.last_result();}
+    std::uint64_t target_rays_started()const noexcept{return probe_.rays_started()+power_ray_.rays_started();}
+    std::uint64_t target_results_polled()const noexcept{return probe_.results_polled()+power_ray_.results_polled();}
+    std::uint64_t target_cache_hits()const noexcept{return probe_.cache_hits()+power_ray_.cache_hits();}
+    std::uint64_t target_keepalive_polls()const noexcept{return probe_.keepalive_polls()+power_ray_.keepalive_polls();}
+    std::uint64_t target_invalid_handles()const noexcept{return probe_.invalid_handles()+power_ray_.invalid_handles();}
     // Owning script thread only. Renderer consumes the caller's atomics, never
     // this mutable snapshot or a native. poll_target_cleanup services native
     // keepalives every eligible callback; only preview work is throttled here.
+    ReticleSurface preview_surface()const{return surface_;}
     std::uint32_t preview_target(std::uint64_t now){
         if(now<preview_due_)return preview_state_;
-        if(!blocked(false,true).empty())return preview_state_=0;
-        const auto candidate=target();
+        surface_=ReticleSurface::Unknown;
+        if(!blocked(false,true).empty()){cue_cache_.clear();return preview_state_=0;}
+        const auto candidate=observe_target(now);
+        if(probe_.transport_uncertain()){surface_=ReticleSurface::Unknown;cue_cache_.clear();}
         // Completed/negative proofs need no per-tick entity inspection.
         // Only an already pending native query uses the faster cadence.
-        preview_due_=now+(probe_.pending()?25:80);
+        preview_due_=now+(probe_.pending()?16:60);
         const auto& rejection=probe_.last_result().rejection;
         return preview_state_=candidate?2u:probe_.pending()?1u:
             rejection=="no-hit"||rejection=="world-geometry-without-entity"||rejection=="aim-moved-off-hit"?0u:3u;
     }
-    void cancel_preview(){cancel_target();preview_state_=0;preview_due_=0;}
+    void cancel_preview(){cue_cache_.clear();surface_=ReticleSurface::Unknown;probe_.cancel();proof_subject_.reset();preview_state_=0;preview_due_=0;}
 
     const PhysicsImpulseResult& impulse_result()const noexcept{return impulse_result_;}
     std::optional<SandboxView> gameplay_view()override {
@@ -419,7 +464,11 @@ private:
             impulse_result_.submission==PhysicsImpulseSubmission::Unknown?SandboxSubmission::Unknown:SandboxSubmission::NotSubmitted;
     }
     std::function<void(const SandboxSubject&)> power_contact_;NativePort& port_;const HostApi* api_;Profile profile_;Owned owned_;OwnerLookup owner_lookup_;
-    std::uint64_t preview_due_{},proof_generation_{};std::uint32_t preview_state_{};std::optional<SandboxSubject> proof_subject_;CameraTargetProbe probe_;NativePhysicsImpulsePort impulse_;NativePedPhysicsPreparationPort ped_preparation_,ped_throw_preparation_,ped_hold_preparation_;NativePedDetachPreparationPort ped_detach_;NativePropActivationPort prop_activation_;PhysicsImpulseResult impulse_result_{};std::uint64_t impulse_correlation_{},hold_correlation_{};bool hold_ped_ready_{},hold_wake_sent_{},hold_wake_unknown_{};
+    ReticleCueCache cue_cache_;ReticleSurface surface_{};
+    std::uint64_t preview_due_{},proof_generation_{};std::uint32_t preview_state_{};std::optional<SandboxSubject> proof_subject_;CameraTargetProbe probe_;
+    CameraTargetProbe power_ray_{port_,true,false,true};
+    std::optional<CameraProbeFrame> power_frame_;
+    NativePhysicsImpulsePort impulse_;NativePedPhysicsPreparationPort ped_preparation_,ped_throw_preparation_,ped_hold_preparation_;NativePedDetachPreparationPort ped_detach_;NativePropActivationPort prop_activation_;PhysicsImpulseResult impulse_result_{};std::uint64_t impulse_correlation_{},hold_correlation_{};bool hold_ped_ready_{},hold_wake_sent_{},hold_wake_unknown_{};
     std::array<PhysicsImpulseSubject,128> hold_unknown_tasks_{};std::size_t hold_unknown_count_{};
     static std::uint64_t clock(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());}
     std::optional<SandboxSubject> manipulation_;

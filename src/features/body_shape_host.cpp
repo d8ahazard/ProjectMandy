@@ -21,7 +21,7 @@ using EntityFromId=std::uintptr_t(__fastcall*)(std::uint32_t);
 using SetControl=void(__fastcall*)(std::uintptr_t,std::uint32_t,float);
 constexpr std::uint32_t kEntityFromId=0x04d9fa40,kEntityResolve=0x04d9fa60,kSetControl=0x04f95310;
 constexpr std::uint32_t kType3=0x0abc3b18,kType1=0x099a9fe8,kType2=0x0a95df30,kBodyType=0x2deefadd;
-constexpr float kControlMin=-0.5f,kControlMax=1.5f,kSizeMin=0.8f,kSizeMax=1.25f,kEps=1e-4f;
+constexpr float kControlMin=-0.5f,kControlMax=4.0f,kSizeMin=0.8f,kSizeMax=1.25f,kEps=1e-4f;
 std::uintptr_t title{};std::uint64_t image_size{};std::atomic<bool> installed{},faulted{};
 struct PreserveError {DWORD value=GetLastError();~PreserveError(){SetLastError(value);}};
 bool read(std::uintptr_t at,void* output,std::size_t n) noexcept {SIZE_T got{};return at>=0x10000&&n&&at<=(std::numeric_limits<std::uintptr_t>::max)()-n&&ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(at),output,n,&got)&&got==n;}

@@ -16,7 +16,7 @@
 namespace mandy {
 struct ClassicCheatProfile {bool body{},ignore{},wanted{},vehicle{},fuel{},nokey{},world{},clear{},precip{};};
 struct ClassicCheatResult {bool ok{};std::string message;};
-enum class ClassicToggle:std::size_t {NoRagdoll,Invisible,PoliceIgnore,EveryoneIgnore,WantedLock,VehicleGod,InfiniteFuel,FreezeTime,KeepClear,NoCops,Count};
+enum class ClassicToggle:std::size_t {NoRagdoll,Invisible,PoliceIgnore,EveryoneIgnore,WantedLock,VehicleGod,InfiniteFuel,FreezeTime,KeepClear,NoCops,NeverWanted,Count};
 struct ClassicRain {const char* label;const char* module;};
 // Falling rain comes only from each weather's timecycle precipitation module;
 // SET_RAIN stores a value nothing reads.
@@ -45,6 +45,9 @@ public:
         case ClassicToggle::NoRagdoll:case ClassicToggle::Invisible:return profile_.body;
         case ClassicToggle::PoliceIgnore:case ClassicToggle::EveryoneIgnore:return profile_.ignore;
         case ClassicToggle::WantedLock:return profile_.wanted;
+        case ClassicToggle::NeverWanted:return profile_.wanted&&profile_.ignore&&port_.available("SET_POLICE_IGNORE_PLAYER")&&
+            port_.available("_SET_DISABLE_PLAYER_WANTED_LEVEL")&&port_.available("GET_PLAYER_WANTED_LEVEL")&&
+            port_.available("CLEAR_PLAYER_WANTED_LEVEL");
         case ClassicToggle::VehicleGod:return profile_.vehicle;
         case ClassicToggle::InfiniteFuel:return profile_.fuel;
         case ClassicToggle::FreezeTime:case ClassicToggle::NoCops:return profile_.world;
@@ -61,9 +64,24 @@ public:
 
     ClassicCheatResult set(ClassicToggle t,bool value,std::uint64_t now){
         const auto i=slot(t);
-        if(!value){if(!on_[i])return reply(true,std::string(label(t))+" is already off");on_[i]=false;release(t,now);return reply(true,std::string(label(t))+" off; "+handed_back(t));}
+        if(!value){
+            if(!on_[i])return reply(true,std::string(label(t))+" is already off");
+            on_[i]=false;
+            if(t==ClassicToggle::PoliceIgnore&&on(ClassicToggle::NeverWanted))
+                return reply(true,"Police will still ignore you while Never wanted is on");
+            release(t,now);
+            if(t==ClassicToggle::NeverWanted&&!on(ClassicToggle::PoliceIgnore))release(ClassicToggle::PoliceIgnore,now);
+            return reply(true,std::string(label(t))+" off; "+handed_back(t));
+        }
         if(on_[i])return reply(true,std::string(label(t))+" is already on");
         if(!qualified(t))return reply(false,std::string(label(t))+" is not qualified for this game session");
+        if(t==ClassicToggle::NeverWanted){
+            const auto ped=player();
+            if(!ped||!model_of(ped))return reply(false,"Wait for the current player");
+            on_[i]=true;
+            keep_unwanted(ped,true);
+            return reply(true,"Never wanted ON. Police ignore you");
+        }
         if(t==ClassicToggle::WantedLock){
             const auto ped=player();if(!ped)return reply(false,"Wait for the current player");
             const auto level=wanted_level(ped);if(!level)return reply(false,"The current wanted level could not be read");
@@ -80,6 +98,8 @@ public:
     void advance(std::uint64_t now,bool busy,float run_rate,float vehicle_multiplier){
         run_rate_=std::isfinite(run_rate)?std::clamp(run_rate,1.f,max_run_rate):1.f;
         vehicle_multiplier_=std::isfinite(vehicle_multiplier)?std::clamp(vehicle_multiplier,1.f,max_vehicle_multiplier):1.f;
+        // Do not wait for the 250 ms held-controls or 500 ms refresh tick.
+        if(on(ClassicToggle::NeverWanted))keep_unwanted(player(),now>=slow_at_);
         frame(busy);
         if(now>=slow_at_)pass(now,busy);
     }
@@ -136,7 +156,7 @@ public:
         return reply(true,std::string(s.label)+" snow falling");
     }
 private:
-    struct PedOwner {Entity ped;std::uint64_t model{};bool ragdoll{},hidden{},was_visible{true},police{},everyone{},rate{};};
+    struct PedOwner {Entity ped;std::uint64_t model{};bool ragdoll{},hidden{},was_visible{true},police{},everyone{},rate{},suppressed{};};
     struct ShowRetry {Entity ped;std::uint64_t model{};int left{};};
     NativePort& port_;ClassicCheatProfile profile_{};std::array<bool,static_cast<std::size_t>(ClassicToggle::Count)> on_{};
     std::optional<PedOwner> ped_owner_;std::optional<ShowRetry> show_;std::optional<Entity> god_car_,speed_car_,fuel_car_;Entity wanted_owner_{};
@@ -144,7 +164,7 @@ private:
     bool time_frozen_{},cops_off_{},snow_wind_{};std::uint64_t slow_at_{},wanted_at_{},clear_at_{},fuel_at_{},wind_at_{},modifier_at_{};std::string message_{"Classic cheats are off"};
     static constexpr std::size_t slot(ClassicToggle t){return static_cast<std::size_t>(t);}
     static const char* label(ClassicToggle t){
-        constexpr std::array<const char*,static_cast<std::size_t>(ClassicToggle::Count)> names{"No ragdoll","Invisible","Police ignore you","Everyone ignores you","Lock wanted level","Vehicle invincible","Infinite fuel","Freeze time","Keep area clear","No random police"};
+        constexpr std::array<const char*,static_cast<std::size_t>(ClassicToggle::Count)> names{"No ragdoll","Invisible","Police ignore you","Everyone ignores you","Lock wanted level","Vehicle invincible","Infinite fuel","Freeze time","Keep area clear","No random police","Never wanted"};
         return names[slot(t)];
     }
     static std::string handed_back(ClassicToggle t){
@@ -200,6 +220,7 @@ private:
         case ClassicToggle::Invisible:if(ped_owner_&&ped_owner_->hidden){ped_owner_->hidden=false;if(ped_owner_->was_visible&&alive(ped_owner_->ped,ped_owner_->model))show(ped_owner_->ped,ped_owner_->model);}break;
         case ClassicToggle::PoliceIgnore:ped_flag(&PedOwner::police,[&](Entity p){call("SET_POLICE_IGNORE_PLAYER",{p.lo,p.hi,0});});break;
         case ClassicToggle::EveryoneIgnore:ped_flag(&PedOwner::everyone,[&](Entity p){call("SET_EVERYONE_IGNORE_PLAYER",{p.lo,p.hi,0});});break;
+        case ClassicToggle::NeverWanted:ped_flag(&PedOwner::suppressed,[&](Entity p){call("_SET_DISABLE_PLAYER_WANTED_LEVEL",{p.lo,p.hi,0});});break;
         case ClassicToggle::WantedLock:wanted_owner_={};break;
         case ClassicToggle::VehicleGod:if(god_car_){if(exists(*god_car_))call("SET_ENTITY_INVINCIBLE",{god_car_->lo,god_car_->hi,0});god_car_.reset();}break;
         case ClassicToggle::InfiniteFuel:if(fuel_car_){if(exists(*fuel_car_))call("_0x6B5AE56CDDA2D72A",{fuel_car_->lo,fuel_car_->hi,fslot(0.f)});fuel_car_.reset();}break;
@@ -211,7 +232,7 @@ private:
     }
     void release_ped(){
         if(!ped_owner_)return;
-        for(const auto t:{ClassicToggle::NoRagdoll,ClassicToggle::Invisible,ClassicToggle::PoliceIgnore,ClassicToggle::EveryoneIgnore})release(t,0);
+        for(const auto t:{ClassicToggle::NoRagdoll,ClassicToggle::Invisible,ClassicToggle::NeverWanted,ClassicToggle::PoliceIgnore,ClassicToggle::EveryoneIgnore})release(t,0);
         if(ped_owner_->rate)restore_rate(*ped_owner_);
         ped_owner_.reset();
     }
@@ -259,6 +280,27 @@ private:
         }
         if(car_work)apply_vehicle(ped&&model?vehicle_of(ped):Entity{},now,busy);
         if(on(ClassicToggle::KeepClear)&&ped&&now>=clear_at_){clear_at_=now+keep_clear_ms;clear_around(ped);}
+    }
+    // Both switches belong to this full player handle. Independent Police
+    // ignore preference survives disabling Never wanted. Neither touches
+    // the global wanted cap, NPC incidents, or the ambient dispatch pool.
+    void keep_unwanted(Entity ped,bool refresh){
+        if(!ped||!qualified(ClassicToggle::NeverWanted))return;
+        const auto model=model_of(ped);
+        if(!model)return;
+        if(ped_owner_&&(!same(ped_owner_->ped,ped)||ped_owner_->model!=model))release_ped();
+        if(!ped_owner_)ped_owner_=PedOwner{ped,model};
+        auto& owner=*ped_owner_;
+        const bool incident=wanted_level(ped).value_or(0)>0;
+        const bool first=!owner.suppressed;
+        if(first||refresh||incident){
+            call("SET_POLICE_IGNORE_PLAYER",{ped.lo,ped.hi,1});owner.police=true;
+        }
+        if(first||incident)call("CLEAR_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi});
+        // The title consumes the suppression bit between script ticks.
+        // Reassert it after any clear, including during character handoffs.
+        call("_SET_DISABLE_PLAYER_WANTED_LEVEL",{ped.lo,ped.hi,1});
+        owner.suppressed=true;
     }
     void apply_ped(Entity ped,std::uint64_t model){
         const bool wanted=on(ClassicToggle::NoRagdoll)||on(ClassicToggle::Invisible)||on(ClassicToggle::PoliceIgnore)||on(ClassicToggle::EveryoneIgnore)||run_rate_>1.f;

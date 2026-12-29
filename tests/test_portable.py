@@ -78,7 +78,16 @@ class PortableTests(unittest.TestCase):
 
     def assemble_public(self,review=None,**kwargs):
         import types
+        import shipped_catalog
         review=self.public_inputs()if review is None else review
+        folder=self.root/'display'
+        fixtures={}
+        for key,(name,_,_) in shipped_catalog.FILES.items():
+            path=self.create(folder/name,b'{}')
+            fixtures[key]=(name,2,launcher.digest(path))
+        review['display_catalog_directory']=str(folder)
+        patched=patch.object(shipped_catalog,'FILES',fixtures)
+        patched.start();self.addCleanup(patched.stop)
         with patch('larp_release_registry.profile_release',return_value=types.SimpleNamespace(name='v1.3.0')):
             return builder.assemble(source=self.source,profile=self.profile_path,frontend=self.front,python_home=self.runtime,
                 output=self.bundle,assembly_commit='synthetic-public',public_release=review,**kwargs)
@@ -135,7 +144,9 @@ class PortableTests(unittest.TestCase):
         import types
         self.assemble_public()
         generated=self.create(self.root/'state/native-bindings/licensed.json',b'{"invented":"licensed public metadata"}')
+        import shipped_catalog
         receipt={'path':str(generated),'sha256':launcher.digest(generated),'bytes':generated.stat().st_size,
+            'title_sha256':shipped_catalog.TITLE,
             'contracts_hash':'a'*64,'contract_count':10000,'coverage':'licensed-scripthook-native-database','reused':False,
             'appearance_ready':True,'unsupported_required_contracts':[],'gameplay_qualification':False,'license':'CC-BY-4.0'}
         config=dict(self.config,native_bindings='')

@@ -29,7 +29,7 @@ public:
     static constexpr std::array<std::uint8_t,7> kMapTypeSig{0x48,0x8d,0x15,0x3e,0x69,0x67,0x09};
     static constexpr std::uint32_t kCharacters[2]{0x072b3ff4u,0xd058819fu}; // Jason, Lucia
     static constexpr std::uint32_t kScopes[2]{0x25350e5cu,0xb3634b85u};
-    static constexpr std::uint64_t kCharacterId=0x0CDE8ACB5D22736Dull,kAttributeGet=0x5BEA2E0B99571F5Aull,kAttributeSet=0xC9441974E6FA0BD7ull;
+    static constexpr std::uint64_t kCharacterId=engine_hash("_0x0CDE8ACB5D22736D"),kAttributeGet=engine_hash("_0x5BEA2E0B99571F5A"),kAttributeSet=engine_hash("_0xC9441974E6FA0BD7");
     static constexpr int kAttrWeight=14,kAttrMuscle=29,kAttrMaxHealth=30,kAttrMaxStamina=31,kAttrMax=1000;
     static constexpr int kTopRegular=3,kRewardPerLevel=10;
     static constexpr std::size_t kMaxArena=64u<<20,kChunk=64u<<10,kChunksPerAdvance=16;

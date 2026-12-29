@@ -37,6 +37,8 @@ public:
     virtual std::optional<SandboxView> view()=0;
     // Optional freshly observed visible target; never a global pool expansion.
     virtual std::optional<SandboxSubject> priority_target(){return {};}
+    virtual bool priority_pending()const{return false;}
+    virtual void cancel_priority(){}
     // Global pool sample only; not an engine nearby-entity broadphase.
     virtual ForceBlastSample sample(unsigned kind,unsigned capacity)=0;
     virtual ForceBlastPosition coarse_position(Entity){return {};}
@@ -57,6 +59,29 @@ public:
         if(!work_clock_)work_clock_=[](){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());};
     }
     bool active()const{return active_;}
+    // The weather simulation can choose a different ground height. Bind
+    // physical contact to the exact ray identity, with no area or retargeting.
+    bool lightning_contact()const{return single_;}
+    bool begin_lightning(Entity hit,std::uint64_t now){
+        if(active_||!hit)return false;
+        try{
+            if(!port_.blocked().empty())return false;
+            const auto a=port_.current();
+            if(!a||!a->entity||!a->process||!a->model||a->collision_disabled||
+               sandbox_same(a->entity,hit)||!sandbox_position(a->position))return false;
+            const auto target=port_.inspect(hit);
+            if(!target||!sandbox_same(target->entity,hit)||!target->model||target->process!=a->process||
+               target->frozen||target->collision_disabled||!sandbox_position(target->position)||
+               !port_.permitted(*target))return false;
+            const auto id=next_force_blast_correlation();if(!id)return false;
+            candidates_.assign(1,hit);priority_=*target;actor_=*a;waiting_for_aim_=false;
+            pending_.clear();next_=0;observing_={};correlation_=id;deadline_=now+1200;
+            config_={};config_.maximum_targets=1;config_.speed=3.f;config_.lift=2.f;
+            direction_={};result_={};result_.discovered=1;
+            result_.message="Lightning contact on the aimed body";
+            active_=single_=true;return true;
+        }catch(...){return false;}
+    }
     const ForceBlastResult& result()const{return result_;}
     SandboxResult begin(std::uint64_t now,ForceBlastConfig config={}){
         try{return begin_impl(now,config);}
@@ -70,10 +95,11 @@ private:
         if(const auto why=port_.blocked();!why.empty())return {false,why};
         const auto actor=port_.current();const auto view=port_.view();
         if(!actor||!actor->entity||!actor->model||!actor->process||actor->frozen||actor->collision_disabled||!sandbox_position(actor->position)||!view||!sandbox_position(view->position)||!sandbox_finite(view->rotation)||!std::isfinite(view->fov)||view->fov<1||view->fov>179)return {false,"Player must be on foot with a qualified current camera"};
-        actor_=*actor;config_=config;direction_=sandbox_forward(view->rotation);cooldown_until_=now+1500;deadline_=now+3000;
+        single_=false;actor_=*actor;config_=config;direction_=sandbox_forward(view->rotation);cooldown_until_=now+1500;deadline_=now+3000;
         const auto correlation=next_force_blast_correlation();if(!correlation)return {false,"Force blast preparation correlation exhausted"};
         correlation_=correlation;result_={};candidates_.clear();next_=0;pending_.clear();priority_.reset();
-        try{priority_=port_.priority_target();}catch(...){result_.truncated=true;}
+        try{priority_=port_.priority_target();}catch(...){result_.truncated=true;port_.cancel_priority();}
+        waiting_for_aim_=!priority_&&port_.priority_pending();aim_deadline_=now+650;
         std::array<ForceBlastSample,3> samples;
         for(unsigned kind=0;kind<3;++kind){
             const auto capacity=force_blast_sample_capacities[kind];
@@ -90,7 +116,8 @@ private:
             const auto e=sample.entities[index];if(!e||!seen.emplace(e.lo,e.hi).second){++result_.skipped;continue;}candidates_.push_back(e);
         }
         result_.discovered=candidates_.size();active_=true;result_.message="Force blast scanning a bounded forward sample";
-        if(candidates_.empty())finish("No referenced candidates in the bounded sample");
+        if(waiting_for_aim_)result_.message="Checking the reticle before the local shockwave";
+        else if(candidates_.empty())finish("No referenced candidates in the bounded sample");
         return {true,result_.message};
     }
 public:
@@ -111,6 +138,22 @@ private:
         if(now>=deadline_){result_.truncated=true;finish("Force blast scan deadline reached; remaining candidates were not attempted");return;}
         if(const auto why=port_.blocked();!why.empty()){result_.cancelled=true;finish(why+"; remaining candidates were not attempted");return;}
         const auto actor=port_.current();if(!actor||!same(*actor,actor_)){result_.cancelled=true;finish("Player changed; remaining blast requests were cancelled");return;}
+        // A cold reticle starts an asynchronous physics request. Wait for
+        // that exact press, then put its single confirmed target first. Never
+        // widen the local cone to the horizon or apply a duplicate impulse.
+        if(waiting_for_aim_){
+            if(now<aim_deadline_){
+                priority_=port_.priority_target();
+                if(!priority_&&port_.priority_pending())return;
+            }
+            if(!priority_)port_.cancel_priority();
+            waiting_for_aim_=false;
+            if(priority_&&priority_->entity){
+                std::erase_if(candidates_,[&](Entity candidate){return sandbox_same(candidate,priority_->entity);});
+                candidates_.insert(candidates_.begin(),priority_->entity);
+                result_.discovered=candidates_.size();
+            }
+        }
         const auto work_started=shared_work_started.value_or(work_clock_());unsigned scanned=0,inspected=0,writes=0,new_preparations=0;
         std::size_t pending_polls=pending_.size();bool pending_turn=true;
         // Calls cannot be preempted: yield BETWEEN candidates after 4 ms, while
@@ -170,6 +213,7 @@ private:
     }
 private:
     ForceBlastPort& port_;WorkClock work_clock_;ForceBlastConfig config_;ForceBlastResult result_;SandboxSubject actor_{};std::optional<SandboxSubject> priority_;Vec3 direction_{};Entity observing_{};
+    bool single_{},waiting_for_aim_{};std::uint64_t aim_deadline_{};
     struct PendingPreparation {SandboxSubject subject;std::uint64_t deadline;};
     std::deque<PendingPreparation> pending_;
     std::vector<Entity> candidates_;std::size_t next_{};bool active_{};std::uint64_t deadline_{},cooldown_until_{},correlation_{};
@@ -199,6 +243,7 @@ private:
     }
     void skip(Entity e,std::uint64_t model,std::string why){observing_={};++result_.skipped;result_.outcomes.push_back({e,model,"skipped",std::move(why)});}
     void finish(std::string message){
+        if(waiting_for_aim_){port_.cancel_priority();waiting_for_aim_=false;}
         result_.unattempted=candidates_.size()-next_+pending_.size();
         for(const auto& pending:pending_)result_.outcomes.push_back({pending.subject.entity,pending.subject.model,"preparation-stopped","No impulse sent; normal knockout requested; engine recovery not yet observed"});
         pending_.clear();active_=false;result_.complete=result_.unattempted==0&&!result_.unknown&&!result_.cancelled&&!result_.truncated;result_.message=std::move(message);

@@ -86,13 +86,13 @@ void cadence_tests(){
     const auto qualified=hooks.qualified;const auto definition=hooks.definitions;
     hooks.qualified=[&](){++qualifications;return qualified();};hooks.definitions=[&](auto d){++definitions;return definition(d);};
     ClothingLeafController controller(hooks);check(controller.begin(f.current.ped,40,2,0),"cadenced direct leaf begins with its original fresh qualification");controller.advance(0);const auto initial=qualifications;
-    for(std::uint64_t now=1;now<500;++now)controller.advance(now);
-    check(qualifications==initial&&definitions==1&&!f.merges,"499 intervening script callbacks repeat neither profile nor readiness work");
-    controller.advance(500);check(qualifications==initial+1&&definitions==2,"500ms boundary polls readiness with a new qualification");
-    f.definition=l::Definition::Exact;controller.advance(999);check(!f.merges,"new readiness does not bypass the bounded polling cadence");controller.advance(1000);check(f.merges==1&&controller.held(),"next eligible readiness poll retains exact definition and before-mutation guards");
+    for(std::uint64_t now=1;now<60;++now)controller.advance(now);
+    check(qualifications==initial&&definitions==1&&!f.merges,"59 intervening script callbacks repeat neither profile nor readiness work");
+    controller.advance(60);check(qualifications==initial+1&&definitions==2,"60ms boundary polls readiness with a new qualification");
+    f.definition=l::Definition::Exact;controller.advance(119);check(!f.merges,"new readiness does not bypass the bounded polling cadence");controller.advance(120);check(f.merges==1&&controller.held(),"next eligible readiness poll retains exact definition and before-mutation guards");
     pump(controller,1100);check(controller.verified()&&!controller.active()&&!controller.held()&&f.disposals==1,"bounded selection polls still verify both before and after exact-once caller cleanup");
-    Fake timeout;timeout.definition=l::Definition::Pending;l::Bridge pending(timeout.backend());ClothingLeafController stopped(controller_backend(timeout,pending));stopped.begin(timeout.current.ped,40,2,0);for(std::uint64_t now=0;now<=30000&&stopped.active();now+=100)stopped.advance(now);
-    check(!stopped.active()&&!stopped.held()&&!timeout.merges&&timeout.disposals==1,"500ms cadence leaves the existing 30second readiness deadline unchanged");
+    Fake timeout;timeout.definition=l::Definition::Pending;l::Bridge pending(timeout.backend());ClothingLeafController stopped(controller_backend(timeout,pending));stopped.begin(timeout.current.ped,40,2,0);for(std::uint64_t now=0;now<=5000&&stopped.active();now+=100)stopped.advance(now);
+    check(!stopped.active()&&!stopped.held()&&!timeout.merges&&timeout.disposals==1,"unready clothing stops at five seconds");
 }
 void controller_tests(){
     Fake success;l::Bridge a(success.backend());ClothingLeafController c(controller_backend(success,a));
@@ -107,6 +107,26 @@ void controller_tests(){
     check(!canceled.active()&&!canceled.held()&&pending.merges==0&&pending.disposals==1,"cancel before enqueue safely drops a direct native leaf lease");
     Fake selected;l::Bridge s(selected.backend());ClothingLeafController noop(controller_backend(selected,s));check(noop.begin(selected.current.ped,30,1,0)&&noop.verified()&&!noop.active()&&!selected.acquires,"already selected target completes without adding native owners");
 }
+void stalled_glove(){
+    Fake f;f.filter_identity=true;l::Bridge bridge(f.backend());ClothingLeafController leaf(controller_backend(f,bridge));
+    WardrobeWait wait;
+    check(leaf.begin(f.current.ped,40,2,0),"queued glove");
+    for(std::uint64_t now=0;now<5000;now+=100){
+        if(wait.update(now,true,11))throw std::runtime_error("premature timeout");
+        leaf.advance(now);
+    }
+    check(wait.update(5000,true,11)&&wait.expired(),"five second boundary frees controls");
+    leaf.cancel();
+    for(std::uint64_t now=5000;now<65000;now+=500){
+        leaf.advance(now);
+        if(wait.update(now,true,12)||!wait.expired())throw std::runtime_error("late progress rearmed timeout");
+    }
+    check(leaf.held()&&leaf.active()&&!leaf.verified()&&f.merges==1&&!f.disposals,"no blind release, reapply or false success during cleanup");
+    f.ack=true;pump(leaf,65000);
+    check(!leaf.held()&&!leaf.active()&&!leaf.verified()&&f.disposals==1&&f.merges==1,"late ACK permits exact cleanup once");
+    wait.update(72000,false,0);
+    check(!wait.expired()&&!wait.update(73000,true,1)&&!wait.update(77999,true,2)&&!wait.update(80000,true,1)&&wait.update(82999,true,2),"fresh steps get five seconds each and regression cannot extend the bound");
+}
 void pending_child_is_not_idle_retryable(){
     Fake filtered;filtered.filter_identity=filtered.ack=true;l::Bridge bridge(filtered.backend());auto api=controller_backend(filtered,bridge);
     unsigned starts=0;auto child=LeafRecoveryState::Pending;
@@ -119,4 +139,4 @@ void pending_child_is_not_idle_retryable(){
     check(!controller.active()&&!controller.held()&&!controller.recovery_pending()&&controller.stage()=="rolled-back"&&filtered.current.count==3,"only independent exact restoration lets the outer clothing job complete");
 }
 }
-int main(){try{pending_child_is_not_idle_retryable();bridge_tests();batch_tests();cadence_tests();controller_tests();std::cout<<checks<<" original dynamic clothing leaf checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}
+int main(){try{stalled_glove();pending_child_is_not_idle_retryable();bridge_tests();batch_tests();cadence_tests();controller_tests();std::cout<<checks<<" original dynamic clothing leaf checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}

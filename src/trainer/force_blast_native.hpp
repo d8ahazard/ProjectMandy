@@ -13,9 +13,11 @@ public:
     std::optional<SandboxView> view()override{return sandbox_.gameplay_view();}
     std::optional<SandboxSubject> priority_target()override{
         if(!blocked().empty())return {};
-        const auto target=sandbox_.target();
+        const auto target=sandbox_.power_target();
         return target&&sandbox_.blast_permitted(*target)?target:std::nullopt;
     }
+    bool priority_pending()const override{return sandbox_.power_pending();}
+    void cancel_priority()override{sandbox_.cancel_power_target();}
     ForceBlastSample sample(unsigned kind,unsigned capacity)override {
         ForceBlastSample result;if(!blocked().empty()||kind>2||!capacity||capacity>force_blast_sample_capacities[kind]){result.reason="World sample contract refused";return result;}
         std::array<Entity,513> refs{};refs[capacity]={0x11773355aabbccddull,0x44221188ccbbffaaull};

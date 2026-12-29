@@ -97,6 +97,56 @@ void dressing_category_pages(){
     check(trainer.activate("weapons.unknown.12345678").ok&&trainer.number("weapons.item")==0&&trainer.page()=="weapons.advanced","unidentified selection keeps original raw selector index without a native call");
 }
 
+void studio_tests(){
+    using namespace mandy;using namespace mandy::studio;
+    CompositionSubject owned{};owned.ped={1,2};owned.model=2;owned.persona=3;owned.process_token=4;
+    for(unsigned key:{10,20})owned.parts.push_back({key,2,3,4,CompositionKind::Clothing,true,5,6,true,CompositionSource::ActualActor,true});
+    auto fresh=owned;std::reverse(fresh.parts.begin(),fresh.parts.end());
+    check(registered_snapshot(owned,fresh),"keyed source validation accepts identical rows in a different order");
+    fresh.parts[0].source_extra++;check(!registered_snapshot(owned,fresh),"source flags must match");
+    fresh=owned;fresh.parts[0].registered=false;check(!registered_snapshot(owned,fresh),"observation without registration is insufficient");
+    fresh=owned;fresh.parts[0].requested_state++;check(!registered_snapshot(owned,fresh),"request state is checked separately");
+    const Piece tights{1,20,3},shorts{2,21,3},shoes{3,22,4},top{4,23,5};
+    const Outfit displayed{top,tights};
+    check(verified_selection(displayed,tights,true)&&!matches(displayed,replacing({top,shoes,shorts},tights)),"a verified choice survives automatic removal of conflicting layers");
+    check(!verified_selection(displayed,shorts,true)&&!verified_selection(displayed,{1,21,3},true),"wrong item or variant cannot be confirmed");
+    check(!verified_selection(displayed,tights,false)&&!verified_selection({tights,tights},tights,true),"unverified or duplicate parts cannot qualify");
+    check(changes(displayed,displayed).empty(),"keeping the displayed outfit requires no second native mutation");
+    PreviewLease lease;
+    check(!lease.reusable(0,1,true),"unheld preview is never a resident source");
+    lease.arm(25,3);
+    check(lease.reusable(4024,3,true)&&!lease.reusable(4025,3,true),"a nearby highlight shares a bounded provider interval");
+    check(!lease.reusable(50,2,true)&&!lease.reusable(50,3,false),"actor or outfit change invalidates provider reuse");
+    Highlight h;h.focus("first",100);h.focus("second",230);
+    check(!h.ready(290)&&h.ready(410)&&h.id=="second","scrolling drops obsolete preview requests");
+    h.handled=true;h.focus("second",440);check(!h.ready(999),"same highlight is never resubmitted");
+    h.focus({},999);check(!h.ready(1200),"leaving a row disarms try-on");
+    Outfit before{{1,10,100},{2,10,200}},after=replacing(before,{3,10,100});
+    check(contains(after,{2,10,200})&&contains(after,{3,10,100})&&!contains(after,before[0]),"one item replaces its own category");
+    const auto delta=changes(before,after);
+    check(delta.size()==2&&delta.front().kind==WardrobeFlowChangeKind::Merge&&delta.back().kind==WardrobeFlowChangeKind::Remove,"new piece goes on before obsolete clothing is removed");
+    check(changes(before,before).empty()&&changes(before,replacing(before,{1,11,100})).size()==1,"no-op and same-key state changes");
+    check(matches(before,*decode(json::dump(encode(before,99)),99))&&!decode(json::dump(encode(before,99)),33),"serialized choices are per lead");
+    check(!decode("{bad",99)&&!decode(json::dump(encode({before[0],before[0]},99)),99)&&!decode(json::dump(encode({{1,1,0}},99)),99),"malformed, duplicate or untyped outfits rejected");
+    NoGame native;auto data=catalog();data.items.clear();data.categories={{"0x00000321","Shirts",WardrobeKind::Clothing}};data.caps={true,true,true,false,true,true,true,true};
+    for(unsigned i=0;i<83;++i){WardrobeItem item;item.id="shirt"+std::to_string(i);item.category="0x00000321";item.body=WardrobeBodyTag::Female;item.application_mapped=true;item.label=i?"Crew "+std::to_string(i):"Weekend polo";item.key=i+1;item.state=10;item.compatible=true;data.items.push_back(item);}
+    data.limit=100;data.total_items=83;
+    Trainer t(native,{},{},{},[&](const WardrobeRequest&){return data;});
+    std::string action;t.configure_studio([&](std::string id){action=id;return ActionResult{true,"OK"};});
+    t.activate("settings.experimental");check(t.install_prepared_wardrobe(data).ok,"studio prepared catalog");t.set_wardrobe_binding_scope(true,WardrobeBodyTag::Female);t.update_wardrobe_caps(data.caps);t.show(true);t.set_page("wardrobe");t.prepare_menu_snapshot();
+    check(t.search_supported()&&t.search_page()=="wardrobe.search"&&t.toggled("wardrobe.live"),"wardrobe has search and preview");
+    check(t.activate("wardrobe.open.0x00000321").ok&&t.rows().size()==3,"long categories split into bounded ranges");
+    t.set_page("wardrobe.search");check(t.search_items("POLO").ok&&t.rows().size()==1&&t.highlighted_garment()=="shirt0","search resolves exact visible item");
+    check(t.activate("wardrobe.pick.shirt0").ok&&action=="keep.shirt0","explicit keep uses exact displayed option");
+    t.activate("wardrobe.live");check(t.highlighted_garment().empty(),"live preview can be disabled");
+    t.studio_worn({{"studio.remove.1","Current shorts"},{"studio.remove.2","Current top"}});
+    t.set_page("wardrobe.clear.menu");check(t.select("studio.remove.1")&&t.activate("studio.remove.1").ok&&action=="studio.remove.1","single worn item is sent to the removal handler");
+    t.studio_worn({{"studio.remove.2","Current top"}});
+    check(!t.select("studio.remove.1")&&t.select("studio.remove.2"),"removed items disappear and remaining items survive");
+    check(t.activate("wardrobe.clear").ok&&action=="wardrobe.clear","all clothing has a separate explicit action");
+    t.studio_slot(2,"Weekend polo");t.prepare_menu_snapshot();t.set_page("wardrobe.outfits");
+    check(t.select("studio.load.2")&&!t.select("studio.load.3"),"only occupied slots can be loaded");
+}
 void indexed_dressing_tests(){
     using namespace mandy;NoGame native;WardrobeRequest last;unsigned apply{};
     auto data=catalog();data.items.clear();data.categories={{"shirt","Shirts",WardrobeKind::Clothing}};
@@ -269,4 +319,4 @@ void pending_recovery_handoff(){
     check(!trainer.receive_wardrobe(completed,original_revision).ok&&!trainer.wardrobe().pending(),"original correlated completion drains the job without claiming failed garment success");
 }
 }
-int main(){try{externally_recovered_metadata_generation();retained_recovery_reaches_authority_without_new_intent();pending_recovery_handoff();readable_clothing_names();source_and_identity_tests();mutation_gates_tests();async_and_validation_tests();paging_tests();ui_and_parser_tests();dressing_category_pages();indexed_dressing_tests();variant_transport_tests();paused_tree_and_prepared_mapping_tests();bulk_prepared_browse_tests();automatic_catalog_tests();asynchronous_category_browsing();reply_outbox_tests();std::cout<<checks<<" wardrobe checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}
+int main(){try{studio_tests();externally_recovered_metadata_generation();retained_recovery_reaches_authority_without_new_intent();pending_recovery_handoff();readable_clothing_names();source_and_identity_tests();mutation_gates_tests();async_and_validation_tests();paging_tests();ui_and_parser_tests();dressing_category_pages();indexed_dressing_tests();variant_transport_tests();paused_tree_and_prepared_mapping_tests();bulk_prepared_browse_tests();automatic_catalog_tests();asynchronous_category_browsing();reply_outbox_tests();std::cout<<checks<<" wardrobe checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}

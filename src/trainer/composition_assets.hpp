@@ -66,6 +66,14 @@ public:
         if(released){descriptor_=candidate_={};last_status_=0;message_="Native source provider released; no source authority is held";}return released;
     }
     bool held()const override{return lease_||release_uncertain_||task_.object()!=0;}
+    // Only the already held incoming provider survives the verified
+    // clothing-only transition. Never rebind it to a different player.
+    bool after_costume_restore(const CompositionSubject& prior,const CompositionSubject& current,
+                               const CompositionSubject& original){
+        if(!held()||!ready_||!lease_||!same_subject(before_,prior)||!same_parts(before_.parts,prior.parts)||
+           !same_subject(prior,current)||!same_subject(original,current)||!same_parts(original.parts,current.parts))return false;
+        before_=current;return true;
+    }
     OutfitDescriptor descriptor()const{return descriptor_;}
     OutfitDescriptor source_descriptor()const override{return ready_&&lease_?descriptor_:OutfitDescriptor{};}
     std::uint64_t task_object()const{return task_.object();}

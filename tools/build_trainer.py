@@ -234,6 +234,8 @@ def main():
         ('trainer_force_blast_tests', 'trainer_force_blast'),
         ('trainer_force_slam_tests', 'trainer_force_slam'),
         ('power_crime_tests', 'power_crime'),
+        ('trainer_lightning_tests', 'lightning'),
+        ('trainer_police_response_tests', 'police_response'),
         ('police_observation_tests', 'police_observation'),
         ('protected_story_actors_tests', 'protected_story_actors'),
         ('camera_aim_tests', 'camera_aim'),

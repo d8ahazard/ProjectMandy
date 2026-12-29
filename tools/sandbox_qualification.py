@@ -99,6 +99,25 @@ WORLD_TARGET = (
     ('GET_VEHICLE_PED_IS_USING',0x4bf5050,3,139,'cfbc008d44f0b8f6931c4823793ef3231cf466fa957c96ba238680ff0c800a11'),
 )
 
+# Optional flight lean. Both vector wrappers use two entity cells and the
+# same rotation order. The compose/decompose functions take radians.
+FLIGHT_FRAME = (
+    ('GET_FRAME_COUNT',0x3e85700,0,52,'01703ae7736d9bc93bb7d6948af0cecdb8ab6d8ebc24af0f8f0e1baadd9a59bf'),
+    ('flight-frame-counter',0x3eb1ef0,None,7,'8266a9a225cf8122f25fadcae1acc77fcd61daf0f589b77500ab56aedfed08c3'),
+)
+
+FLIGHT_POSE = (
+    ('SET_IK_TARGET',0x4bd7220,11,154,'cd33f6695c91f59260fb035f032f775cf5bb49cd9ca561a19d79ae834b077c3a'),
+    ('flight-hand-target',0x4be2a80,None,720,'3827a800a8b29b4aac9145283534e0fb641b543def81c7c734713a180d30c4f7'),
+    ('SET_ENTITY_ROTATION',0x3c14d00,6,109,'3e042faf6c8d897e5519f668886f550c0cb82981169422c08d3c9e1e662d1f7a'),
+    ('GET_ENTITY_ROTATION',0x3c0a7b0,3,109,'879cc185f8101aae494971dd0558faf1f24747950e313f13d2a04b897e86053e'),
+    ('flight-rotation-write',0x3c25b40,None,896,'f71bf5e885fcb1b3574fa66c1fe6ab115159a70ccfe1a7be073436d37d088106'),
+    ('flight-rotation-read',0x1b4f080,None,68,'50a79d04d5c33b775918b2e80722b78542ca8bfab6dcc56bea95adc6d91d8056'),
+    ('flight-angle-read',0x1b4f0d0,None,95,'bde3c291337a549404782a1a48f8bebe6b356facd15aaec62c7acfd158c7d6ea'),
+    ('flight-angle-decompose',0x1b4f1d0,None,3626,'0e2b40a9d4d7e97fa1f3bf6b70bbbf03be69139e1d2f15757d8ec7d7d38f9ff6'),
+    ('flight-angle-compose',0x1b3aea0,None,2493,'328d2904e3519fe9647261084b2035f2b260d91ecd2b39941e38835facf9d8d6'),
+)
+
 # One real on-foot jump transition plus world velocity. Native state and setter
 # wrappers are independently qualified; this does not establish live jump feel.
 SUPER_JUMP = (

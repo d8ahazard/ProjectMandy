@@ -18,7 +18,8 @@ struct Ray:NativePort {
             if(!surface)check((a[4]&0x80u)==0&&(a[4]&1u)==1&&(a[4]|0x80u)==0xffffffffu,"water exclusion preserves the independent solid-world and every other collision category");
             check(float_value(a[0])==1&&float_value(a[0]>>32)==2&&float_value(a[1])==3,"ray origin exact cells");
             endpoint={float_value(a[2]),float_value(a[2]>>32),float_value(a[3])};
-            if(!offsets||starts==1)check(endpoint.x==1&&endpoint.y==telekinesis_world_xy&&endpoint.z==3,"ray endpoint exactly bounded shared range");
+            if(surface&&starts>1)check(endpoint.x==1&&endpoint.y>2&&endpoint.y<=telekinesis_world_xy&&endpoint.z==3,"streamed ray stays on original camera axis in world bounds");
+            else if(!offsets||starts==1)check(endpoint.x==1&&endpoint.y==telekinesis_world_xy&&endpoint.z==3,"ray endpoint exactly bounded shared range");
             else check(std::abs(endpoint.x-1)<=telekinesis_range_metres*.016f+.01f&&std::abs(endpoint.z-3)<=telekinesis_range_metres*.016f+.01f&&endpoint.y<=telekinesis_world_xy+.01f,"widened ray stays inside matching bounded reticle aperture");out[0]=91;
         }else if(name=="GET_SHAPE_TEST_RESULT"){
             ++polls;check(a.size()==6&&a[0]==91&&a[5]==1,"same typed handle and physical-entity result filter");
@@ -63,7 +64,11 @@ void wall_landing_tests(){
   for(unsigned now=50;now<4000&&safe.active();now+=50)safe.advance(now,true);
   check(!safe.active()&&!safe.submitted()&&warped==0,"missing ground, blocked space, invalid geometry and expired handles cannot teleport");
   check(denied.child_starts<=18,"wall landing search has a fixed bound of three columns and five clearance rays each");
-  if(variant>=2)check(denied.child_starts==1,"invalid follow-up stops; it never skips an unresolved obstruction");
+  if(variant==2)check(denied.child_starts==1,"invalid geometry stops immediately");
+  if(variant==3){
+   check(denied.child_starts==3,"dead handles get two bounded replacement attempts");
+   for(const auto& query:denied.segments)check(query.first.x==denied.segments[0].first.x&&query.first.y==denied.segments[0].first.y&&query.first.z==denied.segments[0].first.z&&query.second.x==denied.segments[0].second.x&&query.second.y==denied.segments[0].second.y&&query.second.z==denied.segments[0].second.z,"reacquire the exact same segment, never skip an obstruction");
+  }
  }
  LandingRay changed;current=frame();ReticleTravel stale(changed,[&]{return std::optional<CameraProbeFrame>{current};},[&](Vec3){++moves;return true;});stale.begin(0);stale.advance(50,true);current.actor.hi++;
  stale.advance(100,true);check(!stale.active()&&changed.child_starts==1&&moves==1,"real player change cancels a follow-up without fabricating a camera or launching another segment");
@@ -130,7 +135,7 @@ void lifetime_service_tests(){
  ReticleTravel paused(held,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++premature_moves;return true;});
  check(paused.begin(0),"reticle hold begins one native query immediately");
  held.update();held.update();paused.advance(250,true);
- check(held.expired==1&&!paused.submitted()&&premature_moves==0&&paused.probe_snapshot().rejection=="invalid-handle","unserviced250ms hold reproduces observed short-teleport expiry without a range assumption");
+ check(held.expired==1&&paused.active()&&!paused.submitted()&&premature_moves==0&&held.starts==2,"unserviced 250ms hold expires and replaces the query without committing travel");
  ManagedRay kept;kept.surface=true;unsigned landed{};
  ReticleTravel live(kept,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3 destination){check(destination.y==12,"staged nearby collision remains the only destination");++landed;return true;});
  check(live.begin(0),"kept-alive reticle intent allocates once");
@@ -238,15 +243,22 @@ void native_throw_preparation(){
     p.release_manipulation(*t);
 }
 struct DisplayedCamera:World {
-    unsigned gameplay_reads{},starts{};bool missing_final{};std::vector<std::uint64_t> ray;
+    unsigned gameplay_reads{},starts{};bool missing_final{},distant{};std::vector<std::uint64_t> ray;
     bool available(std::string_view name)const override{return !missing_final||name!="GET_FINAL_RENDERED_CAM_COORD";}
     Slots call(std::string_view name,std::initializer_list<std::uint64_t> args)override{
         Slots out{};
+        if(distant&&name=="GET_SHAPE_TEST_RESULT"){
+            const std::vector<std::uint64_t> a(args);*reinterpret_cast<std::uint32_t*>(a[1])=1;
+            const float point[4]{-1999,2,3,0},normal[4]{0,0,1,0};
+            std::memcpy(reinterpret_cast<void*>(a[2]),point,16);std::memcpy(reinterpret_cast<void*>(a[3]),normal,16);
+            std::memcpy(reinterpret_cast<void*>(a[4]),&target,16);out[0]=2;return out;
+        }
+        if(distant&&name=="GET_ENTITY_COORDS"&&*args.begin()==target.lo){const Vec3 point{-1999,2,3};std::memcpy(out.data(),&point,sizeof(point));return out;}
         if(name.starts_with("GET_GAMEPLAY_CAM_")){++gameplay_reads;throw std::runtime_error("wrong camera source");}
         if(name=="GET_FINAL_RENDERED_CAM_COORD"){const Vec3 p{1,2,3};std::memcpy(out.data(),&p,sizeof(p));return out;}
         if(name=="GET_FINAL_RENDERED_CAM_ROT"){check(args.size()==1&&*args.begin()==2,"rendered rotation preserves order2 contract");const Vec3 r{0,0,1.57079632679f};std::memcpy(out.data(),&r,sizeof(r));return out;}
         if(name=="GET_FINAL_RENDERED_CAM_FOV"){out[0]=fslot(63.f);return out;}
-        if(name=="START_SHAPE_TEST_LOS_PROBE"){++starts;ray.assign(args);out[0]=91;return out;}
+        if(name=="START_SHAPE_TEST_LOS_PROBE"){++starts;ray.assign(args);out[0]=90+starts;return out;}
         return World::call(name,args);
     }
 };
@@ -259,6 +271,14 @@ void displayed_camera_tests(){
     check(std::abs(view->rotation.z-90.f)<.001f&&view->fov==63.f&&w.gameplay_reads==0,"rendered radians convert once; FOV unchanged; no gameplay-camera read");
     q.camera_ray=true;check(!p.target()&&p.target_pending()&&w.starts==1,"native target starts exactly one rendered-view ray");
     check(w.ray.size()==8&&std::abs(float_value(w.ray[2])+telekinesis_world_xy)<.02f&&std::abs(float_value(w.ray[2]>>32)-2.f)<.02f,"ray endpoint follows displayed90degree view rather than hidden gameplay camera");
+    w.distant=true;
+    check(!p.power_target()&&p.power_pending()&&w.starts==2,"power starts an independent sight line while preview drains");
+    p.cancel_preview();p.poll_target_cleanup();const auto hit=p.power_target();
+    check(hit&&hit->position.x==-1999&&sandbox_same(hit->entity,w.target),"preview cancellation preserves exact entity acquired two kilometres away");
+    check(p.preview_target(1000)==1&&p.preview_surface()==ReticleSurface::Unknown,"new preview has no stale action hit");
+    p.poll_target_cleanup();
+    check(p.preview_target(1040)==2&&p.preview_surface()==ReticleSurface::Contact,"same centre result provides distinct entity and strike cues");
+    p.cancel_preview();check(p.preview_surface()==ReticleSurface::Unknown,"cancellation drops geometry cue immediately");
     w.missing_final=true;check(!p.gameplay_view(),"missing rendered getter never falls back to gameplay-camera values");
 }
 }
@@ -295,8 +315,9 @@ void distant_preparation_tests(){
  check(t.submitted()&&!t.active()&&!t.focus_owned()&&moves==1&&releases==1&&r.starts==3,"actual2km surface after preparation submits one existing travel transaction");
  check(t.probe_snapshot().hit_distance_available&&t.probe_snapshot().hit_distance_metres==2000,"reticle diagnostics expose observed distant contact, not prefetch distance");
  Ray empty;empty.surface=true;empty.status=2;empty.hit=0;unsigned requests{},clears{},warps{};ReticleTravel none(empty,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});
+ check(none.reach()==telekinesis_range_metres&&none.preparation_steps()>8,"default streaming extends through the supported world");none.configure_reach(8000,300);
  none.configure_preparation([&](Vec3){++requests;return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Acquired,{}};},[&]{++clears;return true;});none.begin(0);
- const auto steps=static_cast<unsigned>(none.preparation_steps());check(steps==5,"default reach prepares five distant steps out to 8 km");
+ const auto steps=static_cast<unsigned>(none.preparation_steps());check(steps==5,"custom reach prepares five distant steps out to 8 km");
  for(unsigned i=0;i<steps;++i){const auto at=i*400;none.advance(at+50,true);none.advance(at+200,true);none.advance(at+400,true);}none.advance(steps*400+100,true);
  check(!none.active()&&!none.submitted()&&requests==steps&&empty.starts==steps+1&&clears==1&&warps==0,"bounded preparation stages never turn an empty endpoint or sky into a warp");
  Ray far;far.surface=true;far.status=2;far.hit=0;std::vector<float> far_points;ReticleTravel reach(far,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});
@@ -304,16 +325,35 @@ void distant_preparation_tests(){
  reach.configure_reach(16000,600);check(reach.preparation_steps()==8&&reach.stream_wait()==600,"a longer reach adds distant steps and keeps its settle time");
  reach.begin(0);for(unsigned i=0;i<8;++i){const auto at=i*800;reach.advance(at+50,true);reach.advance(at+400,true);reach.advance(at+700,true);}reach.advance(8*800+100,true);
  check(far_points.size()==8&&std::abs(far_points[6]-15000.f)<1&&std::abs(far_points.back()-16000.f)<1&&!reach.active()&&warps==0,"the last step stops exactly at the chosen reach and an empty ray still never warps");
- reach.configure_reach(100000,10);check(reach.reach()==20000&&reach.stream_wait()==200,"reach and settle time stay within their bounds");
- Ray motion;motion.surface=true;motion.status=2;motion.hit=0;current=frame();unsigned cancelled_clear{};ReticleTravel cancelled(motion,[&]{return std::optional<CameraProbeFrame>{current};},[&](Vec3){++warps;return true;});cancelled.configure_preparation([](Vec3){return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Acquired,{}};},[&]{++cancelled_clear;return true;});cancelled.begin(0);cancelled.advance(50,true);current.origin.x+=2;cancelled.advance(100,true);check(!cancelled.active()&&cancelled_clear==1&&motion.starts==1&&warps==0,"camera movement during prefetch cancels and releases owned focus without another query");
+ reach.configure_reach(100000,10);check(reach.reach()==100000&&reach.stream_wait()==200,"reach can exceed 20km and settle time stays bounded");
+ Ray motion;motion.surface=true;motion.status=2;motion.hit=0;current=frame();unsigned cancelled_clear{};ReticleTravel cancelled(motion,[&]{return std::optional<CameraProbeFrame>{current};},[&](Vec3){++warps;return true;});cancelled.configure_preparation([](Vec3){return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Acquired,{}};},[&]{++cancelled_clear;return true;});cancelled.begin(0);cancelled.advance(50,true);current.origin.x+=20;cancelled.advance(100,true);check(cancelled.active(),"flight motion preserves pending stream intent");current.direction={1,0,0};cancelled.advance(120,true);check(!cancelled.active()&&cancelled_clear==1&&motion.starts==1&&warps==0,"turning away during prefetch cancels and releases owned focus without another query");
  Ray busy;busy.surface=true;busy.status=2;busy.hit=0;unsigned foreign_clears{};ReticleTravel foreign(busy,[]{return std::optional<CameraProbeFrame>{frame()};},[](Vec3){return true;});foreign.configure_preparation([](Vec3){return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Refused,"Another focus owner"};},[&]{++foreign_clears;return true;});foreign.begin(0);foreign.advance(50,true);check(!foreign.active()&&foreign_clears==0,"refused prefetch never clears another service's streaming focus");
  Ray uncertain;uncertain.surface=true;uncertain.status=2;uncertain.hit=0;bool release_ready{};ReticleTravel cleanup(uncertain,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});cleanup.configure_preparation([](Vec3){return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Uncertain,{}};},[&]{return release_ready;});cleanup.begin(0);cleanup.advance(50,true);check(cleanup.active()&&cleanup.focus_owned()&&std::string(cleanup.phase())=="cleanup"&&uncertain.starts==1,"uncertain preparation retains cleanup only; no ray replay or movement");release_ready=true;cleanup.advance(100,false);check(!cleanup.active()&&!cleanup.focus_owned()&&warps==0,"owned cleanup can acknowledge while normal gameplay actions are withheld");
- Ray timeout;timeout.surface=true;timeout.status=2;timeout.hit=0;unsigned deadline_clear{};ReticleTravel deadline(timeout,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});deadline.configure_preparation([](Vec3){return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Acquired,{}};},[&]{++deadline_clear;return true;});deadline.begin(0);deadline.advance(50,true);deadline.advance(12000,true);check(!deadline.active()&&deadline_clear==1&&timeout.starts==1&&warps==0,"total12second acquisition bound releases focus without a new late query");
+ Ray timeout;timeout.surface=true;timeout.status=2;timeout.hit=0;unsigned deadline_clear{};ReticleTravel deadline(timeout,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});deadline.configure_preparation([](Vec3){return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Acquired,{}};},[&]{++deadline_clear;return true;});deadline.configure_reach(8000,300);deadline.begin(0);deadline.advance(50,true);deadline.advance(12000,true);check(!deadline.active()&&deadline_clear==1&&timeout.starts==1&&warps==0,"total12second acquisition bound releases focus without a new late query");
  Ray wall;wall.surface=true;wall.status=2;wall.hit=0;unsigned wall_prepares{},wall_releases{};ReticleTravel occluded(wall,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});occluded.configure_preparation([&](Vec3){++wall_prepares;return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Acquired,{}};},[&]{++wall_releases;return true;});occluded.begin(0);occluded.advance(50,true);occluded.advance(200,true);occluded.advance(400,true);wall.hit=1;wall.entity={};wall.normal={1,0,0};wall.point={1,12,3};occluded.advance(450,true);check(!occluded.active()&&!occluded.submitted()&&wall_prepares==1&&wall_releases==1&&wall.starts==3&&warps==0,"a failed front-side follow-up after preparation stops without skipping the wall or replaying a query");
  Ray plain;plain.surface=true;plain.status=2;plain.hit=0;ReticleTravel no_preparation(plain,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});no_preparation.begin(0);no_preparation.advance(50,true);no_preparation.advance(100,true);check(!no_preparation.active()&&plain.starts==1&&warps==0&&no_preparation.probe_snapshot().rejection=="no-hit","one genuine no-hit ends an unprepared intent without silently rebuilding rays");
  Ray retained;retained.surface=true;retained.status=2;retained.hit=0;bool clear_ready{};unsigned release_attempts{};ReticleTravel no_late_move(retained,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++warps;return true;});no_late_move.configure_preparation([](Vec3){return ReticlePreparationDecision{ReticlePreparationDecision::Kind::Acquired,{}};},[&]{++release_attempts;return clear_ready;});no_late_move.begin(0);no_late_move.advance(50,true);no_late_move.advance(200,true);no_late_move.advance(400,true);retained.hit=1;no_late_move.advance(450,true);check(no_late_move.active()&&no_late_move.focus_owned()&&release_attempts==1&&warps==0,"unacknowledged focus release blocks movement without immediately repeating the release");clear_ready=true;no_late_move.advance(500,false);check(!no_late_move.active()&&!no_late_move.submitted()&&warps==0,"later cleanup acknowledgement does not replay a saved landing");
 }
 void reticle_travel_tests(){
+ {
+    Ray hover;hover.surface=true;hover.status=2;hover.entity={};hover.normal={0,0,1};unsigned submissions{};
+    ReticleTravel travel(hover,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++submissions;return true;});
+    check(travel.begin(0),"begin hovering");travel.advance(20,true,false,true);
+    check(travel.active()&&!submissions,"hover waits without clearing a freeze");
+    travel.advance(80,true);check(travel.submitted()&&submissions==1,"submit once when hover settles");
+    check(travel.begin(200),"begin frozen hover");travel.advance(210,true,false,true);travel.advance(980,true,false,true);
+    check(!travel.active()&&!travel.submitted()&&submissions==1,"persistent game freeze cancels safely");
+ }
+ {
+    Ray expired;expired.surface=true;expired.status=0;unsigned submissions{};
+    ReticleTravel retry(expired,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++submissions;return true;});
+    check(retry.begin(0),"begin expiring surface probe");retry.advance(20,true);
+    check(retry.active()&&expired.starts==2&&!submissions,"dead handle reacquires the same aim without moving");
+    expired.status=2;expired.normal={0,0,1};expired.entity={};retry.advance(40,true);
+    check(!retry.active()&&retry.submitted()&&submissions==1,"one fresh hit submits exactly one destination");
+    expired.status=0;retry.begin(100);retry.advance(120,true);retry.advance(140,true);retry.advance(160,true);
+    check(!retry.active()&&!retry.submitted()&&expired.starts==5&&submissions==1,"two replacement handles maximum per intent");
+ }
  Ray vehicle;vehicle.surface=true;vehicle.status=2;vehicle.normal={1,0,0};unsigned seats{},floor_moves{};
  ReticleTravel seat(vehicle,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++floor_moves;return true;},[&](const CameraSurfaceHit& hit,std::uint64_t){check(hit.entity.lo==20,"typed hit preserves actual vehicle reference");++seats;return ReticleLandingDecision{ReticleLandingDecision::Kind::Submitted,"Seat request submitted once"};});
  check(seat.begin(0),"vehicle reticle intent begins");seat.advance(20,true);check(seat.submitted()&&seats==1&&floor_moves==0,"vehicle side hit goes to qualified seat route before floor normal check and never roof drops");
@@ -326,7 +366,7 @@ void reticle_travel_tests(){
  Ray wall;wall.surface=true;wall.status=2;wall.normal={1,0,0};ReticleTravel denied(wall,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++moves;return true;});denied.begin(0);denied.advance(50,true);check(!denied.active()&&!denied.submitted()&&moves==1,"vertical wall cannot become a landing point");
  Ray pending;pending.surface=true;ReticleTravel cancelled(pending,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++moves;return true;});cancelled.begin(0);cancelled.advance(50,false);pending.status=2;cancelled.advance(100,false);check(!cancelled.active()&&moves==1&&pending.starts==1,"menu cancellation drains only its outstanding query");
  Ray changed;changed.surface=true;changed.status=2;current=frame();ReticleTravel stale(changed,[&](){return std::optional<CameraProbeFrame>{current};},[&](Vec3){++moves;return true;});stale.begin(0);current.process=10;stale.advance(50,true);check(!stale.active()&&moves==1,"changed process cannot move a replacement actor");
- Ray aim;aim.surface=true;aim.status=2;current=frame();ReticleTravel moved(aim,[&](){return std::optional<CameraProbeFrame>{current};},[&](Vec3){++moves;return true;});moved.begin(0);current.origin.x+=2;moved.advance(50,true);check(!moved.active()&&moves==1,"moving camera cannot retarget an old teleport intent");
- Ray timeout;timeout.surface=true;ReticleTravel bounded(timeout,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++moves;return true;});bounded.begin(0);bounded.advance(4600,true);check(!bounded.active()&&!bounded.submitted()&&moves==1,"unresolved query has a bounded deadline and cannot move anything");
+ Ray aim;aim.surface=true;aim.status=2;current=frame();ReticleTravel moved(aim,[&](){return std::optional<CameraProbeFrame>{current};},[&](Vec3){++moves;return true;});moved.begin(0);current.origin.x+=22;moved.advance(50,true);check(!moved.active()&&moves==2&&moved.submitted()&&moved.probe_snapshot().origin.x==1,"moving camera preserves original clicked point instead of cancelling or retargeting");
+ Ray timeout;timeout.surface=true;ReticleTravel bounded(timeout,[]{return std::optional<CameraProbeFrame>{frame()};},[&](Vec3){++moves;return true;});bounded.begin(0);bounded.advance(4600,true);check(!bounded.active()&&!bounded.submitted()&&moves==2,"unresolved query has a bounded deadline and cannot move anything");
 }
 int main(){try{wall_landing_tests();world_range_tests();checked_query_tests();distant_preparation_tests();reticle_travel_tests();shared_target_tests();aperture_tests();probe_tests();lifetime_service_tests();eligibility_tests();native_throw_preparation();displayed_camera_tests();std::cout<<checks<<" native target checks passed\n";return 0;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

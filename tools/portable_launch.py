@@ -166,6 +166,8 @@ def verify(root):
         if path.is_symlink() or not path.is_file() or digest(path)!=row['sha256'] or path.stat().st_size!=row['bytes']:
             raise ValueError('Portable frontend changed')
     if public:
+        import shipped_catalog
+        shipped_catalog.check_manifest(manifest)
         expected=names|{'portable-settings.json','portable-manifest.json'}
         actual={p.relative_to(root).as_posix()for p in root.rglob('*')if p.is_file()}
         if actual!=expected:raise ValueError('Public portable contains files outside its reviewed manifest')
@@ -271,6 +273,10 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
         profile.update(prepared_catalog_manifest={'path':str(external(supplied.get('path',''),root)),'sha256':supplied.get('sha256')},portable_root=str(boundary))
     binding_policy=resolve_native_bindings_policy(manifest);binding_receipt=None
     profile['native_bindings_policy']=binding_policy
+    if manifest.get('display_catalog'):
+        import shipped_catalog
+        profile.update(display_catalog=manifest['display_catalog'], catalog_mode='prepared', pipeline_startup='recorded')
+        stamp=shipped_catalog.title_stamp(game)
     if config.get('enable_addon',True):
         bindings=configured_path(config['native_bindings'],root) if config.get('native_bindings') else None
         expected=manifest.get('native_bindings_sha256')
@@ -369,7 +375,13 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
             if path.stat().st_size>16384 or not isinstance(load(path),dict):raise ValueError('Invalid bounded replacement profile')
             environment['PROJECT_MANDY_REPLACEMENT_PROFILE']=str(path)
             files.append({'path':path.relative_to(addon).as_posix(),'bytes':path.stat().st_size,'sha256':digest(path)})
-        write(addon/'staging-manifest.private.json',{'version':1,'no_old_identity_receipts':True,'no_pending_requests_copied':True,'payloads':payloads,'files':files})
+        staging={'version':1,'no_old_identity_receipts':True,'no_pending_requests_copied':True,'payloads':payloads,'files':files}
+        if manifest.get('display_catalog'):
+            if stamp != shipped_catalog.title_stamp(game):
+                raise ValueError('The game changed during setup. Reopen the launcher.')
+            staging['prepared_metadata']=shipped_catalog.stage(root,home,binding_receipt,stamp)
+            environment['PROJECTMANDY_CATALOG_MODE']='prepared'
+        write(addon/'staging-manifest.private.json',staging)
         profile['projectmandy_addon']={'version':1,'enabled':True,'session':str(addon),'home':str(home),'payloads':payloads,'environment':environment}
     else:
         profile['launcher_settings']=dict(profile['launcher_settings'],character='off')
