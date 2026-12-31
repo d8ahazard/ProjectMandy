@@ -14,8 +14,9 @@ class ReplacementSourceLifecycle(unittest.TestCase):
   self.assertIn('if(recipe_done&&outgoing_done)',block)
  def test_previous_verified_source_not_pending_source_binds_reacquisition(self):
   s=(ROOT/'src/trainer/plugin.cpp').read_text(encoding='utf-8')
-  self.assertIn('begin(selected_replacement,replacement_verified_source_parts,GetTickCount64())',s)
-  self.assertIn('if(mandy_clothes_verified){const bool had_previous=!replacement_verified_source_parts.empty();replacement_verified_source_parts=replacement_source_parts;',s)
+  self.assertEqual(s.count('begin(selected_replacement,replacement_verified_source_parts,GetTickCount64(),confirmed_salon_hair)'),2)
+  self.assertIn('f.source->begin(selected_replacement,replacement_verified_source_parts,now,confirmed_salon_hair)',s)
+  self.assertIn('if(mandy_clothes_verified){const bool had_previous=!replacement_verified_source_parts.empty();confirmed_salon_hair.reset();replacement_verified_source_parts=replacement_source_parts;',s)
   self.assertIn('capture_owned_sources();},[]{return composition_port->capture();}',s)
  def test_suit_transfer_is_actor_bound_and_separate_from_restore_action(self):
   s=(ROOT/'src/trainer/plugin.cpp').read_text(encoding='utf-8')

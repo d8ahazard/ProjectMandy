@@ -32,6 +32,7 @@ projectmandy_wardrobe/installation.py projectmandy_catalog/__init__.py projectma
 projectmandy_catalog/itemdb.py projectmandy_catalog/text_table.py projectmandy_catalog/cached_text.py projectmandy_catalog/weapons.py
 projectmandy_catalog/vehicles.py projectmandy_catalog/pedtype.py projectmandy_catalog/model_names.py projectmandy_catalog/prepared_names.py projectmandy_catalog/ped_models.py projectmandy_catalog/ped_names.py'''.split())
 # Original creator tools only; no user packages or generated catalogs.
+HELPERS += ('tools/gtamcp.py','tools/live_console.py','tools/live_game.py','tools/input_action_registry.py')
 HELPERS += ('tools/test_pc_start.py','tools/mandy.py','tools/menu.py','tools/sdk_session.py')
 PYTHON_PACKAGES += ('python/projectmandy_packages/__init__.py', 'python/projectmandy_packages/archive.py', 'python/projectmandy_packages/manifest.py', 'python/projectmandy_packages/store.py', 'python/projectmandy_sdk/__init__.py', 'python/projectmandy_sdk/client.py', 'python/projectmandy_sdk/errors.py', 'python/projectmandy_sdk/recipes.py', 'python/projectmandy_sdk/registry.py', 'python/projectmandy_simulator/__init__.py', 'python/projectmandy_simulator/host.py', 'python/projectmandy_simulator/world.py')
 PYTHON_PACKAGES += ('python/projectmandy_host/__init__.py','python/projectmandy_host/host.py')
@@ -249,6 +250,9 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
     for name in HELPERS+python_package_files(source)+CREATOR_DOCUMENTS+BUNDLED_MAPPINGS+('tools/larp_settings_catalog.json','LICENSE','NOTICE.txt'):
         if name in BUNDLED_MAPPING_FILES:validate_bundled_mapping(source,name,(source/name).read_bytes())
         copy(source/name,output/name)
+    if (source / "src/trainer/trainer_model.hpp").is_file():
+        from live_console import source_index
+        write(output / "tools/gtamcp-menu.json", source_index(source / "src/trainer"))
     for p,rel in python_files(python_home):copy(p,output/'python-runtime'/rel)
     # An embeddable _pth normally suppresses PYTHONPATH; append only our authored
     # helper paths. site-packages stays disabled, unlike an installed interpreter.
@@ -297,7 +301,7 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
     write(output/'portable-settings.json',config)
     (output/'README.txt').write_text('ProjectMandy private test application\n\nOpen ProjectMandy_Launcher.exe beside Data. Choose your installed game folder in the app.\nAll settings, caches, catalogs, logs and saves default to %LOCALAPPDATA%/ProjectMandy. Set PROJECTMANDY_DATA_DIR to change that one folder. No CMD or system Python is required.\nMoving both ProjectMandy_Launcher.exe and Data together is supported. No save or game executable is included.\nQualified native bindings remain a private prerequisite unless explicitly bundled for this private build.\nA different GPU/driver may require rebuilding pipelines; they are not bundled.\nExternal dependencies and optional local metadata are for private testing only. Do not redistribute.\nF4 opens and closes the trainer.\n',encoding='utf-8')
     if public:
-        (output/'README.txt').write_text('ProjectMandy '+product_version+'\n\nOpen ProjectMandy_Launcher.exe beside Data. Select your installed game folder, choose Launch or Preload.\nThe compatibility runtime and Python interpreter are included. No system Python setup is required.\nSettings, native metadata, caches, logs and saves default to %LOCALAPPDATA%/ProjectMandy. PROJECTMANDY_DATA_DIR changes that one storage root.\nThe first launch downloads licensed ScriptHook VI native metadata with attribution. Internet is required for that download. Clothing, character, weapon and vehicle display tables are prebuilt for the supported game version. No game archive scan or manual player confirmation is required. No game installation, save or private profile is included.\nF4 opens the trainer. Experimental features and model compatibility require gameplay qualification; metadata presence does not establish compatibility.\nKeep ProjectMandy_Launcher.exe and Data together. See licenses/components.json for bundled component notices and corresponding source.\n',encoding='utf-8')
+        (output/'README.txt').write_text('ProjectMandy '+product_version+'\n\nOpen ProjectMandy_Launcher.exe beside Data. Select your installed game folder, choose Launch or Preload.\nThe compatibility runtime and Python interpreter are included. No system Python setup is required.\nSettings, native metadata, caches, logs and saves default to %LOCALAPPDATA%/ProjectMandy. PROJECTMANDY_DATA_DIR changes that one storage root.\nThe first launch downloads licensed ScriptHook VI native metadata with attribution. Internet is required for that download. Clothing, hairstyle, character, weapon and vehicle display tables are prebuilt for the supported game version. No game archive scan or manual player confirmation is required. No game installation, save or private profile is included.\nF4 opens the trainer. Experimental features and model compatibility require gameplay qualification; metadata presence does not establish compatibility.\nKeep ProjectMandy_Launcher.exe and Data together. See licenses/components.json for bundled component notices and corresponding source.\n',encoding='utf-8')
     environment={key:item for key,item in block.get('environment',{}).items() if key in ('SHVI_MODEL_LOOKUP_TRACE','SHVI_MODEL_IDENTITY_PROBE','PROJECT_MANDY_APPEARANCE','PROJECT_MANDY_EXPERIMENTAL','PROJECT_MANDY_AUTO_FULL_OUTFIT','PROJECT_MANDY_SCENE_CENSUS','PROJECT_MANDY_REPLACEMENT_AUTOSTART','PROJECT_MANDY_REPLACEMENT_REDIRECT','PROJECT_MANDY_ITEM_VM_THUNK','PROJECT_MANDY_ITEM_VM_ZERO_TAIL','SHVI_EXPERIMENTAL_VEHICLE')}
     manifest={'schema':'ProjectMandy.Portable' if public else 'ProjectMandy.PrivatePortable','version':2,'created_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'layout':'app-data','frontend':frontend_row,'private_inputs':private_files,'distribution':'public-release' if public else 'private-only' if private_files else 'external-dependencies-private-test','provenance':provenance,'runtime_sha256':runtime['sha256'],'original_release_sha256':value['original_release']['sha256'],
@@ -311,7 +315,7 @@ def assemble(*,source,profile,frontend,python_home,output,assembly_commit,config
         import shipped_catalog
         from pm_runtime import PRIVATE
         folder=Path(public_release.get('display_catalog_directory', PRIVATE/'catalogs'/'display-v1'))
-        for name, _, sha in shipped_catalog.FILES.values():
+        for name, _, sha in (*shipped_catalog.FILES.values(), shipped_catalog.SALON):
             copy(folder/name, output/'display'/name, sha)
         manifest['display_catalog']=shipped_catalog.GENERATION
         manifest['release_version']=reviewed.name

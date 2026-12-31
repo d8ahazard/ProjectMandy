@@ -274,7 +274,7 @@ bool write_out(void* target,const void* value,std::size_t bytes) noexcept {
 bool source_current(std::uint64_t ped,std::array<SourceRow,128>& rows,std::uint32_t& count){
     SourceProvenance snapshot;std::string why;
     const SelectionReadProfile selected{binding.base,binding.size,true,binding.stride_rva,binding.indices_rva,binding.pool_rva};
-    if(!capture_source_provenance([](std::uint64_t at,void* out,std::size_t bytes){return copy(static_cast<std::uintptr_t>(at),out,bytes);},
+    if(!capture_with_salon_undo([](std::uint64_t at,void* out,std::size_t bytes){return copy(static_cast<std::uintptr_t>(at),out,bytes);},
         SourceReadProfile{selected,true},ped,snapshot,why)||snapshot.rows.size()>rows.size())return false;
     count=static_cast<std::uint32_t>(snapshot.rows.size());std::copy(snapshot.rows.begin(),snapshot.rows.end(),rows.begin());return true;
 }
@@ -642,7 +642,7 @@ bool replacement_source(const Descriptor& desc,std::array<SourceRow,128>& rows,s
 }
 bool complete_replacement(std::span<const SourceRow> rows){
     if(intent::complete_mandy(rows))return true;
-    for(const auto& core:replacement_cores)if(core.count&&replacement_identity::core_matches(rows,std::span<const SourceRow>{core.rows.data(),core.count},kind))return true;
+    for(const auto& core:replacement_cores)if(core.count&&replacement_identity::styled_core_matches(rows,std::span<const SourceRow>{core.rows.data(),core.count},kind))return true;
     return false;
 }
 int replacement_rows_v3(std::uint64_t low,std::uint32_t high,void* out,std::uint32_t capacity,std::uint32_t* count_out){
@@ -819,7 +819,9 @@ int prepare_v2(std::uint64_t ped,const void* before,std::uint32_t before_count,c
         [](const SourceRow& row){return (row.extra&0xffff0000u)!=0;});
     const auto actor_rows=std::span<const SourceRow>(actual.data(),actual_count);
     const auto qualified_row=[&](const SourceRow& row){
-        return row_metadata(row,true)||(retained_snapshot&&replacement_identity::retained_clothing(row,actor_rows,kind));
+        return row_metadata(row,true)||(retained_snapshot&&(
+            replacement_identity::retained_clothing(row,actor_rows,kind)||
+            replacement_identity::outgoing_salon_hair(row,actor_rows,kind)));
     };
     if(retained_snapshot){
         // Require full metadata, unique keys, valid constructor flags and a
@@ -1268,7 +1270,11 @@ int capture_intent(std::uint64_t ped,std::uint64_t session,std::uint64_t expecte
     if(!baseline_identity(ped,session,actual)||!intent::eligible(actual)||!targeted_current(ped,rows,count)||
        !intent_observed_rows(rows,count)||!complete_replacement({rows.data(),count})||!baseline_identity(ped,session,again)||again!=actual)return 4;
     const auto old=desired_intent;std::uint64_t next=0;const auto result=desired_intent.capture(actual,{rows.data(),count},expected,false,next,complete_replacement({rows.data(),count}));
-    if(result)return result;if(!write_out(revision,&next,8)){desired_intent=old;return 6;}return 0;
+    if(result)return result;if(!write_out(revision,&next,8)){desired_intent=old;return 6;}
+    for(auto& entry:actor_details)
+        if(entry.ped==ped&&entry.model==actual.model&&entry.handle==actual.handle)
+            entry.details.confirm_hair({rows.data(),count},kind);
+    return 0;
 }
 int intent_original(std::uint64_t session,std::uint64_t revision,void* out,std::uint32_t capacity,std::uint32_t* count){
     PreserveError error;std::lock_guard lock(access);const std::uint32_t zero=0;

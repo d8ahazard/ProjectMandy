@@ -12,13 +12,31 @@ inline bool same_exact_source_snapshot(const CompositionSubject&a,const Composit
  for(std::size_t i=0;i<a.parts.size();++i)if(composition_row(a.parts[i])!=composition_row(b.parts[i])||a.parts[i].kind!=b.parts[i].kind)return false;
  return true;
 }
+// Both Enter and Back can install a new actor-owned leaf. The displayed
+// selection is insufficient to identify its context and constructor bytes.
+inline std::optional<CompositionRow> verified_salon_source(const CompositionSubject& verified,const CompositionSubject& owned){
+ if(verified.persona!=0xd058819f||!same_subject(verified,owned))return {};
+ const auto only_hair=[](const CompositionSubject& subject)->const CompositionPart*{
+  const CompositionPart* hair=nullptr;
+  for(const auto& part:subject.parts)if(part.category==0x864b03ae){
+   if(hair||part.kind!=CompositionKind::Identity||!part.key||!part.state)return nullptr;
+   hair=&part;
+  }
+  return hair;
+ };
+ const auto* selected=only_hair(verified);
+ const auto* actual=only_hair(owned);
+ if(!selected||!actual||actual->key!=selected->key||actual->state!=selected->state||
+    !actual->source_provenance||!actual->owned_definition_observed||actual->source_basis!=CompositionSource::ActualActor)return {};
+ return composition_row(*actual);
+}
 struct ReplacementSourceProviderDiagnostic {std::string message;std::uint32_t native_task_status{};bool held{},task_present{};};
 class ReplacementSourceReacquisition {
 public:
  using Capture=std::function<std::optional<CompositionSubject>()>;
  using Diagnostic=std::function<ReplacementSourceProviderDiagnostic()>;
  ReplacementSourceReacquisition(CompositionAssets& assets,Capture owned,Capture strict,Diagnostic diagnostic={}):assets_(assets),owned_(std::move(owned)),strict_(std::move(strict)),diagnostic_(std::move(diagnostic)){}
- bool begin(const ReplacementProfile& selected,std::span<const CompositionPart> verified_source,std::uint64_t now){
+ bool begin(const ReplacementProfile& selected,std::span<const CompositionPart> verified_source,std::uint64_t now,std::optional<CompositionRow> confirmed_hair={}){
   if(assets_.held()||state_==CompositionAssetState::Uncertain)return false;before_.reset();ready_.reset();staged_.reset();missing_.clear();provider_diagnostic_={};last_provider_state_=state_=CompositionAssetState::Refused;
   if(!selected.valid()||!pm::appearance::replacement_identity::supported(selected.model,selected.expected_descriptor())||verified_source.empty()||verified_source.size()>128||now>UINT64_MAX-60000)return fail("No exact previously verified replacement provider is available");
   const auto before=capture(owned_);
@@ -26,6 +44,13 @@ public:
   std::vector<CompositionRow> actual,provider;std::map<std::uint32_t,unsigned> categories;std::set<std::uint32_t> keys;
   for(const auto& part:before->parts){if(!part.key||!part.state||!part.category||!part.source_provenance||part.source_basis!=CompositionSource::ActualActor||!part.owned_definition_observed||!keys.insert(part.key).second)return fail("Outgoing actor source ownership is not exact");actual.push_back(composition_row(part));categories[part.category]=static_cast<unsigned>(part.kind);if(!part.registered)missing_.push_back(part.key);}
   for(const auto& part:verified_source){if(!part.registered||!part.source_provenance||part.source_basis!=CompositionSource::ExactProvider)return fail("Previous replacement provider lacks genuine source provenance");provider.push_back(composition_row(part));if(const auto it=categories.find(part.category);it!=categories.end()&&it->second!=static_cast<unsigned>(part.kind))return fail("Outgoing provider classification conflicts with actor-owned data");categories[part.category]=static_cast<unsigned>(part.kind);}
+  // The outgoing catalog is still the original provider. Only the exact
+  // observed hair row kept through the salon may differ in the comparison.
+  if(confirmed_hair&&confirmed_hair->category==0x864b03ae&&confirmed_hair->key&&
+     confirmed_hair->state&&confirmed_hair->selected_state&&
+     std::count(actual.begin(),actual.end(),*confirmed_hair)==1){
+   for(auto& row:provider)if(row.category==0x864b03ae)row=*confirmed_hair;
+  }
   if(!pm::appearance::replacement_identity::core_matches(std::span<const CompositionRow>(actual),std::span<const CompositionRow>(provider),[&](auto category){return categories.at(category);}))return fail("Current actor does not match the last verified replacement core");
   before_=*before;CompositionPlan plan;plan.before=*before;plan.rows=actual;plan.replacement_model=selected.model;plan.replacement_provider={selected.expected_descriptor(),0xff030404};
   deadline_=now+60000;state_=CompositionAssetState::Uncertain;try{state_=assets_.begin(plan,now);}catch(...){remember_provider(CompositionAssetState::Uncertain);message_=provider_message("Outgoing provider acquisition outcome is uncertain; no replay");return true;}remember_provider(state_);message_=provider_message("Reacquiring the outgoing verified replacement provider before strict capture");return state_!=CompositionAssetState::Refused||assets_.held();

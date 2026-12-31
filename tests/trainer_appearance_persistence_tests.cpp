@@ -12,11 +12,12 @@ CompositionSubject chosen(){CompositionSubject s;s.ped={0x60001,3};s.model=0x6b1
 struct Fake;Fake* active;
 struct Fake {
  policy::Store store;CompositionSubject current=chosen(),saved=current,before=current;bool ready=true,apply=true,attached=true,qualification=true,capture_ok=true,observation_ready=true;int captures=0,prepares=0,releases=0,replaces=0,abandoned=0;std::uint64_t last_target=0;
+ std::uint64_t expected_model{};
  bool provider_ready=true,provider_refused=false,provider_can_release=true,strict_needs_provider=false,evict_after_release=false;unsigned provider_begins{},provider_releases{},strict_without_provider{};
  struct Assets final:CompositionAssets {
     Fake& f;bool lease{};explicit Assets(Fake& owner):f(owner){}
     void resident(){for(auto& p:f.current.parts)p.registered=true;}
-    CompositionAssetState begin(const CompositionPlan& plan,std::uint64_t)override{check(plan.appearance_intent&&plan.mandy_identity,"intent provider always selects genuine Mandy, never observed scene clothing");if(lease)return f.provider_ready?CompositionAssetState::Ready:CompositionAssetState::Refused;++f.provider_begins;lease=true;if(f.provider_refused)return CompositionAssetState::Refused;if(f.provider_ready){resident();return CompositionAssetState::Ready;}return CompositionAssetState::Pending;}
+    CompositionAssetState begin(const CompositionPlan& plan,std::uint64_t)override{check(plan.appearance_intent&&plan.mandy_identity==!f.expected_model&&plan.replacement_model==f.expected_model,"intent provider selects the saved identity, never observed scene clothing");if(lease)return f.provider_ready?CompositionAssetState::Ready:CompositionAssetState::Refused;++f.provider_begins;lease=true;if(f.provider_refused)return CompositionAssetState::Refused;if(f.provider_ready){resident();return CompositionAssetState::Ready;}return CompositionAssetState::Pending;}
     CompositionAssetState poll(std::uint64_t)override{if(f.provider_refused)return CompositionAssetState::Refused;if(!f.provider_ready)return CompositionAssetState::Pending;resident();return CompositionAssetState::Ready;}
     bool release(std::uint64_t)override{if(!f.provider_can_release||(!f.provider_ready&&!f.provider_refused))return false;if(lease){++f.provider_releases;lease=false;if(f.evict_after_release)for(auto& p:f.current.parts){p.registered=false;p.owned_definition_observed=true;}}return true;}
     bool held()const override{return lease;}
@@ -83,4 +84,106 @@ void provider_priority_and_drift(){
  {Fake f;auto c=f.controller();auto e=c.user_requested();c.selected(f.current,e,true,0);f.story();f.provider_ready=false;run(c,500,1500);f.current.parts.back().context++;f.provider_ready=true;run(c,2000,2500);check(!c.held()&&f.provider_releases==1&&!f.prepares,"same selected keys/states cannot hide changed raw source context during provider wait");}
  {Fake f;auto c=f.controller();auto e=c.user_requested();c.selected(f.current,e,true,0);f.story();f.provider_ready=false;run(c,500,1500);c.yield_to_travel(1600);f.provider_ready=true;run(c,2000,2500,true);check(!c.held()&&!f.prepares&&f.provider_releases==1,"queued travel waits for source Task/lease drain without a recipe enqueue");}
 }
-int main(){owned_residency_and_provider();provider_priority_and_drift();store_tests();restore_and_order();user_wins();failure_scope();replaced_while_held();travel_gate();many_episodes();writer_storm();refused_request_resumes();cleanup_not_scheduling();unavailable_observation();std::cout<<checks<<" appearance persistence checks passed\n";}
+
+void styled_core(){
+    auto profile=chosen();std::vector<CompositionRow> provider;
+    for(auto& p:profile.parts)if(p.kind==CompositionKind::Identity)provider.push_back(composition_row(p));
+    auto actor=provider;
+    auto matches=[&](){return pm::appearance::replacement_identity::styled_core_matches(
+        std::span<const CompositionRow>(actor),std::span<const CompositionRow>(provider),[](auto){return 1;});};
+    auto hair=std::find_if(actor.begin(),actor.end(),[](const auto& row){return row.category==0x864b03ae;});
+    check(hair!=actor.end(),"Mandy provider has hair");
+    hair->key=12345;
+    check(matches(),"chosen salon cut retains donor head and body");
+    Fake f;auto controller=f.controller();
+    controller.replacement_profile(0x95460bfdb3907738ull,0xd7c0cdffefe7506bull,profile.parts);
+    auto worn=profile;
+    for(auto& p:worn.parts)if(p.category==0x864b03ae)p.key=12345;
+    check(!controller.matches_selected_core(worn)&&controller.matches_selected_core(worn,true),
+          "salon preview does not authorize an unrelated wardrobe change");
+    auto changed=actor;actor.push_back(*hair);
+    check(!matches(),"duplicate hair refused");
+    actor=changed;std::erase_if(actor,[](const auto& row){return row.category==0x378ad10c;});
+    check(!matches(),"missing head cannot pass as a hair change");
+}
+void bed_loss(){
+ for(int scenario=0;scenario<8;++scenario){
+    Fake f;f.current.parts.back().category=0xd7c6badd;
+    auto c=f.controller();auto e=c.user_requested();
+    check(c.selected(f.current,e,true,0),"record outfit before bed");
+    auto original=f.current;
+    f.expected_model=scenario==4?123ull:0x95460bfdb3907738ull;
+    c.replacement_profile(f.expected_model,0xefe7506b,original.parts);
+    std::erase_if(f.current.parts,[&](const auto& p){
+        return p.key==0xda41b1ae||p.key==0x9342c964||(scenario==1&&p.key==0x4ede6da6)||
+            (scenario!=1&&p.category==0xd7c6badd);
+    });
+    if(scenario==2)++f.current.parts.front().state;
+    if(scenario==3)++f.current.ped.hi;
+    if(scenario==5)f.current.parts.front().key=0x1133;
+    if(scenario==6)c.user_requested();
+    int calls=0;bool seated=true;
+    auto tick=[&](int t,bool busy=false){
+        c.advance(t,busy,[&](const auto& subject){
+            check(same_subject(f.current,subject)&&same_parts(f.current.parts,subject.parts),"repair uses observed rows");
+            ++calls;return scenario!=7;
+        },[&](Entity){return seated;});
+    };
+    tick(500,true);tick(1000);tick(1500);
+    check(!calls,"busy and debouncing do not issue repairs");
+    tick(2000);
+    if(scenario>=2&&scenario<=6){check(!calls,"unrelated drift or user priority excludes narrow repair");continue;}
+    check(calls==1&&!f.provider_begins&&!c.held(),"single external repair without a second provider");
+    if(scenario==7){
+        for(int t=2500;t<59000;t+=500)tick(t);
+        check(calls==3&&c.stage()=="attempt-limit","refused repair obeys bounded retry policy");continue;
+    }
+    f.current=original;
+    if(!scenario)f.current.parts.pop_back();
+    for(int t=2500;t<14500;t+=500)tick(t);
+    check(calls==1&&!f.prepares&&f.captures==1&&same_parts(c.desired().parts,original.parts),"preserve intent through seated recovery");
+    if(!scenario){
+        check(!c.verified()&&c.stage()=="bed-footwear","seated footwear is not an exact match");
+        seated=false;tick(14500);tick(15000);tick(15500);
+        check(f.provider_begins==1,"normal outfit reconciliation resumes after standing");
+    }else check(c.verified(),"exact identity restored");
+ }
+}
+void bed_face_timeout(){
+ Fake f;auto c=f.controller();auto e=c.user_requested();
+ check(c.selected(f.current,e,true,0),"Mandy selection recorded before bed interaction");
+ auto original=f.current;
+ std::erase_if(f.current.parts,[](const auto& part){
+     return part.key==0xda41b1ae||part.key==0x9342c964||part.key==0x4ede6da6;
+ });
+ check(f.current.parts.size()+3==original.parts.size(),"bed fixture removes the three observed identity components");
+ f.provider_ready=false;run(c,500,1500);
+ check(c.held()&&!c.due(1599)&&c.due(1600),"owned provider runs at 100 ms");
+ f.provider_can_release=false;c.timeout(6500);
+ check(c.held()&&!c.verified(),"watchdog keeps the outstanding source until released");
+ run(c,7000,8000);check(f.provider_begins==1&&!f.replaces,"no reentry while cleanup is pending");
+ f.provider_can_release=true;f.provider_ready=true;run(c,8500,8500);
+ check(!c.held()&&!c.suspended()&&c.stage()=="backoff","clean timeout preserves automatic repair");
+ run(c,9000,13000);
+ check(f.provider_begins==1,"cooldown starts on release");
+ run(c,13500,18500);
+ check(f.provider_begins==2&&f.replaces==1&&c.verified()&&!c.held(),"same player recovers after timeout without another click");
+ check(same_parts(f.current.parts,original.parts)&&f.captures==1,"original clothes and Mandy core restored without learning the broken face");
+}
+void timeout_live_profile(){
+ Fake f;auto c=f.controller();auto e=c.user_requested();
+ check(c.selected(f.current,e,true,0),"initial Mandy capture");
+ f.story();f.provider_ready=false;run(c,500,1500);
+ check(c.held(),"recovery source lease held");
+ c.replacement_profile(0x95460bfdb3907738ull,0xefe7506b,f.saved.parts);
+ c.timeout(6500);
+ check(!c.suspended(),"live Mandy profile with a nonzero model retains recovery");
+}
+void timeout_user_priority(){
+ Fake f;auto c=f.controller();auto e=c.user_requested();c.selected(f.current,e,true,0);
+ f.story();f.provider_ready=false;run(c,500,1500);f.provider_can_release=false;
+ auto next=c.user_requested();c.user_result(next,true,1700);c.timeout(6500);
+ f.provider_can_release=true;f.provider_ready=true;run(c,7000,17000);
+ check(c.suspended()&&!c.held()&&f.provider_begins==1&&!f.replaces,"timeout cannot resume over a pending user selection");
+}
+int main(){styled_core();bed_loss();timeout_live_profile();bed_face_timeout();timeout_user_priority();owned_residency_and_provider();provider_priority_and_drift();store_tests();restore_and_order();user_wins();failure_scope();replaced_while_held();travel_gate();many_episodes();writer_storm();refused_request_resumes();cleanup_not_scheduling();unavailable_observation();std::cout<<checks<<" appearance persistence checks passed\n";}

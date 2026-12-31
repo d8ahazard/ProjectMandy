@@ -8,6 +8,7 @@ bool configure_backend(Backend) noexcept;
 }
 extern "C" __declspec(dllexport) std::uint32_t pm_clothing_leaf_capability() noexcept;
 extern "C" __declspec(dllexport) int pm_prepare_clothing_leaf(std::uint64_t ped,std::uint32_t key,std::uint32_t state,void* descriptor_out12) noexcept;
+extern "C" __declspec(dllexport) int pm_prepare_hairstyle_leaf(std::uint64_t ped,std::uint32_t key,std::uint32_t state,void* descriptor_out12) noexcept;
 extern "C" __declspec(dllexport) std::uint32_t pm_clothing_leaf_owned(std::uint64_t low,std::uint32_t high) noexcept;
 //0 pending/1 exact ready-F single definition/2 empty/MAX invalid or composite.
 extern "C" __declspec(dllexport) std::uint32_t pm_clothing_leaf_definitions(std::uint64_t low,std::uint32_t high) noexcept;

@@ -19,7 +19,7 @@ struct SourceProvenance {
 // accessor. Preserve engine source order and all six words; never synthesize
 // contexts or flatten the final word into zero. No engine functions are called.
 inline bool capture_source_provenance(const SelectionReader& reader,const SourceReadProfile& profile,
-    std::uint64_t ped,SourceProvenance& out,std::string& why){
+    std::uint64_t ped,SourceProvenance& out,std::string& why,const SourceProvenance* selected_objects=nullptr){
     out={};why.clear();
     if(!reader||!profile.source_qualified||!profile.selection.qualified){why="Source provenance profile is not qualified";return false;}
     constexpr std::uint64_t ceiling=0x800000000000ull;
@@ -64,7 +64,17 @@ inline bool capture_source_provenance(const SelectionReader& reader,const Source
             if(!row.state||row.selected_state!=actual.state||row.category!=actual.category)return refuse("Actor source conflicts with the actual selected state/category");
             const auto existing=found.find(row.key);
             if(existing!=found.end()){
-                if(existing->second!=row)return refuse("Selected part has ambiguous context or source provenance");
+                if(existing->second!=row){
+                    // Salon undo can leave the base owner and a selected leaf with
+                    // the same cut. Require an independent, exact object binding.
+                    if(!selected_objects||row.category!=0x864b03ae||existing->second.state!=row.state)
+                        return refuse("Selected part has ambiguous context or source provenance");
+                    const auto& bound=selected_objects->rows;
+                    const auto hair=std::find_if(bound.begin(),bound.end(),[&](const auto& p){return p.key==row.key;});
+                    if(hair==bound.end()||(*hair!=row&&*hair!=existing->second))
+                        return refuse("Selected hair does not belong to either measured source");
+                    existing->second=*hair;
+                }
                 continue;
             }
             found.emplace(row.key,row);ordered.push_back(row);
@@ -78,6 +88,18 @@ inline bool capture_source_provenance(const SelectionReader& reader,const Source
     SelectionSnapshot after;
     if(!capture_selection(bounded,profile.selection,ped,after,why))return false;
     if(after.ped!=selected.ped||after.component!=selected.component||after.handle!=selected.handle||after.parts!=selected.parts)return refuse("Actor selection changed while capturing source provenance");
+    if(selected_objects){
+        const auto& live=selected_objects->selection;
+        if(selected_objects->model!=model||live.ped!=selected.ped||live.component!=selected.component||
+           live.handle!=selected.handle||live.parts!=selected.parts||selected_objects->rows.size()!=found.size())
+            return refuse("Selected hair owner changed during recapture");
+        for(const auto& row:selected_objects->rows){
+            const auto item=found.find(row.key);
+            if(item==found.end()||item->second!=row)return refuse("Selected object differs from actor sources");
+            found.erase(item);
+        }
+        ordered=selected_objects->rows;
+    }
     out={std::move(selected),model,std::move(ordered)};return true;
 }
 }

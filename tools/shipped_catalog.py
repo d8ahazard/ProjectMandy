@@ -1,6 +1,9 @@
 """Pinned display tables only. Never an archive reader or runtime authority."""
 from pathlib import Path
 import shutil
+import hashlib
+import os
+import tempfile
 
 TITLE = 'e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993'
 GENERATION = '2e9cef18613aa4e21373d91616dc19dd0e3fad3f4630796b9180d6a27c26f60d'
@@ -11,11 +14,39 @@ FILES = {
 }
 
 
+# Separate from the three session catalog files. F4 reads this projection
+# from trainer-settings, including on a machine without a development profile.
+SALON = ('hairstyles.txt', 11412, '4bfd31a21eb6b8c4a1c7bc113c273aa7f65e8ccf90c6a13964c3e93d1b29dee9')
+
+
+def install_salon(root, settings):
+    name, size, digest = SALON
+    source = root/'display'/name
+    if source.stat().st_size != size or hashlib.sha256(data := source.read_bytes()).hexdigest() != digest:
+        raise ValueError('The hairstyle table differs from the reviewed release')
+    settings.mkdir(parents=True, exist_ok=True)
+    target = settings/'hairstyles.private.txt'
+    if target.exists():
+        if target.stat().st_size == size and target.read_bytes() == data:
+            return
+        # Retain a developer's prior table before upgrading the managed copy.
+        with tempfile.NamedTemporaryFile(dir=settings, prefix='hairstyles-', suffix='.bak', delete=False) as backup:
+            with target.open('rb') as original:
+                shutil.copyfileobj(original, backup)
+    with tempfile.NamedTemporaryFile(dir=settings, prefix='salon-', delete=False) as temp:
+        temp.write(data)
+    try:
+        os.replace(temp.name, target)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
 def check_manifest(manifest):
     # The ordinary portable integrity pass already hashed each member.
     actual = {r['path']: (r['bytes'], r['sha256']) for r in manifest['files']
               if r['path'].startswith('display/')}
     expected = {'display/'+name: (size, sha) for name, size, sha in FILES.values()}
+    expected['display/'+SALON[0]] = SALON[1:]
     if manifest.get('display_catalog') != GENERATION or actual != expected:
         raise ValueError('This portable has a missing or mixed catalog. Extract a complete matching build.')
 

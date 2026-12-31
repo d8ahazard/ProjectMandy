@@ -43,21 +43,21 @@
       "source": "LICENSE"
     },
     {
-      "bytes": 13378,
+      "bytes": 13634,
       "path": "NOTICE.txt",
-      "sha256": "c4cf4cb4c100cc68c0d04d2f94acf72d8e30f60ea1fd6b142edb8bc50e1a5d6c",
+      "sha256": "2052b34af8037ac3de6d45b8f17b3e4796dfd673250d5b038a872f78a38e2e86",
       "source": "NOTICE.txt"
     },
     {
-      "bytes": 18918,
+      "bytes": 18171,
       "path": "README.md",
-      "sha256": "d350bb7de1b476ed29fba81e0c5a2ff204f08fc172382f4e77b69cac619968ee",
+      "sha256": "aa467f89705677d9796c70575a69f0008477168a5eece9f33dbf1c72675cdefb",
       "source": "README.md"
     },
     {
-      "bytes": 816,
+      "bytes": 997,
       "path": "README.txt",
-      "sha256": "583506c6935dac4e8dc162ecdaf76f168a035f248aa68b593c50523b544d07e8",
+      "sha256": "16d1f88d3f8960e4d41053bcc3066fd3f6b64a13faa79c0abbceb4bca3d097d6",
       "source": "README.txt"
     },
     {
@@ -223,9 +223,9 @@
       "source": "distribution/public-runtime.Cargo.toml"
     },
     {
-      "bytes": 77916,
+      "bytes": 79164,
       "path": "distribution/public-source-files.json",
-      "sha256": "4a4a1d348b60c8b3b8824f05289591161fb1956602e978b6983828fd8b528232",
+      "sha256": "23f883b3df71cb0332a06140ce45da2ab73fb2f2ea4511ea0a43fa13feaf2667",
       "source": "distribution/public-source-files.json"
     },
     {
@@ -259,9 +259,9 @@
       "source": "docs/BODY_SHAPE.md"
     },
     {
-      "bytes": 4974,
+      "bytes": 5238,
       "path": "docs/FEATURE_STATUS.md",
-      "sha256": "bd7f6e86edc97b38efec64c67f1bfdeb878c56338900e87a0b12e00872d3d7b1",
+      "sha256": "056f37096357149b911e5041fc5221ccb41ac0ca649ee597528000ddb3d9ecc4",
       "source": "docs/FEATURE_STATUS.md"
     },
     {
@@ -271,16 +271,28 @@
       "source": "docs/FORCE_BLAST.md"
     },
     {
-      "bytes": 7730,
+      "bytes": 7663,
       "path": "docs/GETTING_STARTED.md",
-      "sha256": "ba23e633c34208ccc83c6059d25aae3736446631ea6ca10a965766849b8145ef",
+      "sha256": "2155524f94808ff25888c1d1636378ae83a6909dcdd57a47e8b0264ea189e572",
       "source": "docs/GETTING_STARTED.md"
     },
     {
-      "bytes": 6756,
+      "bytes": 2342,
+      "path": "docs/GTAMCP.md",
+      "sha256": "919e978190a81b9ed1dd27b5b54217a0c2515a8f40f1f6e344295441ca3e06fe",
+      "source": "docs/GTAMCP.md"
+    },
+    {
+      "bytes": 6812,
       "path": "docs/KNOWN_ISSUES.md",
-      "sha256": "23c9705eb951af3a0623298ca3e5b2d3a30b9c9d7a1347af4986f81962340ec3",
+      "sha256": "c950fa5549be8df2dd8aeb79622d39b18098fcbc0019de9a147e8e6087f37ab5",
       "source": "docs/KNOWN_ISSUES.md"
+    },
+    {
+      "bytes": 3900,
+      "path": "docs/LIVE_CONSOLE.md",
+      "sha256": "855e469bcd38bded235311d15cb3c7bfa2f22d01be24e0a1d45e826f726cb7d2",
+      "source": "docs/LIVE_CONSOLE.md"
     },
     {
       "bytes": 1806,
@@ -457,9 +469,9 @@
       "source": "launcher/rust-toolchain.toml"
     },
     {
-      "bytes": 11302,
+      "bytes": 11316,
       "path": "launcher/src/control.rs",
-      "sha256": "16d84b76e685900f0de0be0df00ec425b1433e2d5db811ce4f5e78449174b1f1",
+      "sha256": "44032e72d5479a7d10227ad4499ffaa679793d56c4eec19456a2b53f6ff4f775",
       "source": "launcher/src/control.rs"
     },
     {
@@ -775,9 +787,9 @@
       "source": "runtime/LICENSE"
     },
     {
-      "bytes": 57780,
+      "bytes": 60475,
       "path": "runtime/apps/victory/src/launcher.rs",
-      "sha256": "2bebc29bab26023322c3df3e339c4dc95a40723e65f5471dbf54064ba24f0ad2",
+      "sha256": "9478255bd084fe5c7170119a3ba84c0cd233a661d324fe09ca28ce95197789cc",
       "source": "runtime/apps/victory/src/launcher.rs"
     },
     {
@@ -889,9 +901,9 @@
       "source": "runtime/apps/victory/src/launcher/test_profile_bridge.py"
     },
     {
-      "bytes": 22728,
+      "bytes": 22942,
       "path": "runtime/apps/victory/src/launcher/ui_panels.rs",
-      "sha256": "5ed1432cb23a7007ccc18f6ad5e2b38da4882e364992222c5279d7f3358c4148",
+      "sha256": "42ac7e1c738c2c368321433cdb21b012b3536bea0faed903cbfa1a86980e88cb",
       "source": "runtime/apps/victory/src/launcher/ui_panels.rs"
     },
     {
@@ -993,7 +1005,7 @@
     {
       "bytes": 5569,
       "path": "site/build.py",
-      "sha256": "a07ad7c17184386e555bc3c8c11abccd4af469870e18a632950d21a2af6966dc",
+      "sha256": "0f969e87f6a6674b24005b0f7ec212be88a4ba5a4996135909b6b778ba99c3e2",
       "source": "site/build.py"
     },
     {
@@ -1003,9 +1015,9 @@
       "source": "site/compose.yaml"
     },
     {
-      "bytes": 13865,
+      "bytes": 14264,
       "path": "site/index.html",
-      "sha256": "96675a56afbe73741467c0144f08793071ff382e6886b403105a9208f9234ef8",
+      "sha256": "421658361478d9c2ee523407036bb7bb84f48eed44f6a238ad40f2192a48189c",
       "source": "site/index.html"
     },
     {
@@ -1039,27 +1051,27 @@
       "source": "src/appearance/appearance_intent.hpp"
     },
     {
-      "bytes": 14895,
+      "bytes": 16441,
       "path": "src/appearance/clothing_leaf.hpp",
-      "sha256": "738b5da70d1a8bd2eae23e375d6eeae698714c85e3857a159dc8cc39d41de92b",
+      "sha256": "55f156b1bde24fd9b3448fabf8aedea7eea1b314ebdcd261b89e85fd2580d603",
       "source": "src/appearance/clothing_leaf.hpp"
     },
     {
-      "bytes": 3304,
+      "bytes": 3536,
       "path": "src/appearance/clothing_leaf_bridge.cpp",
-      "sha256": "245e25b5be3163363dfd4d5f94e4204fe56586706c1435ec2e696c4dfb3fa686",
+      "sha256": "d548d809986a20d83b689a90543e00d4c5e6eed294d6169f604801da1ccb2800",
       "source": "src/appearance/clothing_leaf_bridge.cpp"
     },
     {
-      "bytes": 1503,
+      "bytes": 1656,
       "path": "src/appearance/clothing_leaf_bridge.hpp",
-      "sha256": "c4819bb9d7b148880105589b01a0a3a4496c750e2ec27a6b79ce9da1f807b1c2",
+      "sha256": "43b4837e92b2fa9983c5314794e8e2e432ff89bdaacf7f1ec5773fe172012ae1",
       "source": "src/appearance/clothing_leaf_bridge.hpp"
     },
     {
-      "bytes": 19142,
+      "bytes": 19159,
       "path": "src/appearance/clothing_leaf_native.cpp",
-      "sha256": "268a3a7d91e8fbd4d0def033e2660de5637bd05577fb396539e244dc40ae6f4c",
+      "sha256": "0681a7b20e493c5be0f94ff49d7a8536fc0277c9cd37f48f5fd1dfa2b4f4cb21",
       "source": "src/appearance/clothing_leaf_native.cpp"
     },
     {
@@ -1087,9 +1099,9 @@
       "source": "src/appearance/clothing_remove_bridge.hpp"
     },
     {
-      "bytes": 117201,
+      "bytes": 117487,
       "path": "src/appearance/composition_bridge.cpp",
-      "sha256": "4309eda11efc5500abf2209c5c6819032e163f282219ebf2b0fdfd87b2c29ffa",
+      "sha256": "4c29e1b74d0d05afe4dba212e8d544b156ebe9501c6b14964a4ee0157704b866",
       "source": "src/appearance/composition_bridge.cpp"
     },
     {
@@ -1129,9 +1141,9 @@
       "source": "src/appearance/recipe_bridge.hpp"
     },
     {
-      "bytes": 5369,
+      "bytes": 7472,
       "path": "src/appearance/replacement_identity.hpp",
-      "sha256": "b0418d818bd8f90444d6beac1033fb827c0df9a73d5bc04e4f7f94fe8409379b",
+      "sha256": "8c6f86a9a8c3f692670f8cffd07bae5b1ba4db29070189b87d139598e29a5bfa",
       "source": "src/appearance/replacement_identity.hpp"
     },
     {
@@ -1147,15 +1159,15 @@
       "source": "src/appearance/session_baseline.hpp"
     },
     {
-      "bytes": 5540,
+      "bytes": 6983,
       "path": "src/appearance/source_provenance.hpp",
-      "sha256": "83cc5c88027d30796790b6e0766d06510e04c8e44c42c6651ec57bd80aeaafbe",
+      "sha256": "efd7ee05586d88fe767969a720e98060f383e1ed786ec1ce0e7a0142305b3f8a",
       "source": "src/appearance/source_provenance.hpp"
     },
     {
-      "bytes": 4853,
+      "bytes": 5367,
       "path": "src/appearance/targeted_provenance.hpp",
-      "sha256": "0248fc4ac634d3a53fdb89e9418260d5411c618955abb4fb40735fa8560f8cd9",
+      "sha256": "6c9e0b2b379b00e5f4e30f47d0d6c6337d1d64962c4ee67a7c16ec73ae8fadc7",
       "source": "src/appearance/targeted_provenance.hpp"
     },
     {
@@ -1189,9 +1201,9 @@
       "source": "src/appearance/wardrobe_bridge.hpp"
     },
     {
-      "bytes": 11764,
+      "bytes": 12186,
       "path": "src/features/body_shape_host.cpp",
-      "sha256": "90ca97de832b18f0a8f1ca9ec829b5d15ef1fb367dff7fa9042b518ab468d458",
+      "sha256": "9351a667a3b9183bffa74b38464eb0c0da13bf4a4f24d12942b9ed792656abff",
       "source": "src/features/body_shape_host.cpp"
     },
     {
@@ -1199,6 +1211,12 @@
       "path": "src/features/body_shape_host.hpp",
       "sha256": "b4f212fde08986033d8b7421bbff66f564d9f4c6f1d1070632bb7b25d056be58",
       "source": "src/features/body_shape_host.hpp"
+    },
+    {
+      "bytes": 1460,
+      "path": "src/features/body_slots.hpp",
+      "sha256": "3ba5373ae420570150e66bf5fbdffbc23322acaa81e071aa01a4651e0a5c8950",
+      "source": "src/features/body_slots.hpp"
     },
     {
       "bytes": 13989,
@@ -1357,9 +1375,9 @@
       "source": "src/trainer/appearance_context.hpp"
     },
     {
-      "bytes": 22567,
+      "bytes": 26557,
       "path": "src/trainer/appearance_persistence.hpp",
-      "sha256": "6a828f0c2652aecd263821cc097358ff2fbfd3fbfebbbdb7c1ee7eed3d0bf83a",
+      "sha256": "d8116b2851db48ad89aa89d661e07c1774d0ad957541893302db02aff48d8481",
       "source": "src/trainer/appearance_persistence.hpp"
     },
     {
@@ -1385,6 +1403,12 @@
       "path": "src/trainer/armor_runtime.hpp",
       "sha256": "d372e55d145b15cb6b0e94ca10be6ba0e1651ba1a9fcbe822dd645ba57ab024a",
       "source": "src/trainer/armor_runtime.hpp"
+    },
+    {
+      "bytes": 28482,
+      "path": "src/trainer/bed_observation.hpp",
+      "sha256": "0b5101e2b0bdfbd0ec55b3906bbb4dfd7f5a04dcc0636d905278fb51a8ed037a",
+      "source": "src/trainer/bed_observation.hpp"
     },
     {
       "bytes": 17341,
@@ -1549,6 +1573,12 @@
       "source": "src/trainer/garment_controller.hpp"
     },
     {
+      "bytes": 2424,
+      "path": "src/trainer/hairstyles.hpp",
+      "sha256": "bab8f48ccf8ae43cdfb997aadfe00b2527ae79640d5f59d2483416e64d30aa02",
+      "source": "src/trainer/hairstyles.hpp"
+    },
+    {
       "bytes": 15692,
       "path": "src/trainer/heat_records.hpp",
       "sha256": "e0727de737092ffb5cb0f9d543d3f20beac7233d4f9e65ee32c3217d43d093cd",
@@ -1603,6 +1633,12 @@
       "source": "src/trainer/lightning.hpp"
     },
     {
+      "bytes": 12817,
+      "path": "src/trainer/live_game_test.hpp",
+      "sha256": "037685ed6d205e00d15326e39427aabde874a303a76e693e17a0a18284c7164c",
+      "source": "src/trainer/live_game_test.hpp"
+    },
+    {
       "bytes": 21868,
       "path": "src/trainer/live_wallet.hpp",
       "sha256": "51d01f969904b9e745b574fb15c99c7425ecd3b4638b888bf93cb84e50f74797",
@@ -1633,9 +1669,9 @@
       "source": "src/trainer/measured_task.hpp"
     },
     {
-      "bytes": 8727,
+      "bytes": 9158,
       "path": "src/trainer/menu_input.hpp",
-      "sha256": "c2fad2a10ccf48396e6f0439531bc53ae641dea77a1f53f41f713cc30b57d978",
+      "sha256": "9eb888492b7aa66fe8f3b334b72ba5c4afc50ffc5f19b90e38b8e5b61a87ed5b",
       "source": "src/trainer/menu_input.hpp"
     },
     {
@@ -1819,9 +1855,9 @@
       "source": "src/trainer/player_wardrobe.hpp"
     },
     {
-      "bytes": 522805,
+      "bytes": 546127,
       "path": "src/trainer/plugin.cpp",
-      "sha256": "59c8860cb260589a66c6fdfcbab93fac88e97514737a24c8bac6d701141ba8f4",
+      "sha256": "b08d681e1dcb45944516b9d6481bb7d226fbd27beefc89c6999879dc3c5a0cab",
       "source": "src/trainer/plugin.cpp"
     },
     {
@@ -1903,9 +1939,9 @@
       "source": "src/trainer/replacement_profile.hpp"
     },
     {
-      "bytes": 8875,
+      "bytes": 10364,
       "path": "src/trainer/replacement_source_reacquisition.hpp",
-      "sha256": "31e8c7878161bcea8b1cd0c77ef01c64c2058d8c59b196a7f7134016e18c0165",
+      "sha256": "86996777335b5c5b6683b7a526bfe385dfbb51eca8267df55afd0762f814b65f",
       "source": "src/trainer/replacement_source_reacquisition.hpp"
     },
     {
@@ -2047,9 +2083,9 @@
       "source": "src/trainer/trainer_cheats.hpp"
     },
     {
-      "bytes": 266297,
+      "bytes": 273641,
       "path": "src/trainer/trainer_model.hpp",
-      "sha256": "b1ad5aa0f72ee257f8c1c488a6ab088e591bf3a204f0bf243c648e83d2bc4a40",
+      "sha256": "1da43547a553ccb7edcf0be510247cc659385dee7afc031cf9817b814146d5c4",
       "source": "src/trainer/trainer_model.hpp"
     },
     {
@@ -2149,9 +2185,9 @@
       "source": "tests/appearance_active_probe_test.py"
     },
     {
-      "bytes": 17102,
+      "bytes": 18567,
       "path": "tests/appearance_clothing_leaf_tests.cpp",
-      "sha256": "c90cbd922c5cd5f8f6ba47976aa90aa0736e8c0adb5d1a9f695d499ddb14a59e",
+      "sha256": "7aca2650ba1fe8bcb2d6ac46c7578cc29a1acafd46269d0290de3ba9d36972ff",
       "source": "tests/appearance_clothing_leaf_tests.cpp"
     },
     {
@@ -2209,9 +2245,9 @@
       "source": "tests/appearance_session_baseline_tests.cpp"
     },
     {
-      "bytes": 8096,
+      "bytes": 9008,
       "path": "tests/appearance_source_provenance_tests.cpp",
-      "sha256": "387bdb2be72d2af5a637f81aff6a4a5e92df0c1a37f33deaeb508f9db446b388",
+      "sha256": "8daa592b056918222bcb58ce0045bea6a007f0bf7b1125fb6461dfd7073a8a16",
       "source": "tests/appearance_source_provenance_tests.cpp"
     },
     {
@@ -2323,9 +2359,9 @@
       "source": "tests/protected_story_actors_tests.cpp"
     },
     {
-      "bytes": 9716,
+      "bytes": 11609,
       "path": "tests/replacement_source_reacquisition_tests.cpp",
-      "sha256": "5d889225aadabdf70146945e320545bf6357fcce23d97b65afdaab5bbbb46bba",
+      "sha256": "1db65079f6931749424ec74183c491996389eeb18d0bcf7feea0eab9c686be37",
       "source": "tests/replacement_source_reacquisition_tests.cpp"
     },
     {
@@ -2497,6 +2533,18 @@
       "source": "tests/test_diagnostic_input_script.py"
     },
     {
+      "bytes": 2173,
+      "path": "tests/test_gtamcp.py",
+      "sha256": "c22c90b2a72dcb0516b86a5f2d14467d8d57b3c899d59a8b76f1e71e4747b2b1",
+      "source": "tests/test_gtamcp.py"
+    },
+    {
+      "bytes": 2430,
+      "path": "tests/test_hairstyles.py",
+      "sha256": "4a618cfa3a81f45b23f38ca737ad19f499960b358b53eae8a984c1d955615022",
+      "source": "tests/test_hairstyles.py"
+    },
+    {
       "bytes": 2116,
       "path": "tests/test_input_profile.py",
       "sha256": "1a1fda69b1d9550f3d243cd75149f02d0a1026720274e3671606f2d850bbe6a9",
@@ -2579,6 +2627,12 @@
       "path": "tests/test_licensed_native_binding_preparation.py",
       "sha256": "cbaf7c6ba5f02a1e407d49fa3e19e90d962c3bb74949de0121e1d7fa75eac7ce",
       "source": "tests/test_licensed_native_binding_preparation.py"
+    },
+    {
+      "bytes": 4246,
+      "path": "tests/test_live_console.py",
+      "sha256": "a0f471d3e4cc9d234f68af1bc0211a00ecb7a1e48eef6d3650c2cbcc4b88b70c",
+      "source": "tests/test_live_console.py"
     },
     {
       "bytes": 7419,
@@ -2677,9 +2731,9 @@
       "source": "tests/test_police_study.py"
     },
     {
-      "bytes": 41978,
+      "bytes": 42199,
       "path": "tests/test_portable.py",
-      "sha256": "3bc292c3290332aa2afb5b37c9c7bef6b547743383c04570a08a88447ec2e646",
+      "sha256": "703808dfe502520590294014814a9a7df1b5dd32ee822904bb1894bb20086154",
       "source": "tests/test_portable.py"
     },
     {
@@ -2773,9 +2827,9 @@
       "source": "tests/test_replacement_defaults.py"
     },
     {
-      "bytes": 2697,
+      "bytes": 2877,
       "path": "tests/test_replacement_source_lifecycle.py",
-      "sha256": "3837dc08108a558e043d1637bced462ea46f1de0bb6611824d21381890496935",
+      "sha256": "796ba59e8e027d818c3e43a696c51dcb1da84992590d8f1c9961540a1a7bf072",
       "source": "tests/test_replacement_source_lifecycle.py"
     },
     {
@@ -2851,9 +2905,9 @@
       "source": "tests/test_shared_storage_root.py"
     },
     {
-      "bytes": 6271,
+      "bytes": 7360,
       "path": "tests/test_shipped_catalog.py",
-      "sha256": "26c5a31d1a51426675d2d57b2719953144b4fd926acf88dad09fc6f0d7a12aad",
+      "sha256": "1dd1a06146b4707f1347e5efbd8e5c436250c045b96679f422d9610621a8ca8b",
       "source": "tests/test_shipped_catalog.py"
     },
     {
@@ -2971,9 +3025,9 @@
       "source": "tests/test_weapon_qualification.py"
     },
     {
-      "bytes": 6273,
+      "bytes": 25877,
       "path": "tests/trainer_actor_target_tests.cpp",
-      "sha256": "21170acc82bbcca2302ff7538c6e81013ce5d1ed50f68878b8d13a1dd6edc68a",
+      "sha256": "5e6468e747cfcc4cac54d1271a4fcba3d72ffbbfd9783ea700ff5f23917bad08",
       "source": "tests/trainer_actor_target_tests.cpp"
     },
     {
@@ -3007,9 +3061,9 @@
       "source": "tests/trainer_animal_loadout_tests.cpp"
     },
     {
-      "bytes": 16870,
+      "bytes": 22843,
       "path": "tests/trainer_appearance_persistence_tests.cpp",
-      "sha256": "e3715fdd13e4638eae0b02d367f779219c5bc19c4cbae5caee8de7d82aa8b866",
+      "sha256": "efe12b17a6810aa2b3b20942390b2903e098f511ff5edfd97fd4f1d7bf053526",
       "source": "tests/trainer_appearance_persistence_tests.cpp"
     },
     {
@@ -3019,9 +3073,9 @@
       "source": "tests/trainer_armor_profile_tests.cpp"
     },
     {
-      "bytes": 21832,
+      "bytes": 22767,
       "path": "tests/trainer_body_shape_tests.cpp",
-      "sha256": "f1ecae41419ea03c597ff22b6ac8dea5910b9873c3af6f5684184ee618c8a1f0",
+      "sha256": "d8e48b67f6d24c676f101a410f4fc901f1c9fbac448598aaa407dff82df9a5dc",
       "source": "tests/trainer_body_shape_tests.cpp"
     },
     {
@@ -3097,9 +3151,9 @@
       "source": "tests/trainer_input_capture_tests.cpp"
     },
     {
-      "bytes": 8705,
+      "bytes": 9085,
       "path": "tests/trainer_input_tests.cpp",
-      "sha256": "fb1df874146e16fc0c6c33ab1e5c30c06f40e413ca31e5634da7c984b727434e",
+      "sha256": "c53b4056f9cac6e50e36afe964c830854cb31b0141786fb1e10b468ad740e76f",
       "source": "tests/trainer_input_tests.cpp"
     },
     {
@@ -3139,9 +3193,9 @@
       "source": "tests/trainer_menu_presentation_tests.cpp"
     },
     {
-      "bytes": 147691,
+      "bytes": 151849,
       "path": "tests/trainer_model_tests.cpp",
-      "sha256": "e4c112df19b0a4e3608f4021ba99d04f90d989d8a706935a00d9cc35db764b21",
+      "sha256": "b10d08c0b5097d2e0a3c966c84bd0f0e589b146a42f6013a2b111d52df72dbb2",
       "source": "tests/trainer_model_tests.cpp"
     },
     {
@@ -3253,9 +3307,9 @@
       "source": "tests/trainer_qualification_tests.py"
     },
     {
-      "bytes": 10952,
+      "bytes": 11913,
       "path": "tests/trainer_replacement_identity_tests.cpp",
-      "sha256": "5c4bcd3f1d88345e4368a473446929f0689ae343d4564f330feea57aa5326c4d",
+      "sha256": "e6b6faff2164a7d73fb69bccc60733a3f94a9b84cdeaad7b0f280604af8a0985",
       "source": "tests/trainer_replacement_identity_tests.cpp"
     },
     {
@@ -3451,15 +3505,15 @@
       "source": "tools/build_ped_model_browser.py"
     },
     {
-      "bytes": 30598,
+      "bytes": 30938,
       "path": "tools/build_portable.py",
-      "sha256": "350dbcb387c735534da3f346411e2d232d4c08e5c8e76c13e0bf5b1270100cd3",
+      "sha256": "6be74d54e67008b4840417cdfe027a51110d3e9dce28154370628c34b8f89797",
       "source": "tools/build_portable.py"
     },
     {
-      "bytes": 37324,
+      "bytes": 38562,
       "path": "tools/build_trainer.py",
-      "sha256": "044a03523f759426a315df726d2efa0c4c3a7ff5c318e5e4e1c07732701a35db",
+      "sha256": "c1ee2d58c3f6eaa378ad40aa5f7f90536e9a172c59b15949e0cd551966779914",
       "source": "tools/build_trainer.py"
     },
     {
@@ -3625,6 +3679,12 @@
       "source": "tools/freeze_display_catalog.py"
     },
     {
+      "bytes": 13405,
+      "path": "tools/gtamcp.py",
+      "sha256": "1e96583ac12314ba4ab123363da8d97c56bfe6b739506c98aba98f2bea1d26a2",
+      "source": "tools/gtamcp.py"
+    },
+    {
       "bytes": 1419,
       "path": "tools/import_save.py",
       "sha256": "96a57dd4ca42b3391e7f16dee0a4140cbbb1590123de3419a2f0c59cc4bcc381",
@@ -3679,9 +3739,9 @@
       "source": "tools/larp_settings_catalog.json"
     },
     {
-      "bytes": 3829,
+      "bytes": 3842,
       "path": "tools/launcher_control.py",
-      "sha256": "b7f8f0d332a661b9fd0dc50199690391308faf1a5438d29836c76e375f213702",
+      "sha256": "2b8c4178cd9e85d978da4d0df97a0987b8f0bbf612115ba6627c75595ddc6a0f",
       "source": "tools/launcher_control.py"
     },
     {
@@ -3689,6 +3749,18 @@
       "path": "tools/lightning_qualification.py",
       "sha256": "3c9cdfdd882b20208d301953e1ef508550a4ac11c2653b09613aaba779745b4c",
       "source": "tools/lightning_qualification.py"
+    },
+    {
+      "bytes": 10338,
+      "path": "tools/live_console.py",
+      "sha256": "e495e66c354de4aa7a38f4588420b673fb2c04fb9c0041a6245a9315572dbfb9",
+      "source": "tools/live_console.py"
+    },
+    {
+      "bytes": 4666,
+      "path": "tools/live_game.py",
+      "sha256": "058121a6a7f77b98cd701db953b8b85ea02260aa052765058ea8ed9e9ef09f7d",
+      "source": "tools/live_game.py"
     },
     {
       "bytes": 8073,
@@ -3805,9 +3877,9 @@
       "source": "tools/police_study.py"
     },
     {
-      "bytes": 34771,
+      "bytes": 34845,
       "path": "tools/portable_launch.py",
-      "sha256": "093e428c0b892da63566c45683496d3057add53545ba0eab06701e737be65c31",
+      "sha256": "0cd35f950327a7df4ff6a8d361416a076c43705e7bfea9b1f859127d302c2e36",
       "source": "tools/portable_launch.py"
     },
     {
@@ -3823,6 +3895,12 @@
       "source": "tools/power_crime_qualification.py"
     },
     {
+      "bytes": 4700,
+      "path": "tools/prepare_hairstyles.py",
+      "sha256": "6685ee04032aa61010a5cedc2e3267c0a866dee805ac59cd9b6fa16a0572638c",
+      "source": "tools/prepare_hairstyles.py"
+    },
+    {
       "bytes": 24508,
       "path": "tools/project_mandy.py",
       "sha256": "734d06ac720c7bfaab703904df34d76167d53078ac9c6358a7b68bca96c5889f",
@@ -3835,9 +3913,9 @@
       "source": "tools/prop_activation_qualification.py"
     },
     {
-      "bytes": 20698,
+      "bytes": 20738,
       "path": "tools/public_source.py",
-      "sha256": "657a34d2a6a49a349c15107b489f2ecbbe6385052be858245b13b978287af278",
+      "sha256": "8652e60496eb21701564bfca9e5b7f03e5587afbdad7cc10e6195f6682b60aa3",
       "source": "tools/public_source.py"
     },
     {
@@ -3907,9 +3985,9 @@
       "source": "tools/setup_save_engine.py"
     },
     {
-      "bytes": 3071,
+      "bytes": 4437,
       "path": "tools/shipped_catalog.py",
-      "sha256": "ac83ebf49efa6e1174a3488c97b72f7febd2546f56178222b275617f43eb7f07",
+      "sha256": "312af33600c6bebefaded0d9377cb622ad0cabbff19c1133ec97233c4a2ce0cc",
       "source": "tools/shipped_catalog.py"
     },
     {
@@ -4025,7 +4103,7 @@
   "private_history_included": false,
   "schema": "ProjectMandy.SourceExport",
   "scope": "Experimental single-player framework with a supported LARP adapter; no universal compatibility claim",
-  "source_commit": "fbe894e6dc28d32d157d01b64d53f44c453fa56e",
+  "source_commit": "d3fdbed4ae334e4bc43c525f7e302394cbc8f95b",
   "text_policy": "Canonical LF source output, pinned by public Git attributes; input paths retained as provenance",
   "version": 1
 }

@@ -149,11 +149,33 @@ void model_tests(){
     t.show(true);t.back();check(t.page()=="saves"&&t.open(),"direct inspection returns to its logical Save tools parent");t.back();check(t.page()=="tools","Save tools returns to Tools");t.back();check(t.page()=="root"&&t.open(),"Back reaches root through logical parents");t.back();check(!t.open(),"back closes root");
 }
 void character_menu_contract_tests(){
+    {
+        Mock p;mandy::Trainer t(p,{});std::vector<std::uint32_t> requests;
+        t.configure_story_switch([&](std::uint32_t id){requests.push_back(id);return mandy::ActionResult{true,"sent"};});
+        t.advance(100);t.show(true);t.activate("character");
+        check(t.activate("player.story.switch").ok&&!t.open()&&requests.empty(),"release the menu before dispatch");
+        t.dispatch_story_switch(250,true);t.dispatch_story_switch(400,false);
+        check(requests.empty()&&t.story_queued(),"defer until input release");
+        t.dispatch_story_switch(450,true);t.dispatch_story_switch(480,true);
+        check(requests.size()==1&&requests.back()==0x072b3ff4u,"one Jason switch");
+        check(!t.activate("player.story.switch").ok&&requests.size()==1,"no second switch in flight");
+        t.advance(750);check(t.switching_story(),"no success on submission");
+        p.character=0x072b3ff4;t.advance(1000);t.advance(1250);
+        check(!t.switching_story()&&t.activate("player.story.switch").ok,"confirmed Jason can request Lucia");
+        t.dispatch_story_switch(1650,true);
+        check(requests.back()==0xd058819fu,"target Lucia");
+        t.advance(17000);check(!t.switching_story()&&requests.size()==2,"timeout without resubmission");
+        t.activate("player.story.switch");p.character=0xd058819fu;t.dispatch_story_switch(17500,true);
+        check(!t.switching_story()&&requests.size()==2,"no stale request after independent role change");
+        t.advance(18000);t.activate("player.story.switch");t.dispatch_story_switch(21200,false);
+        check(!t.switching_story()&&requests.size()==2,"stale queued switch expired");
+        p.character=0;check(!t.activate("player.story.switch").ok&&requests.size()==2,"no switch for unknown story role");
+    }
     Mock port;std::vector<std::string> actions;
     mandy::Trainer menu(port,{},{},[&](const std::string& id){actions.push_back(id);return mandy::ActionResult{id!="replacement.preserve.vicki",id=="replacement.preserve.vicki"?"Preserving Vicki clothes is unqualified":"accepted"};});
     menu.activate("settings.experimental");menu.activate("character");
     const auto has=[&](const char* id){return std::any_of(menu.rows().begin(),menu.rows().end(),[&](const auto& row){return row.id==id;});};
-    check(menu.rows().size()==8&&menu.rows()[0].id=="character.models"&&menu.rows()[1].id=="character.body"&&has("character.health")&&has("character.movement")&&!has("wanted")&&has("character.cheats")&&has("money")&&has("story")&&has("character_lab"),"Character presents Models first, then Body shape, Health, Movement and Advanced");
+    check(menu.rows().size()==9&&has("player.story.switch")&&menu.rows()[0].id=="character.models"&&menu.rows()[1].id=="character.body"&&has("character.health")&&has("character.movement")&&!has("wanted")&&has("character.cheats")&&has("money")&&has("story")&&has("character_lab"),"Character presents Models first, then Body shape, Health, Movement and Advanced");
     menu.activate("money");
     menu.show(true);
     check(menu.activate("money.custom").ok&&menu.editing_amount(),"Custom money editor opens from Money");
@@ -1113,4 +1135,26 @@ void startup_catalog_gate_tests(){
     check(input.pads(held)&&input.pads(neutral)&&!input.pads(held),"Controller shortcuts require a neutral input boundary after loading");
 }
 
-int main(int argc,char** argv){try{model_metadata_refresh_tests();startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();classic_cheat_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}
+void hairstyle_menu_tests(){
+    Mock native;mandy::Trainer trainer(native);trainer.show(true);
+    auto catalog=mandy::parse_hairstyles("ProjectMandy.Hair.2\nf 00000001 44e21c90 Sample Cut\nf 00000001 c9da2588 Sample Cut\nm 00000004 44e21c90 Example\n");
+    check(catalog.size()==2&&catalog.at("hairstyle.1").name=="Sample Cut","one named row per hairstyle");
+    check(mandy::hair_state_name(0xc9da2588)=="Tied Up"&&mandy::hair_state_name(0xafb120bb)=="Tied Low","variant labels");
+    check(mandy::parse_hairstyles("ProjectMandy.Hair.2\nf 00000001 44e21c90 Test\nf 00000001 612d31ea Test\n").empty(),"hidden hair is not a style");
+    check(mandy::parse_hairstyles("ProjectMandy.Hair.2\nf 00000001 44e21c90 Test\nm 00000001 c9da2588 Test\n").empty(),"reject contradictory body assignments");
+    mandy::HairChoice kept{};
+    trainer.configure_studio([](auto){return mandy::ActionResult{true,"ok"};});
+    trainer.configure_hair(std::move(catalog),[&](auto hair){kept=hair;return mandy::ActionResult{true,"kept"};});
+    trainer.set_wardrobe_binding_scope(true,mandy::WardrobeBodyTag::Female,1);
+    if(!trainer.toggled("settings.experimental"))trainer.activate("settings.experimental");
+    check(trainer.set_page("wardrobe")&&trainer.activate("wardrobe.hair").ok,"hairstyles page is reachable");
+    check(trainer.select("hairstyle.1")&&!trainer.select("hairstyle.4"),"filter hair by active character");
+    check(trainer.highlighted_hair()==mandy::HairChoice{1,0x44e21c90},"highlight previews first hair variant");
+    check(trainer.hair_for({1,0x44e21c90},mandy::WardrobeBodyTag::Female)&&!trainer.hair_for({1,0x44e21c90},mandy::WardrobeBodyTag::Male)&&!trainer.hair_for({1,99},mandy::WardrobeBodyTag::Female),"reject stale hair selection");
+    check(trainer.adjust(-1).ok&&trainer.highlighted_hair()==mandy::HairChoice{1,0xc9da2588},"left wraps through hair variants");
+    check(trainer.activate("hairstyle.1").ok&&kept==mandy::HairChoice{1,0xc9da2588},"confirm exact highlighted hair");
+    trainer.show(false);check(!trainer.highlighted_hair(),"close drops hair focus");
+    trainer.show(true);trainer.set_wardrobe_binding_scope(true,mandy::WardrobeBodyTag::Male,2);
+    check(trainer.set_page("wardrobe.hair")&&trainer.select("hairstyle.4")&&!trainer.select("hairstyle.1"),"actor change refreshes hair");
+}
+int main(int argc,char** argv){try{hairstyle_menu_tests();model_metadata_refresh_tests();startup_catalog_gate_tests();public_presentation_tests();whole_menu_presentation_tests();model_family_parser_tests();model_terminal_footer_tests();attack_loadout_menu_tests();powers_menu_integration_tests();model_tests();character_menu_contract_tests();original_clothes_keep_current_core_tests();runtime_control_tests();classic_cheat_tests();character_model_scope_tests();rejected_model_safety_tests();weapon_audit_model_tests();appearance_tests();model_rebuild_gate_tests();npc_wardrobe_gate_tests();skin_tests();jason_skin_tests();reference_tests();json_tests();script_task_tests();appearance_qualification_tests();outfit_descriptor_tests();replacement_profile_tests();outfit_preview_tests();unfreeze_menu_tests();casino_quarantine_tests();appearance_watch_tests();owned_release_menu_tests();telekinesis_menu_contract_tests();if(argc==3)review_private_model_catalogue(argv[1],argv[2]);std::cout<<checks<<" Project Mandy trainer checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

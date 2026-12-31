@@ -1,39 +1,102 @@
-![ProjectMandy — Make it yours](assets/projectmandy-banner.png)
+![Project Mandy](assets/projectmandy-banner.png)
 
-# ProjectMandy 1.5.0
+# Project Mandy 1.6.0 Beta
 
-**Make it yours.** A single-player trainer, launcher and experimental creator SDK for building and sharing your own tools.
+I wanted to change Mandy's hair. Apparently that was a pretty big ask. At one point I could give everybody in a bar five stars, make the cops fight each other and fly out of there, but if I backed out of a haircut I couldn't switch back to Mandy.
 
-[Download the installer or portable](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.5.0) | [Feature status](docs/FEATURE_STATUS.md) | [Known issues](docs/KNOWN_ISSUES.md) | [Contribute](CONTRIBUTING.md)
+So I fixed the damn hair menu. Then I sat Jason on the bed, switched to Lucia and found out that pressing Get Up as Lucia made Jason get up. That turned into a whole other project.
 
-## Download and play
+[Download the Windows portable ZIP](https://github.com/d8ahazard/ProjectMandy/releases/download/v1.6.0/ProjectMandy-v1.6.0-portable.zip)
 
-1. Install the per-user **MSI**, or extract the **portable ZIP** into a fresh folder. Keep **ProjectMandy_Launcher.exe** beside **Data**. If you have an older shortcut, check that it points to this launcher.
-2. Select your own supported installation. The first setup requires internet for pinned native metadata. Settings and saves stay in %LOCALAPPDATA%\ProjectMandy unless you set PROJECTMANDY_DATA_DIR. Back up your saves before trying experimental features.
-3. Choose **Launch**. Leave the window open while ProjectMandy prepares shaders and verifies the bundled catalogs. **Preload** also prepares the game in the same window.
-4. In single-player, open **F4** for the trainer. Use the arrow keys, Enter and Backspace. **F10** opens graphics and control settings.
+[Release notes, source and checksums](https://github.com/d8ahazard/ProjectMandy/releases/tag/v1.6.0)
 
-## What's new in 1.5.0 beta
+Project Mandy is an open-source Windows launcher and single-player trainer for a supported GTA VI installation. You supply the game files. The portable includes the runtime, trainer, Python and display catalogs.
 
-- **F4 → Character behavior** groups Wanted & heat, Police behavior, NPC aggression and Fun presets. Never wanted pairs player suppression with police ignore while keeping NPC dispatch available.
-- **NPC aggression** works on the aimed person or nearest eligible person, everyone nearby, or responders within 35 metres. You can start fights, request stars, or do both. Stop and restore roles ends the action for surviving tracked actors. The game can keep existing incidents, and police may refuse to fight one another.
-- **Wardrobe** supports previews, preset outfits and saved combinations. Clothing, model and vehicle display mappings ship with the package.
-- **Powers** include lightning and updated jump, air dash, flight and contextual controls. F3 shows real and generated frame rates.
+## What's new in 1.6.0
 
-The experimental runtime is based on Vodka Continued 1.1.3. Use single-player only. Compatibility with every mission, model, controller and graphics driver has not been verified.
+- **F4 > Wardrobe > Hairstyles** has 208 actual names. There are 78 styles for Lucia, Mandy and Vicki, 130 for Jason and 70 extra tied variants. Scroll to try one on, use left and right for variants, press Enter to keep it or back out to undo it. Enable Allow experimental live actions in Settings & diagnostics and Live preview in Wardrobe.
+- **F4 > Character > Switch Jason / Lucia** changes who you're playing. You can leave one of them seated, switch to the other and walk around. I also fixed the stale Get Up controls and the case where the new character couldn't interact with anything.
+- **Mandy and Vicki** can change hair without throwing out the rest of the outfit. Back can load the original hair again if the game unloaded it. I fixed a case where undoing a cut on Lucia left two copies of it in memory and the next switch to Mandy failed. Mandy's face recovery also handles the house changing her outfit.
+- **Body shape and the launcher** got some attention. Body sliders share reads while you're browsing. The launcher now handles the connection to a running game.
+- **Advanced > GTAMCP** lets a local MCP client inspect the running game, navigate F4 and try commands while you're playing. I got tired of rebuilding the trainer just to see what the hell the game was doing. Access is off by default. Only turn it on for a client you trust. [Setup and supported commands](https://github.com/d8ahazard/ProjectMandy/blob/v1.6.0/docs/GTAMCP.md)
+
+I checked hair previews on Mandy, Vicki, Lucia and Jason. Jason's automatic home outfit can still put his Induction Cut back. Going outside and coming back in regular clothes fixed it in my test.
+
+## Get in the game
+
+1. Back up your saves. Unzip the portable into a fresh folder. Leave `ProjectMandy_Launcher.exe` next to `Data`.
+2. Open the launcher, select your game folder and click **Launch**. First setup needs internet for licensed metadata. Let it prepare the known shader and pipeline combinations. The display catalogs already ship with Mandy. There's no separate character selection step to build them.
+3. Open **F4** for the trainer. **F2** or pressing both sticks equips powers. Hold jump to climb, double tap jump in the air to fly, then aim at something interesting. If you get lost, check the controls in the corner.
+4. **F3** shows rendered FPS and frame generation output. **F10** opens graphics and input settings. If you're reporting performance, include the GPU, resolution, upscaler, both FPS readings and where you were. The difference between standing on the beach and flying across the city matters.
+
+Windows 10 or 11 x64, an x86-64-v3 capable CPU and a Direct3D 12 GPU are required. Leave room for local caches. [Setup and troubleshooting](docs/GETTING_STARTED.md) · [What works and where it gets weird](docs/FEATURE_STATUS.md) · [Known issues](docs/KNOWN_ISSUES.md)
+
+## What can I actually do with this thing?
+
+| In F4 | Things worth trying |
+| --- | --- |
+| Character behavior | Aim at somebody before opening F4 or use the nearest eligible NPC. Try Transfer Heat, set one to five stars, start a fight, or do both. Pick one person, nearby NPCs, or police and military. Compare Everyone berserk with Everyone berserk + 5 stars. Only the second preset asks for a police response. |
+| Character behavior > Police behavior | Check or clear wanted stars and the red police search separately. Clear identification icons, change the wanted cap, turn off random police, have police or everybody ignore you, or take nearby responders off duty. Stop and restore roles tries to put surviving actors back on duty. It can't undo a fight. |
+| Character > Movement & powers | Hold jump to gain height, let go to coast, tap in midair to dash or double tap to fly. Hover, climb, steer, dive, boost and double tap again to land. Change jump strength, speed and air control. Free camera and noclip are separate options. |
+| Telekinesis | Grab a person, a car or a loose object, pull it closer, change the hold distance, drop it or throw it. Try Force Blast, Force Slam and Lightning Strike. Adjust throw speed, gestures and control hints. A distant target needs streamed collision. |
+| Appearance | Try Mandy or Vicki on Lucia, return to the story character, adjust muscle, fat and shape sliders up to 400% (overall size tops out at 125%), search playable models, save favorites or try an animal. The bald eagle is a hell of a way to see the city. Attacks, swimming and mission behavior vary by model. |
+| Character > Story stats | Change the criminal profile, set the relationship score from 0 to 100 and adjust strength, cardio and focus for Jason or Lucia where available. Save and reload before judging training changes by appearance. |
+| Wardrobe | Highlight a garment to try it on, press Enter to keep it or back out to undo the preview. Browse categories and variants, clear individual pieces, try Boardwalk, Track day or After hours, then save up to eight outfits. Costumes include Colossus and Costume Party. Fit varies. |
+| Health and money | Heal, refill stamina, change health, enable automatic healing, invincibility or unlimited stamina. Enter a custom dollar amount and choose what to do with cash or bank balances. Live changes and save edits are separate. |
+| Weapons & Armor | Browse weapons, grant or equip them, try Give all, check inventory, change ammo and armor, or turn on unlimited reserve ammo and no reload. A grant doesn't guarantee every weapon fits your current loadout. |
+| Vehicles | Browse and spawn vehicles, enter the last one, repair, wash, upright, hop, stop or boost. Try the engine, doors, lights, modifications and experimental gravity controls. Spawning a car doesn't give you a permanent garage slot. |
+| Teleport | Travel to the waypoint, aim at a landing spot, type coordinates or remember places. Cancel a trip or recover a stuck transition. Interior and mission destinations can be unreliable. |
+| World | Change the clock, game speed, population and wind. Open nearby doors or spawn supported characters under Advanced. Pick from 33 weather types, including sea fog, tropical storms, hurricanes and a sandstorm. Try extra rain or falling flakes. The snow effect uses hail and leaves the ground alone. Resume natural weather when you're done. |
+| Tools and launcher | Change control settings, check diagnostics, manage profiles and import compatible decoded SaveGarage exports with backups. The creator SDK has a simulator, example recipes and a smaller live interface. |
+
+**A few things I'm still working on.** Crowd combat looks for eligible people on foot within 35 metres. Players, networked actors and mission characters are excluded. Police can still ignore a suspect. Two cops can be absolutely furious at each other and stand there doing nothing. Transfer Heat, Never wanted and restoring roles are experimental. Leave automatic weather changes and story stat locks off unless you've supplied the required mission data. The public download doesn't include it.
+
+If you end up doing something ridiculous with this thing, [show me](https://github.com/d8ahazard/ProjectMandy/discussions). If you keep it installed, a star on [GitHub](https://github.com/d8ahazard/ProjectMandy) helps people find it.
+
+## Menu and controls
+
+**Character · Wardrobe · Weapons & Armor · Vehicles · Teleport · World · Character behavior · Tools**
+
+| Key | Action |
+| --- | --- |
+| F1 | No fixed ProjectMandy shortcut in this build |
+| F2 | Equip or holster powers |
+| F3 / F9 | Cycle the performance display to see rendered FPS and frame generation output |
+| F4 | Open or close the standalone trainer |
+| F5 | Toggle the keyboard/mouse on-foot input override. Useful when automatic driving controls misdetect your state |
+| F6 | Release or capture the mouse cursor |
+| F7 | Toggle first-person view on the supported executable profile |
+| F8 | Cycle vehicle-camera auto-centering between automatic, off and on. Requires the active vehicle-camera hook |
+| F10 | Open or close backend graphics/performance/controls settings. This is separate from the F4 trainer |
+| F11 | Teleport to solid ground at the reticle while powers are equipped (LB + Y) |
+| F12 | Animal Charge, with powers holstered (RB + B). Ordinary melee/attack remains separate. |
+| Arrow keys | Navigate or adjust a selection |
+| Enter | Select or apply |
+| Backspace / Escape | Back or close |
+| U / N | Throw or blast · pull |
+| Page Up / Page Down | Adjust held-target distance |
+| O / Y on controller | Grab or drop a target while powers are equipped |
+| B / X on controller | Force Blast with the default bindings and an empty hand |
+| Backslash / LB + B | Lightning Strike |
+| Semicolon / RB + X | Force Slam |
+| Space / A | Hold to climb, tap in the air to dash, double tap to fly or land |
+
+Press both stick buttons to equip powers. Y grabs or drops, RB + Y pulls, LB or RB adjusts distance, X pushes, RB + X slams and LB + B calls down lightning. Hold Space or A to climb. When airborne, tap to dash or double tap to fly. Moving the camera steers flight. Release movement to hover. Double tap again to drop.
+
+Use the live button prompts if you've changed your bindings. The shortcuts above share space with contextual prompts for flight and held objects. F4 > Character > Movement & powers > Telekinesis lets you tune them. Check the current hints before using an animal's controls.
 
 ## Screenshots
 
-All screenshots are captured in game with ProjectMandy; no game assets are included in this repository.
+These are in-game screenshots from Project Mandy. The download doesn't include the game.
 
 ![Mandy flying over downtown with Neo flight](assets/screenshots/mandy-flight-downtown.png)
-*Neo flight over downtown — double press jump in the air, steer with the stick and camera.*
+*Double tap jump in the air and steer with the stick and camera.*
 
 ![Playable Bald Eagle in flight over a city street](assets/screenshots/bald-eagle-flight.png)
 *Play as animals, including a Bald Eagle over the city.*
 
 ![Vicki appearance on a rooftop](assets/screenshots/vicki-rooftop.png)
-*Vicki — one of the two featured Lucia appearance options, keeping the current outfit.*
+*Vicki on Lucia with the existing outfit.*
 
 ![Mandy portrait](assets/screenshots/mandy-portrait.png)
 *Mandy, the other featured appearance.*
@@ -50,105 +113,50 @@ All screenshots are captured in game with ProjectMandy; no game assets are inclu
 ![Mandy on a rooftop above a canal](assets/screenshots/mandy-rooftop-canal.png)
 *Rooftop above the canal after a flight and landing.*
 
-![Lucia in the Colossus superhero suit](assets/screenshots/colossus-suit.png)
-*The Colossus superhero suit, put on from the trainer's Wardrobe / Costumes page.*
+![Lucia in the Colossus superhero suit](https://raw.githubusercontent.com/d8ahazard/ProjectMandy/v1.6.0/assets/screenshots/colossus-suit.png)
+*The Colossus superhero suit, put on from the trainer's Wardrobe > Outfits > Costumes page.*
 
-## Requirements
+## How it runs
 
-- Windows 10/11 x64, a Direct3D 12-capable GPU and a supported local installation. The current adapter validates one executable profile; other titles and builds are not automatically compatible.
-- Enough RAM, VRAM and free disk space for that installation and its generated shader/pipeline caches. There is no verified universal minimum or guaranteed FPS.
-- Internet for the first pinned, licensed native-metadata download. A validated cached copy can be reused.
-- Your own installation and saves. Neither is supplied. Back up saves before experimenting with model changes or imports.
-
-## Things to try
-
-- **Telekinesis:** equip powers, grab NPCs/vehicles/objects, adjust distance, pull, throw, drop, push and lift/slam surrounding targets. F2 controls the complete qualified powers mode, including supported jump and dash. Reach uses the supported world-coordinate envelope and still depends on streamed collision. Walls block targeting; water surfaces are excluded from grab rays.
-- **Models and animals:** restored the named actor-switch binding used by animal replacement. Mandy/Vicki appearance options for Lucia, searchable playable models, animal families and favorites. Model behavior varies; some forms lack compatible attacks or animations. Damaging predator attacks remain experimental; a charge does not establish a working bite/swipe. Known incompatible models remain unavailable with reasons.
-- **Vehicles:** spawn available models, enter them, repair, upright, stop, boost and hop. Vehicle ownership and persistence are separate from spawning.
-- **Wardrobe and loadout:** categorized clothing, verified variants, clear/restore, weapon selection, ammunition and armor tools. Metadata presence does not prove physical fit or equip compatibility.
-- **Character and world:** health, invincibility, stamina/ammo controls, wanted level, time, supported weather controls, super jump, air dash and camera/movement tools.
-- **Neo flight:** with powers on, double press Space/A in the air (tap to jump, tap twice) and you fly. The stick flies along the camera, and ordinary camera tilt keeps you level; look well up or down to climb or dive. Sprint boosts, hold Space/A to rise, crouch to sink, and with no input you hover in place. Double press again, or sink to the ground, to land. Speed is under F4 → Movement & powers. Flight moves you only inside the game script's own update, where position changes are safe.
-- **Super jump:** hold Space/A after takeoff to keep climbing (about 20 m in a three-second hold), let go to coast. You stay invincible and upright until you land, and a fast fall is slowed just above the ground. With Neo flight on, Space/A in the air is used for flight instead of air dash. **High jump** (on by default) gains height by moving you up while you climb; the game's script host occasionally abandons one of those moves, the climb then stops, and rarely the game can crash a few seconds later. Turn High jump off for a safe jump of about 2.5 m.
-- **Travel:** map-waypoint and coordinate travel, remembered places and cleanup of owned freeze/focus state. Reticle teleport reaches farther (up to 16 km, streaming the destination in stages) and keeps you invincible until you have landed, without changing other cheats.
-- **Existing saves:** saves from LARP, VODKA, Darner, VIctory/FoxHound and earlier ProjectMandy setups are found automatically. If ProjectMandy has no saves yet, the newest complete profile is copied in (with a backup and receipt) when you first Preload or Launch; **Import saves / SaveGarage...** lets you pick another. Sources are never changed. See [save import](docs/SAVE_IMPORT.md).
-- **SaveGarage:** discover and import supported decoded exports with staging and backups. Your saves stay local; general story-progress editing and Xbox cloud access are not promised.
-
-F4 opens/closes the standalone menu. F2 equips/holsters the powers kit: grab/drop, pull, throw/push, Force Slam, reticle travel and qualified movement controls. O grabs/drops, U throws/pushes, N pulls, Page Up/Down adjusts distance, and F11 travels to the reticle. Native controls use the active keyboard/controller mapping; see [the complete binding table](docs/SANDBOX_CONTROLS.md). F2 restores pre-existing jump/dash settings on exit. One shared action model backs menu, hotkeys and typed automation.
-
-Read the feature matrix for tested versus experimental behavior. A successful native call, catalog entry or compiler check is not proof that every scenario works. Animal handoff is not a guarantee of preserved story identity, wanted behavior or mission compatibility. This is for single-player use.
-
-## Menu and controls
-
-**Character · Wardrobe · Weapons & Armor · Vehicles · Teleport · World · Character behavior · Tools.** Ordinary actions are grouped first; diagnostics and research controls stay under Advanced. The native Settings-page experiment has been retired: F4 is the trainer.
-
-| Key | Action |
-| --- | --- |
-| F1 | No fixed ProjectMandy shortcut in this build |
-| F2 | Equip or holster powers |
-| F3 / F9 | Cycle performance panel: hidden, compact, detailed; includes native FPS and measured FG output |
-| F4 | Open or close the standalone trainer |
-| F5 | Toggle the keyboard/mouse on-foot input override; useful when automatic driving controls misdetect your state |
-| F6 | Release or capture the mouse cursor |
-| F7 | Toggle first-person view on the supported executable profile |
-| F8 | Cycle vehicle-camera auto-centering: automatic, off, on; requires the active vehicle-camera hook |
-| F10 | Open or close backend graphics/performance/controls settings; this is separate from the F4 trainer |
-| F11 | Teleport to solid ground at the reticle while powers are equipped (controller: LB + Y) |
-| F12 | Animal Charge, with powers holstered (controller: RB + B). Ordinary melee/attack remains separate. |
-| Arrow keys | Navigate or adjust a selection |
-| Enter | Select or apply |
-| Backspace / Escape | Back or close |
-| O / U / N | Grab/drop · throw/blast · pull |
-| Page Up / Page Down | Adjust held-target distance |
-
-F5/F6/F8 are keyboard/mouse backend controls, not cheats. Custom key bindings and other software can override keys. Diagnostic developer builds may repurpose F7/F8 for capture/recording; the portable is the ordinary release build.
-
-Powers use the game's own on-screen hints. They follow context: Grab appears only when something grabbable is aimed at, and Teleport only over a valid surface. The hint table is data: edit `control-hints.json` in the trainer settings folder and it reloads in about a second, or tune it in game under F4 → Telekinesis → Control hints, which also shows why each hint is shown or hidden. Space/A jumps, climbs and flies as described above; controller Y grabs/drops and RB+Y pulls a held target. The O/U/N keyboard shortcuts remain available. Force blast and slam can also move the player's arms toward the target (F4 → Telekinesis → Power gestures; experimental and not yet confirmed in game).
-
-Use the current contextual hints for controller bindings and model-specific actions. Some animals do not support normal human controls. A blocked or pending operation is reported rather than silently repeated.
+This build includes selected Vodka Continued 1.1.4 changes to frame pacing, GPU waits and frame generation. In one 30-second stationary comparison on an RTX PRO 5000 at 1080p with FSR Quality and 2x generation, the median was 19 rendered FPS on both builds. Output went from 37 to 39 FPS. I haven't measured a full drive across the city. F3 shows both numbers.
 
 ## Preparation and troubleshooting
 
-Preload prepares shader/pipeline caches and installation metadata as separate reported stages. Catalog preparation reports the current archive and actual available counts, with an elapsed-time heartbeat when a total is unknown. Ordinary setup uses metadata-first preparation and the supervised registry helper; complete deep archive traversal is reserved for explicit audits. Deferred/unresolved coverage is reported rather than labeled complete. Launch reuses valid results; menu opening does not scan archives. First-time compilation can be lengthy, and newly encountered pipelines may still require compilation. Preserve compatible caches rather than clearing them after every run.
+The Windows runtime uses Vodka Continued 1.1.3 with selected 1.1.4 fixes, the Project Mandy launcher and trainer. The first run prepares all known recorded pipelines. New areas can still need shaders. Later starts reuse compatible entries. Changing the driver or graphics settings can cause more work. Leave the caches alone between runs.
 
-**Logs:** the launcher's right panel shows a live log under **Logs**, with errors marked `ERROR`. It starts with a short system check (Windows version, GPU, portable `Data` files, writable user folder, game folder). **Copy logs** puts the full report on the clipboard so it can be pasted into an email or issue. **Export logs…** saves it as a text file, including the newest game session's log files. **Open log folder** opens the folder where logs are kept. If the launcher cannot start at all, it shows an error dialog and writes `launcher-startup-error.log` to `%LOCALAPPDATA%\ProjectMandy` (or beside the exe). Check a report for personal paths before sharing it publicly.
+The launcher checks the shipped display catalogs for your build. The trainer still checks which actions work on the current character. If a file is missing or damaged, extract a fresh copy of the ZIP before troubleshooting your save.
 
-**My saves are missing:** ProjectMandy keeps its own profile under its storage folder. On the first Preload/Launch with an empty profile it copies the newest saves it finds from other LARP-family setups; the log line starting `Save pickup:` says which. If it picked the wrong one, or you already had ProjectMandy saves, use **Import saves / SaveGarage...** (or Browse folder... for a `7952987A` folder it did not find). Every import backs up the saves it replaces under `save-backups`.
+**Logs.** the launcher's right panel shows a live log under **Logs**, with errors marked `ERROR`. It starts with a short system check (Windows version, GPU, portable `Data` files, writable user folder, game folder). **Copy logs** puts the full report on the clipboard so it can be pasted into an email or issue. **Export logs…** saves it as a text file, including the newest game session's log files. **Open log folder** opens the folder where logs are kept. If the launcher cannot start at all, it shows an error dialog and writes `launcher-startup-error.log` to `%LOCALAPPDATA%\ProjectMandy` (or beside the exe). Check a report for personal paths before sharing it publicly.
 
-If setup fails, use the launcher's reported log/error and [known issues](docs/KNOWN_ISSUES.md). Missing local definitions, unsupported executable identities and unresolved item mappings need their actual dependency resolved. Do not download somebody else's private binding tables or overwrite saves to bypass an error. Native and measured frame-generation output are distinct; requested 2× generation is not a measured FPS claim.
+**Missing saves.** ProjectMandy keeps its own profile under its storage folder. On the first Preload/Launch with an empty profile it copies the newest saves it finds from other LARP-family setups. The log line starting `Save pickup:` says which. If it picked the wrong one, or you already had ProjectMandy saves, use **Import saves / SaveGarage...** (or Browse folder... for a `7952987A` folder it did not find). Every import backs up the saves it replaces under `save-backups`.
+
+If setup fails, use the launcher's reported log/error and [known issues](docs/KNOWN_ISSUES.md). Missing local definitions, unsupported executable identities and unresolved item mappings need their actual dependency resolved. Do not download somebody else's private binding tables or overwrite saves to bypass an error. Native and measured frame-generation output are distinct. Requested 2× generation is not a measured FPS claim.
 
 ## How setup gets its information
 
-**Small name/hash mapping tables are bundled for the supported executable.** They supply clothing base names, model identifiers and vehicle names when installation metadata lacks readable strings. These tables contain display metadata, not textures, meshes, audio, saves, process addresses or native-binding authority. No game executable, private profiles or warm pipeline cache are bundled. Preparation combines these mappings with the user's installation and registered runtime metadata to create local indexes. Those indexes, settings, caches and logs normally live under `%LOCALAPPDATA%/ProjectMandy`; the storage root can be changed.
-
-Not all information is discovered live. Bundled mappings are versioned display inputs; preparation validates their installation identity and combines them with observed definitions before ordinary browsing. Session checks establish current actor/process eligibility. A base garment name does not identify a color variant, establish ownership or prove physical fit. Unresolved names or mappings remain explicit rather than being invented.
-
-The portable's prepared preview observes streamed appearance definitions one record at a time, checking each record and its metadata before retaining it. It does not claim one simultaneous, complete registry snapshot. Changed rows and unresolved relationships remain unavailable; browsing metadata never grants permission to apply an item. Strict installation audits still require a consistent whole generation.
-
-ScriptHook VI provides the host ABI and native-call foundation. Setup fetches its pinned, **CC-BY-4.0 licensed NativeDB definitions**, retains attribution, and verifies handler identities against the local executable before staging them. These are external interoperability definitions, not a claim that we independently recovered every native or derive every semantic name from the game at runtime. Process-bound gameplay qualification remains separate.
-
-SaveGarage integration covers local exported saves; it does not ship someone else's save or connect to an Xbox account. The optional deeper save editor has its own dependency and qualification limits.
+Display names, model keys, variants and categories ship in reviewed tables. The first run downloads licensed binding definitions and checks compatibility locally. An item showing up in a list doesn't mean the current character can wear or use it. See the [metadata guide](docs/NATIVE_BINDING_PREPARATION.md) and [notices](NOTICE.txt).
 
 ## Release contents and source
 
-The portable has **one entry point, ProjectMandy_Launcher.exe, beside Data/**; the game runtime is `Data/app/bin/ProjectMandy.exe`. Its backend, addon, private Python runtime, component notices, versions and hashes are included. Mutable data defaults to `%LOCALAPPDATA%/ProjectMandy`; `PROJECTMANDY_DATA_DIR` selects another single storage root.
+The portable has **one entry point, ProjectMandy_Launcher.exe, beside Data/**. The game runtime is `Data/app/bin/ProjectMandy.exe`. Its backend, addon, private Python runtime, component notices, versions and hashes are included. Mutable data defaults to `%LOCALAPPDATA%/ProjectMandy`. `PROJECTMANDY_DATA_DIR` selects another single storage root.
 
-The release includes a framework source ZIP and a matching runtime/core corresponding-source ZIP, plus checksums. This repository is the reviewed framework snapshot, not our private development history or generated user data. Source-only users build the components listed in the [build guide](docs/GETTING_STARTED.md); they still need compatible external dependencies.
+The release includes a framework source ZIP and a matching runtime/core corresponding-source ZIP, plus checksums. This repository is the reviewed framework snapshot, not our private development history or generated user data. Source-only users build the components listed in the [build guide](docs/GETTING_STARTED.md). They still need compatible external dependencies.
 
-The public portable uses translated shaders without the private replacement pack. That is an explicit packaging choice; performance and visual parity with development configurations are not promised. See the [shader policy](docs/TRANSLATED_SHADER_POLICY.md).
+The public portable uses translated shaders without the private replacement pack. That is an explicit packaging choice. Performance and visual parity with development configurations are not promised. See the [shader policy](docs/TRANSLATED_SHADER_POLICY.md).
 
-## Creator preview: Mandy SDK 0.1.0
+## Creator preview for Mandy SDK 0.1.0
 
 Build against typed, versioned actions instead of copying trainer internals. The preview includes a Python client, correlated operation receipts, scoped permissions, a game-free simulator and an inert declarative package format. Packages install disabled and require explicit permission approval before a run. Pending actions are observed by their original ID, never automatically repeated.
 
 Start with the [creator quickstart](docs/sdk/CREATOR_QUICKSTART.md), [API reference](sdk/API_REFERENCE.md) and [original starter recipe](examples/creator-starter/README.md). The starter runs without game files and demonstrates a synthetic panel, catalog, scene, events and ownership cleanup. It is a simulator example, not a screenshot or claim of live scene editing.
 
-The live adapter is deliberately smaller than the simulator. Its capability report identifies what the connected process actually supports; simulator-only capabilities remain unavailable. This is an alpha API, not a general-purpose Lua runtime or completed mission editor.
+The live adapter is deliberately smaller than the simulator. Its capability report identifies what the connected process actually supports. Simulator-only capabilities remain unavailable. This is an alpha API, not a general-purpose Lua runtime or completed mission editor.
 
 ## License and source
 
 ProjectMandy maintains its own launcher, trainer/action architecture, ownership cleanup, preparation tools and creator SDK. Required attribution and component provenance are retained in [NOTICE.txt](NOTICE.txt) and the release notices. The companion corresponding-source archive covers the modified backend and bundled GPL components. We do not claim third-party work as our invention or imply endorsement.
 
-Authored ProjectMandy code is GPL-3.0-or-later. Third-party components retain their terms, including separately licensed GPU/system runtimes. Build-specific interoperability identifiers remain code contracts; this is not a universal or clean-room implementation.
+Authored ProjectMandy code is GPL-3.0-or-later. Third-party components retain their terms, including separately licensed GPU/system runtimes. Interoperability identifiers apply to specific builds.
 
 ## Build and extend
 

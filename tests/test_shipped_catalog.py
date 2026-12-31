@@ -63,6 +63,7 @@ class ShippedCatalogTests(unittest.TestCase):
 
     def test_mixed_package_is_refused_even_with_rewritten_manifest(self):
         rows = [dict(path='display/'+name, bytes=size, sha256=sha) for name,size,sha in display.FILES.values()]
+        rows.append(dict(path='display/'+display.SALON[0], bytes=display.SALON[1], sha256=display.SALON[2]))
         manifest = dict(display_catalog=display.GENERATION, files=rows)
         display.check_manifest(manifest)
         rows[0]['sha256'] = 'a'*64
@@ -71,6 +72,25 @@ class ShippedCatalogTests(unittest.TestCase):
         rows.pop(0)
         with self.assertRaises(ValueError):
             display.check_manifest(manifest)
+
+    def test_salon_install_and_upgrade(self):
+        data = b'example'
+        source = self.root/'display'/'hairstyles.txt'
+        source.write_bytes(data)
+        settings = self.root/'new settings'
+        target = settings/'hairstyles.private.txt'
+        with mock.patch.object(display, 'SALON', (source.name, len(data), hashlib.sha256(data).hexdigest())):
+            display.install_salon(self.root, settings)
+            self.assertEqual(target.read_bytes(), data)
+            display.install_salon(self.root, settings)
+            self.assertEqual(list(settings.iterdir()), [target])
+            target.write_bytes(b'prior')
+            display.install_salon(self.root, settings)
+            self.assertEqual(next(settings.glob('*.bak')).read_bytes(), b'prior')
+            source.write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                display.install_salon(self.root, settings)
+            self.assertEqual(target.read_bytes(), data)
 
     def test_freeze_removes_paths_and_live_authority(self):
         wardrobe = dict(title_sha256=freeze.TITLE, catalog_id='g', status='available', total_items=1,

@@ -44,6 +44,45 @@ const CORE_CHOICES:&[&str]=&["Automatic (fast cores)","Fast cores","Console thre
 const CACHE_CHOICES:&[&str]=&["Off (automatic)","Off","On (experimental)"];
 const IMPORT_SAVE:i32=180;
 const CREATOR_TOOLS:i32=181;
+// The launcher owns one local broker. Dropping the input pipe also tells
+// the broker to exit if Windows tears down the parent unexpectedly.
+const GTAMCP:i32=182;
+const GTAMCP_TIMER:usize=96;
+thread_local! {
+    static MCP_CHILD:std::cell::RefCell<Option<std::process::Child>>=const{std::cell::RefCell::new(None)};
+}
+fn mcp_running()->bool{
+    MCP_CHILD.with(|slot|slot.borrow_mut().as_mut().is_some_and(|c|matches!(c.try_wait(),Ok(None))))
+}
+fn set_mcp(hwnd:HWND,enabled:bool)->Result<()>{
+    if !enabled||!mcp_running(){
+        MCP_CHILD.with(|slot|->Result<()>{
+            if let Some(mut child)=slot.borrow_mut().take(){
+                drop(child.stdin.take());
+                if child.try_wait()?.is_none(){let _=child.kill();}
+                let _=child.wait();
+            }
+            if enabled{
+                let root=portable_root().context("GTAMCP needs the portable launcher")?;
+                let dir=std::env::var_os("PROJECTMANDY_PRIVATE_DIR").context("Missing launcher data directory")?;
+                let helper=root.join("tools/gtamcp.py");
+                anyhow::ensure!(helper.is_file(),"Missing GTAMCP helper");
+                let child=Command::new(root.join("python-runtime/python.exe"))
+                    .args(["-I","-B"]).arg(helper).arg("--serve").arg("--state-root").arg(dir)
+                    .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+                    .creation_flags(0x08000000).spawn().context("Could not start GTAMCP")?;
+                *slot.borrow_mut()=Some(child);
+            }
+            Ok(())
+        })?;
+    }
+    unsafe{
+        SendMessageW(GetDlgItem(hwnd,GTAMCP),BM_SETCHECK,usize::from(enabled),0);
+        if enabled{SetTimer(hwnd,GTAMCP_TIMER,1000,None);}else{KillTimer(hwnd,GTAMCP_TIMER);}
+    }
+    Ok(())
+}
+
 const PLAY:i32=120;const WARM:i32=121;const SAVE:i32=122;const STATUS:i32=130;
 const PREPARATION_BAR:i32=131;const PREPARATION_FOOTER:i32=132;const PREPARATION_TIMER:usize=45;
 #[link(name="uxtheme")]
@@ -445,7 +484,8 @@ fn dispatch_control(hwnd:HWND,request:&serde_json::Value)->serde_json::Value{
     let busy=unsafe{state(hwnd).is_some_and(|s|s.busy)};
     let result=(||->Result<serde_json::Value>{
         match action{
-            "status"|"state"|"settings.get"=>Ok(serde_json::json!({"ok":true,"busy":busy,"status":unsafe{state(hwnd).map(|s|s.message.clone()).unwrap_or_default()},"preparation":preparation_snapshot(hwnd),"unsaved":unsafe{state(hwnd).is_some_and(|s|s.dirty)},"settings":settings_json(&current(hwnd))})),
+            "gtamcp.set"=>{set_mcp(hwnd,request.get("enabled").and_then(|v|v.as_bool()).context("Expected enabled boolean")?)?;Ok(serde_json::json!({"ok":true,"gtamcp":mcp_running()}))},
+            "status"|"state"|"settings.get"=>Ok(serde_json::json!({"ok":true,"busy":busy,"gtamcp":mcp_running(),"status":unsafe{state(hwnd).map(|s|s.message.clone()).unwrap_or_default()},"preparation":preparation_snapshot(hwnd),"unsaved":unsafe{state(hwnd).is_some_and(|s|s.dirty)},"settings":settings_json(&current(hwnd))})),
             "settings.set"=>{anyhow::ensure!(!busy,"Launcher task is active");update_settings(hwnd,request.get("settings").or_else(||request.get("overrides")).context("settings object required")?)?;Ok(serde_json::json!({"ok":true,"settings":settings_json(&current(hwnd))}))},
             "preload.start"|"launch.start"=>{anyhow::ensure!(!busy,"Launcher task is active");if let Some(settings)=request.get("settings").or_else(||request.get("overrides")){update_settings(hwnd,settings)?;}
                 unsafe{SendMessageW(hwnd,WM_COMMAND,if action=="preload.start"{WARM}else{PLAY}as usize,0);}
@@ -494,6 +534,14 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
             if (GAME+200..=HELPER+200).contains(&id)||id==CHARACTER_PROFILE+200{browse(hwnd,id-200);return 0;}
             if id==SAVE{save_changes(hwnd);return 0;}
             if id==IMPORT_SAVE{save_sources::open(hwnd);return 0;}
+            if id==GTAMCP && (w>>16)as u32==BN_CLICKED as u32{
+                let enabled=SendMessageW(GetDlgItem(hwnd,GTAMCP),BM_GETCHECK,0,0)==1;
+                if let Err(err)=set_mcp(hwnd,enabled){
+                    SendMessageW(GetDlgItem(hwnd,GTAMCP),BM_SETCHECK,0,0);
+                    status(hwnd,&format!("GTAMCP: {err}"));
+                }else{status(hwnd,if enabled{"GTAMCP starting for local agents"}else{"GTAMCP off"});}
+                return 0;
+            }
             if id==CREATOR_TOOLS{creator_tools::open(hwnd);return 0;}
             if id==PLAY||id==WARM{
                 if portable_root().is_some()&&portable_game(text(hwnd,GAME)).trim().is_empty()&&!state(hwnd).is_some_and(|s|s.busy){
@@ -519,6 +567,9 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
             if msg==FINISHED{let value:serde_json::Value=serde_json::from_str(&line).unwrap_or_default();let okay=value["ok"].as_bool().unwrap_or(false);let message=value["message"].as_str().unwrap_or(&line).to_owned();
                 let message=if let Some(s)=state(hwnd){s.busy=false;let now=s.clock.elapsed().as_millis().min(u128::from(u64::MAX))as u64;s.preparation.finish(okay,&message,now);if s.preparation.phase==preparation_progress::Phase::Failed{s.preparation.status()}else{message}}else{message};show_status(hwnd,&message);refresh_preparation(hwnd);for id in[PLAY,WARM,SAVE]{EnableWindow(GetDlgItem(hwnd,id),1);}backend_controls(hwnd);
             }else{let message=state(hwnd).and_then(|s|if s.preparation.stage.is_some()&&s.preparation.running(){s.preparation.detail(&line);Some(s.preparation.status())}else{None}).unwrap_or_else(||line.to_string());show_status(hwnd,&message);}0}
+        WM_TIMER if w==GTAMCP_TIMER=>{
+            if !mcp_running(){let _=set_mcp(hwnd,false);status(hwnd,"GTAMCP stopped. Check the local server log.");}0
+        }
         WM_TIMER if w==PREPARATION_TIMER=>{refresh_preparation(hwnd);0}
         WM_TIMER if w==log_panel::TIMER=>{log_panel::refresh(hwnd);0}
         WM_TIMER if w==AUTOSAVE_TIMER=>{if state(hwnd).is_some_and(|s|s.dirty&&!s.busy){save_changes(hwnd);}else{KillTimer(hwnd,AUTOSAVE_TIMER);}0}
@@ -533,7 +584,7 @@ unsafe extern "system" fn proc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT{
             state(hwnd).map_or(0,|s|s.field_brush as isize)}
         WM_CTLCOLORSTATIC=>{let dc=w as HDC;SetBkMode(dc,OPAQUE as i32);SetBkColor(dc,0x32232b);SetTextColor(dc,0x00e9e0e6);state(hwnd).map_or(0,|s|s.field_brush as isize)}
         WM_ERASEBKGND=>1,
-        WM_DESTROY=>{PostQuitMessage(0);0}
+        WM_DESTROY=>{let _=set_mcp(hwnd,false);PostQuitMessage(0);0}
         WM_NCDESTROY=>{let p=GetWindowLongPtrW(hwnd,GWLP_USERDATA)as *mut State;if !p.is_null(){let s=Box::from_raw(p);DeleteObject(s.font);DeleteObject(s.field_brush);SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);}DefWindowProcW(hwnd,msg,w,l)}
         _=>DefWindowProcW(hwnd,msg,w,l)
     }

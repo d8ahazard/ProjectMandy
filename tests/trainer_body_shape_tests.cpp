@@ -1,6 +1,7 @@
 #include "../src/trainer/trainer_model.hpp"
 #include "../src/trainer/body_shape_native.hpp"
 #include <cstring>
+#include "../src/features/body_slots.hpp"
 #include <iostream>
 #include <map>
 #include <set>
@@ -275,8 +276,24 @@ void trainer_page(){
     check(credited,"the about page credits KLVS and Z-ROX");
 }
 }
+static void batch_slots(){
+    using namespace pm::features::body_shape;
+    std::array<SlotEntry,300> entries{};
+    entries[0]={11,4,0,5};entries[7]={11,3,0,7};entries[129]={11,3,0,10};entries[299]={22,3,0,12};
+    std::uint32_t ids[]{22,11,11,77},offsets[4]{};
+    unsigned calls=0;
+    auto read=[&](unsigned first,SlotEntry* buffer,unsigned count){
+        ++calls;
+        if(first+count>entries.size())return false;
+        std::memcpy(buffer,entries.data()+first,count*sizeof(SlotEntry));return true;
+    };
+    check(find_slots(300,3,ids,4,offsets,read)&&calls==3,"single bounded store walk");
+    check(offsets[0]==48&&offsets[1]==28&&offsets[2]==28&&offsets[3]==0xffffffffu,"type, duplicates and missing slots");
+    check(!find_slots(301,3,ids,4,offsets,read),"reject incomplete reads");
+    check(!find_slots(50001,3,ids,4,offsets,read),"reject unbounded store");
+}
 int main(){
-    try{idle_and_gates();pair_and_single_controls();caps_and_macros();game_puts_values_back();write_results();paused_and_leads();swap_rebind();post_swap_settle();body_size();native_binding();trainer_page();}
+    try{batch_slots();idle_and_gates();pair_and_single_controls();caps_and_macros();game_puts_values_back();write_results();paused_and_leads();swap_rebind();post_swap_settle();body_size();native_binding();trainer_page();}
     catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<" checks: "<<e.what()<<"\n";return 1;}
     std::cout<<"trainer body shape tests passed: "<<checks<<" checks\n";return 0;
 }

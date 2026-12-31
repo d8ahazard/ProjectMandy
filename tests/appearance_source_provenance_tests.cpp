@@ -65,6 +65,18 @@ void targeted_selected_object_receipts(){
     m.second_owner({10,500,100,1000,0,0x3f800001});m.put(0x500008,std::uint64_t{0x910000});
     check(!capture(m,out,why),"strict whole-outfit capture still refuses same-key owners with different genuine contexts");
     auto selected=[&](auto at,auto target,auto n){return m.read(at,target,n);};
+    check(!capture_with_salon_undo(selected,profile(),Memory::ped,out,why),"non-hair ambiguity stays blocked");
+    {
+        Memory hair=m;
+        constexpr std::uint32_t category=0x864b03aeu;
+        hair.put(0x600054,category);hair.put(Memory::source+24+12,category);hair.put(0x910000+12,category);
+        auto read=[&](auto at,auto target,auto n){return hair.read(at,target,n);};
+        check(capture_with_salon_undo(read,profile(),Memory::ped,out,why)&&out.rows[0].context==0&&out.rows[0].extra==0x3f800001,"use only the selected native hair object");
+        hair.put(0x500008,Memory::source+24);
+        check(capture_with_salon_undo(read,profile(),Memory::ped,out,why)&&out.rows[0].context==7000,"base hair can be selected instead");
+        hair.put(0x500008,std::uint64_t{0x700000});
+        check(!capture_with_salon_undo(read,profile(),Memory::ped,out,why),"unowned hair pointer rejected");
+    }
     check(capture_targeted_provenance(selected,profile(),Memory::ped,out,why)&&out.rows.size()==3,"targeted receipt binds each actual selected object to exactly one owner source vector");
     check(out.rows[0].key==10&&out.rows[0].context==0&&out.rows[0].extra==0x3f800001&&out.rows[0].state==500,"real selected context0 requested state and nonzero final padding are retained without guessing or synthesis");
     m.put(0x500008,std::uint64_t{0x700000});check(!capture_targeted_provenance(selected,profile(),Memory::ped,out,why)&&out.rows.empty(),"same key/state in an unrelated selected object cannot manufacture source ownership");

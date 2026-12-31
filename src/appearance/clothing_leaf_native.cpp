@@ -150,7 +150,7 @@ struct Native {
         if(a.count!=1)return Definition::Invalid;
         std::array<unsigned char,128> part{},again{};if(!copy(a.pointer,part.data(),128))return Definition::Invalid;std::uint32_t key=0,state=0,category=0;
         std::memcpy(&key,part.data()+0x50,4);std::memcpy(&state,part.data()+0x3c,4);std::memcpy(&category,part.data()+0x54,4);
-        if(key!=target.key||state!=target.state||category!=target.category||target.kind!=2||!copy(a.pointer,again.data(),128)||again!=part||!copy(resource+0x270,&b,16)||a!=b||!resource_identity(desc,resource)||!copy(resource+0x39,&ready,1)||(ready&15)!=15)return Definition::Invalid;
+        if(key!=target.key||state!=target.state||category!=target.category||(target.kind!=2&&!hair(target))||!copy(a.pointer,again.data(),128)||again!=part||!copy(resource+0x270,&b,16)||a!=b||!resource_identity(desc,resource)||!copy(resource+0x39,&ready,1)||(ready&15)!=15)return Definition::Invalid;
         return Definition::Exact;
     }
     std::uint32_t attached(std::uint64_t ped,Descriptor desc,std::uintptr_t resource)const{

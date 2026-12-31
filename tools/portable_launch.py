@@ -380,6 +380,7 @@ def prepare(root,config=None,*,game_directory=None,emit_notice=True,pickup_saves
             if stamp != shipped_catalog.title_stamp(game):
                 raise ValueError('The game changed during setup. Reopen the launcher.')
             staging['prepared_metadata']=shipped_catalog.stage(root,home,binding_receipt,stamp)
+            shipped_catalog.install_salon(root, state/'trainer-settings')
             environment['PROJECTMANDY_CATALOG_MODE']='prepared'
         write(addon/'staging-manifest.private.json',staging)
         profile['projectmandy_addon']={'version':1,'enabled':True,'session':str(addon),'home':str(home),'payloads':payloads,'environment':environment}

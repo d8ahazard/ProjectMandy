@@ -34,4 +34,12 @@ inline bool capture_targeted_provenance(const SelectionReader& reader,const Sour
     if(after.ped!=selected.ped||after.handle!=selected.handle||after.component!=selected.component||after.parts!=selected.parts)return fail("Actual selection changed during targeted receipt");
     out={std::move(selected),model,std::move(rows)};return true;
 }
+inline bool capture_with_salon_undo(const SelectionReader& reader,const SourceReadProfile& profile,
+    std::uint64_t ped,SourceProvenance& out,std::string& why){
+    if(capture_source_provenance(reader,profile,ped,out,why))return true;
+    if(why!="Selected part has ambiguous context or source provenance")return false;
+    SourceProvenance selected;
+    if(!capture_targeted_provenance(reader,profile,ped,selected,why))return false;
+    return capture_source_provenance(reader,profile,ped,out,why,&selected);
+}
 }

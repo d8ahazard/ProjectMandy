@@ -75,6 +75,23 @@ inline bool resolution_mismatches_only(const Subject& before,const Subject& curr
     };
     return check(before,current)&&check(current,before);
 }
+inline bool hair(const Part& p){return p.kind==1&&p.category==0x864b03ae;}
+inline bool single_hair(const Subject& s){
+    if(s.count>128)return false;
+    unsigned count=0;
+    for(unsigned i=0;i<s.count;++i)if(hair(s.parts[i]))++count;
+    return count==1;
+}
+inline bool hair_only(const Subject& before,const Subject& after,const Part& target){
+    if(!hair(target)||before.count!=after.count||!single_hair(before)||!single_hair(after))return false;
+    for(unsigned i=0;i<before.count;++i){
+        const auto& wanted=hair(before.parts[i])?target:before.parts[i];
+        unsigned matches=0;
+        for(unsigned j=0;j<after.count;++j)if(after.parts[j]==wanted)++matches;
+        if(matches!=1)return false;
+    }
+    return true;
+}
 struct Acquisition {int result{5};std::uintptr_t resource{};};
 enum class Definition : std::uint32_t {Pending=0,Exact=1,Empty=2,Invalid=UINT32_MAX};
 enum class Finish : std::uint32_t {Canceled=0,Confirmed=1,Recovery=2};
@@ -110,19 +127,26 @@ public:
     explicit Bridge(Backend backend):api_(std::move(backend)){}
     bool capable()const{return api_.qualified&&api_.metadata&&api_.capture&&api_.reserve&&api_.finish&&api_.acquire&&api_.definition&&api_.merge&&api_.attached&&api_.dispose&&api_.qualified();}
     bool busy()const{return held_||poisoned_||reservation_!=0;}
-    int prepare(std::uint64_t ped,std::uint32_t key,std::uint32_t state,Descriptor& out){
+    int prepare(std::uint64_t ped,std::uint32_t key,std::uint32_t state,Descriptor& out,bool hairstyle=false){
         out={};if(!capable())return 2;if(busy())return 5;
         Part target{};Subject before{};
-        if(!api_.metadata(key,state,target)||target.key!=key||target.state!=state||target.kind!=2||!target.category)return 3;
+        if(!api_.metadata(key,state,target)||target.key!=key||target.state!=state||(hairstyle?!hair(target):target.kind!=2)||!target.category)return 3;
         if(!api_.capture(ped,true,before)||!valid_subject(before)||before.ped!=ped)return 4;
         // The normal merge may transiently require one additional actor owner.
         // Retiring an overridden owner is measured by readback, never assumed.
+        if(hairstyle&&(!single_hair(before)||(before.persona!=0xd058819f&&before.persona!=0x072b3ff4)))return 3;
         if(before.owners>=24)return 9;
         unsigned protected_parts=0;std::array<Part,128> metadata{};
-        if(api_.metadata_batch&&!api_.metadata_batch(std::span<const Part>(before.parts.data(),before.count),std::span<Part>(metadata.data(),before.count)))return 3;
-        for(std::uint32_t i=0;i<before.count;++i){const auto& part=before.parts[i];Part actual{};
-            if(api_.metadata_batch)actual=metadata[i];else if(!api_.metadata(part.key,part.state,actual))return 3;
-            if(actual!=part)return 3;
+        // The native capture has already matched every live row to its owned
+        // definition. A face may no longer be in the global catalog. For hair
+        // require the registered target and exact source rows for everything kept.
+        if(!hairstyle&&api_.metadata_batch&&!api_.metadata_batch(std::span<const Part>(before.parts.data(),before.count),std::span<Part>(metadata.data(),before.count)))return 3;
+        for(std::uint32_t i=0;i<before.count;++i){const auto& part=before.parts[i];
+            if(!hairstyle){
+                Part actual{};
+                if(api_.metadata_batch)actual=metadata[i];else if(!api_.metadata(part.key,part.state,actual))return 3;
+                if(actual!=part)return 3;
+            }else if(!part.key||!part.category||!part.state||part.kind>3)return 3;
             if(part.kind!=2)++protected_parts;
             for(std::uint32_t j=0;j<i;++j)if(before.parts[j].key==part.key)return 3;
         }
@@ -161,6 +185,11 @@ public:
         if(!live&&!confirmed)return UINT32_MAX;
         const auto& before=live?before_:confirmed_before_;const auto& target_part=live?target_:confirmed_target_;
         Subject current{};if(!api_.capture(before.ped,false,current)||!valid_subject(current)||!same_subject(current,before))return UINT32_MAX;
+        if(hair(target_part)){
+            // Re-captured actor-owned definitions must match the complete
+            // pre-change selection, with exactly the requested hair substituted.
+            return hair_only(before,current,target_part)?1u:0u;
+        }
         bool target=false;std::array<Part,128> metadata{};
         if(api_.metadata_batch&&!api_.metadata_batch(std::span<const Part>(current.parts.data(),current.count),std::span<Part>(metadata.data(),current.count)))return UINT32_MAX;
         for(std::uint32_t i=0;i<current.count;++i){const auto& part=current.parts[i];Part actual{};

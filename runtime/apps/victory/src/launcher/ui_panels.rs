@@ -33,6 +33,7 @@ pub(super) fn controls(hwnd:HWND){unsafe{
     add(hwnd,"STATIC","Changes save automatically and apply on the next launch.",156,0,0,400,35,0);
     for(id,label)in[(SAVE,"Save"),(WARM,"Preload"),(PLAY,"Launch")]{add(hwnd,"BUTTON",label,id,0,0,120,36,WS_TABSTOP|if id==PLAY{BS_DEFPUSHBUTTON as u32}else{0});}
     add(hwnd,"BUTTON","Import saves / SaveGarage...",IMPORT_SAVE,0,0,300,34,WS_TABSTOP);
+    add(hwnd,"BUTTON","GTAMCP  |  Allow local agents to control the game",GTAMCP,0,0,400,30,WS_TABSTOP|BS_AUTOCHECKBOX as u32);
     add(hwnd,"BUTTON","Creator tools...",CREATOR_TOOLS,0,0,300,36,WS_TABSTOP);
     add(hwnd,"STATIC","Settings loaded",STATUS,0,0,300,55,0);
     let progress=add(hwnd,"msctls_progress32","Preparation progress",PREPARATION_BAR,0,0,300,12,PBS_SMOOTH);
@@ -119,10 +120,10 @@ pub(super) fn show_page(hwnd:HWND){
         &[SEARCH,GROUP,CATALOG,CATALOG_VALUE,UNTESTED],
         &[STREAM_MB,CARD_MB,RAM_MB,CORES,TEXTURE_CACHE],
         &[INPUT,PROMPTS],
-        &[BACKEND,GAME,PROFILE,HELPER,PYTHON,CREATOR_TOOLS],
+        &[BACKEND,GAME,PROFILE,HELPER,PYTHON,CREATOR_TOOLS,GTAMCP],
     ];
     unsafe{
-        for(i,ids)in groups.iter().enumerate(){for id in *ids{let visible=if portable&&*id==GAME{page==0}else if portable&&[BACKEND,PROFILE,HELPER,PYTHON].contains(id){false}else{i==page&&(*id!=AI_TECH||!legacy)};ShowWindow(GetDlgItem(hwnd,*id),if visible{SW_SHOW}else{SW_HIDE});ShowWindow(GetDlgItem(hwnd,*id+1000),if visible{SW_SHOW}else{SW_HIDE});}}
+        for(i,ids)in groups.iter().enumerate(){for id in *ids{let visible=if *id==GTAMCP{portable&&page==4}else if portable&&*id==GAME{page==0}else if portable&&[BACKEND,PROFILE,HELPER,PYTHON].contains(id){false}else{i==page&&(*id!=AI_TECH||!legacy)};ShowWindow(GetDlgItem(hwnd,*id),if visible{SW_SHOW}else{SW_HIDE});ShowWindow(GetDlgItem(hwnd,*id+1000),if visible{SW_SHOW}else{SW_HIDE});}}
         for id in[HARDWARE_CARD,AUTO_CONFIG]{ShowWindow(GetDlgItem(hwnd,id),if page==0||page==2{SW_SHOW}else{SW_HIDE});}EnableWindow(GetDlgItem(hwnd,AUTO_CONFIG),i32::from(!legacy&&state(hwnd).is_some_and(|s|!s.busy&&!s.hardware.gpu.is_empty())));
         for id in[GAME+200,PROFILE+200,HELPER+200]{let visible=if portable{id==GAME+200&&page==0}else{page==4};ShowWindow(GetDlgItem(hwnd,id),if visible{SW_SHOW}else{SW_HIDE});}
         for id in[GENERATOR,FRAME_RATE,GENERATOR+1000,FRAME_RATE+1000,CHARACTER_REDIRECT]{ShowWindow(GetDlgItem(hwnd,id),SW_HIDE);}
@@ -160,6 +161,7 @@ pub(super) fn resize(hwnd:HWND){unsafe{
     let inset=|r:window_layout::Rect|window_layout::Rect{x:r.x+control_paint::TEXT_PAD,w:r.w-2*control_paint::TEXT_PAD,..r};
     place(UNTESTED,inset(l.full(l.footer-120,28)));place(CHARACTER_REDIRECT,inset(l.full(392,28)));
     place(IMPORT_SAVE,l.full(l.footer-42,34));
+    place(GTAMCP,inset(l.full(150,32)));
     place(CREATOR_TOOLS,l.full(if portable{96}else{466},36));
     place(PRELOAD,inset(l.full(l.footer,28)));place(156,l.full(l.footer+36,45));
     for(i,id)in[SAVE,WARM,PLAY].iter().enumerate(){place(*id,l.button(i as i32));}

@@ -58,6 +58,11 @@ int main(){try{
     input.keyboard(0x68,false);input.keyboard(0x0d,false);check(!input.blocks_game(400),"all releases restore gameplay");
     input.show(true,500);input.show(false,501);check(input.blocks_game(550),"closing drains the menu release frame");
     check(!input.blocks_game(652),"release delay expires");
+    input.show(true,660);input.keyboard(0x0d,true,661);input.take(661);input.show(false,662);
+    input.reconcile_closed(820,[](unsigned k){return k==0x0d;});
+    check(input.blocks_game(820),"do not pass a physically held select through");
+    input.reconcile_closed(821,[](unsigned){return false;});
+    check(!input.blocks_game(821),"recover a lost release after menu close");
     input.keyboard(0x73,true);check(input.take()==mandy::MenuToggle,"F4 works closed");
     input.keyboard(0x73,true);check(input.take()==0,"F4 repeat suppressed");
     input.reset();check(!input.blocks_game(900)&&input.take()==0,"focus reset releases input");

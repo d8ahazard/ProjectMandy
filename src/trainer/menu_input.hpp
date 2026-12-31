@@ -51,6 +51,15 @@ public:
         for(const auto& key:captured_)if(key.load())return true;
         return false;
     }
+    // A settings overlay or a focus change can consume key-up while F4
+    // is closing. Keep physical holds and the normal release grace intact.
+    template<class IsDown>
+    void reconcile_closed(std::uint64_t now,IsDown down){
+        if(open_||now<release_at_||pending_.load())return;
+        for(unsigned key=0;key<captured_.size();++key){
+            if(captured_[key]&&!down(key))keyboard(key,false,now);
+        }
+    }
     void reset(){open_=false;pending_=0;release_at_=0;for(auto& key:held_)key=false;for(auto& key:captured_)key=false;}
 private:
     unsigned route(std::uint32_t key)const {

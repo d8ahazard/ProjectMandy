@@ -22,6 +22,23 @@ CompositionSubject strict(const CompositionSubject&s){auto out=s;for(auto&p:out.
 }
 int main(){try{
  const auto selected=default_mandy_profile();
+ {Assets a;auto original=subject();auto source=provider(original);auto owned=original;
+  owned.parts[1].source_extra=0x12120001;
+  auto exact=verified_salon_source(original,owned);
+  check(exact&&*exact==composition_row(owned.parts[1]),"undo recaptures native source even when selection did not change");
+  ReplacementSourceReacquisition r(a,[&]{return owned;},[]{return std::optional<CompositionSubject>{};});
+  check(r.begin(selected,source,0,exact),"undo does not block switching");
+  auto bad=owned;bad.parts[1].key++;
+  check(!verified_salon_source(original,bad),"different haircut refused");
+  bad=owned;bad.parts[1].state++;
+  check(!verified_salon_source(original,bad),"different variant refused");
+  bad=owned;bad.parts[1].source_basis=CompositionSource::ExactProvider;
+  check(!verified_salon_source(original,bad),"provider cannot stand in for actual actor");
+  bad=owned;bad.parts.push_back(owned.parts[1]);
+  check(!verified_salon_source(original,bad),"duplicate hair refused");
+  bad=owned;bad.persona=0x072b3ff4u;
+  check(!verified_salon_source(original,bad)&&!verified_salon_source(bad,bad),"Jason cannot replace Lucia's confirmed row");
+ }
  {Assets a;auto owned=subject();auto source=provider(owned);
   auto retained=owned.parts.back();retained.key=99;retained.category=88;
   retained.kind=CompositionKind::Unknown;retained.registered=false;owned.parts.push_back(retained);
@@ -60,5 +77,18 @@ int main(){try{
  check(r.message().find(detail)!=std::string::npos&&r.provider_diagnostic().native_task_status==7&&std::string(r.provider_state())=="refused","provider refusal preserves exact task diagnostic and raw status");
  const auto terminal=r.message();a.holding=true;r.release(3);detail="Released source has no authority";check(r.message()==terminal&&r.provider_diagnostic().message.find("completion deadline")!=std::string::npos&&r.provider_diagnostic().held&&!r.held(),"cleanup cannot erase terminal evidence or confuse last observed held with current ownership");}
  {Assets a;auto owned=subject();const auto source=provider(owned);ReplacementSourceReacquisition r(a,[&]{return owned;},[]{return std::optional<CompositionSubject>{};},[]{return ReplacementSourceProviderDiagnostic{"Synthetic uncertain task lease",4,true,true};});r.begin(selected,source,0);a.state=CompositionAssetState::Uncertain;check(r.advance(1)==CompositionAssetState::Uncertain&&r.message().find("Synthetic uncertain task lease")!=std::string::npos&&!r.begin(selected,source,2)&&a.begins==1,"uncertain provider reason survives and never permits acquisition replay");}
+ {Assets a;auto owned=subject();const auto source=provider(owned);
+  ReplacementSourceReacquisition r(a,[&]{return owned;},[&]{return strict(owned);});
+  owned.parts[1].key=501;
+  auto hair=composition_row(owned.parts[1]);
+  check(!r.begin(selected,source,1),"unconfirmed cut cannot qualify outgoing appearance");
+  ++owned.parts[1].state;
+  check(!r.begin(selected,source,2,hair),"stale salon state refused");
+  --owned.parts[1].state;++owned.parts[0].key;
+  check(!r.begin(selected,source,3,hair),"confirmed cut does not authorize another head");
+  --owned.parts[0].key;
+  check(r.begin(selected,source,4,hair)&&a.begins==1,"exact confirmed hair retains original provider");
+  check(r.release(5),"release confirmed salon fixture");
+ }
  std::cout<<checks<<" replacement source reacquisition checks passed\n";return 0;
 }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

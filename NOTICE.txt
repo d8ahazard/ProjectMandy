@@ -200,3 +200,8 @@ Marek-Codex (mod item catalog), PR #133 by Gamen0ut, issue #128 by fraustiz
 (per-slot part lists) and Gamen0ut's Police Siren #70 (fitted-part read).
 Original code; no game files or data tables are included. Source:
 https://github.com/ACDevkit/Kerosene
+
+Hairstyle display catalog
+The portable includes 208 salon labels and their game item and state IDs.
+Names come from the supported game's English salon text and belong to their
+respective owners. No meshes, textures, game text banks or saves are included.

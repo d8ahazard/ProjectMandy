@@ -86,6 +86,10 @@ class PortableTests(unittest.TestCase):
             path=self.create(folder/name,b'{}')
             fixtures[key]=(name,2,launcher.digest(path))
         review['display_catalog_directory']=str(folder)
+        sample = self.create(folder/'hairstyles.txt', b'sample')
+        salon = patch.object(shipped_catalog, 'SALON', (sample.name, 6, launcher.digest(sample)))
+        salon.start()
+        self.addCleanup(salon.stop)
         patched=patch.object(shipped_catalog,'FILES',fixtures)
         patched.start();self.addCleanup(patched.stop)
         with patch('larp_release_registry.profile_release',return_value=types.SimpleNamespace(name='v1.3.0')):

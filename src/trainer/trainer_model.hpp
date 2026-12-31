@@ -3,6 +3,7 @@
 #include "host_abi.hpp"
 #include "wardrobe_model.hpp"
 #include "wardrobe_studio.hpp"
+#include "hairstyles.hpp"
 #include "navigation.hpp"
 #include "menu_navigation.hpp"
 #include "benchmark_scene.hpp"
@@ -512,6 +513,19 @@ public:
     bool weapon_selection_verified()const{return !pending_equip_&&weapon_selection_verified_;}
     bool weapon_selection_pending()const{return pending_equip_.has_value();}
     const std::string& weapon_selection_message()const{return weapon_selection_message_;}
+    void configure_hair(HairCatalog catalog,std::function<ActionResult(HairChoice)> keep){
+        hairstyles_=std::move(catalog);keep_hair_=std::move(keep);wardrobe_changed();
+    }
+    bool hair_for(HairChoice choice,WardrobeBodyTag body)const{
+        const auto it=hairstyles_.find("hairstyle."+std::to_string(choice.key));
+        return it!=hairstyles_.end()&&it->second.body==body&&std::find(it->second.variants.begin(),it->second.variants.end(),choice)!=it->second.variants.end();
+    }
+    std::optional<HairChoice> highlighted_hair()const{
+        if(!open_||page_!="wardrobe.hair"||!toggled("wardrobe.live")||!toggled("settings.experimental")||cursor_>=rows().size())return {};
+        const auto it=hairstyles_.find(rows()[cursor_].id);
+        if(it==hairstyles_.end()||it->second.body!=studio_body_)return {};
+        return it->second.choice();
+    }
     void configure_studio(std::function<ActionResult(std::string)> callback){
         studio_action_=std::move(callback);toggles_["wardrobe.live"]=true;wardrobe_changed();
     }
@@ -605,6 +619,7 @@ public:
         if(id=="player.animal.charge")return "With powers holstered, face a nearby NPC and request one animal charge. The charge key (F12 by default) or RB + B uses this same controller. Menus, focus or player changes cancel owned work; damage remains experimental.";
         if(id=="player.animal.intimidation")return "Ask nearby neutral NPCs to flee while you are an animal. Applies to mapped animals, not just predators. Disable to stop new requests; existing reactions finish naturally.";
         if(id=="player.animal.cancel")return "Cancel this trainer-owned animal attack and return control.";
+        if(id=="player.story.switch")return "Play as the other story character. Each keeps their own appearance and inventory.";
         if(id=="player.model.restore")return "Reapply the captured original model after the current change finishes. Uses the existing player-model transformation.";
         if(id=="player.model.status")return "Show the existing model transaction result without making a new request.";
         if(id=="player.model.recover")return "Reconcile the existing operation and its owned resources; this does not submit the model again.";
@@ -640,6 +655,7 @@ public:
         if(id.starts_with("player.model."))return "Submit one physical-model change and observe the actual player. A queued request is not success; uncertain requests cannot be repeated. Restore is available only after completion.";
         if(id.starts_with("weapons.select."))return "Give and equip this weapon once. Y: name, category and status.";
         if(id.starts_with("vehicle.select."))return "Spawn this vehicle ahead of you. Y: details.";
+        if(id.starts_with("hairstyle."))return toggled("wardrobe.live")?"Highlight to preview. Left/Right changes variants. Enter keeps it. Back undoes it.":"Left/Right changes variants. Enter keeps the selected style.";
         if(id=="wardrobe.live")return "Preview after a short pause. Enter keeps it. Back or closing F4 undoes the unconfirmed preview.";
         if(id=="wardrobe.search")return "Search all compatible garments by name or category with /";
         if(id.starts_with("studio.remove."))return "Remove only this worn item. Other clothes stay on.";
@@ -778,6 +794,7 @@ public:
         if(row.id.starts_with("npc.")&&row.kind==Kind::Action&&!npc_control_)return "NPC controls unavailable";
         if((row.id=="wanted.rogue"||row.id=="wanted.crossfire"||row.id=="wanted.resist")&&!conflict_)return "Combat unavailable";
         if((row.id=="wanted.responders"||row.id=="wanted.nearby")&&!mark_responders_)return "Police and military targeting unavailable";
+        if(story_destination_&&(row.id=="player.story.switch"||row.id.starts_with("player.model.")||row.id.starts_with("wardrobe.")||row.id.starts_with("replacement.")))return "Waiting for the story character switch";
         if(row.id=="wanted.transfer"&&!transfer_heat_)return "Transfer Heat is unavailable";
         if(row.id=="wanted.set"){
             if(!wanted_level_set_)return "Wanted-level control is not configured for this session";
@@ -904,6 +921,10 @@ public:
         if(row.id=="npc.intensity")return number(row.id)==1?"Attack":"Berserk";
         if(row.id=="npc.stars")return std::to_string(static_cast<unsigned>(number(row.id)));
         if(row.id=="player.policeignore"&&toggled("wanted.never")&&!toggled(row.id))return "Never wanted";
+        if(row.id.starts_with("hairstyle.")){
+            const auto& style=hairstyles_.at(row.id);
+            return hair_state_name(style.choice().state);
+        }
         if(row.id=="wanted.transfer")return transfer_locked_?"Locked":"Nearest";
         if(row.id=="wanted.current"){const auto value=wanted_level_read_?wanted_level_read_():std::nullopt;return value?std::to_string(*value):"unavailable";}
         if(row.id=="wanted.level"||row.id=="wanted.cap")return std::to_string(static_cast<unsigned>(number(row.id)));
@@ -939,6 +960,9 @@ public:
     ActionResult adjust(int dir) {
         if(rows()[cursor_].id.starts_with("hints.")&&hint_action_)return accept(hint_action_(rows()[cursor_].id,dir));
         if(rows()[cursor_].id=="replacement.model")return result(set_number("replacement.model",number("replacement.model")==0?1:0),"Model selected; Enter changes appearance and keeps the clothes being worn");
+        if(auto it=hairstyles_.find(rows()[cursor_].id);it!=hairstyles_.end()){
+            it->second.cycle(dir);return result(true,it->second.name+" ("+hair_state_name(it->second.choice().state)+")");
+        }
         if(rows()[cursor_].id.starts_with("wardrobe.pick.")){
             const auto group=wardrobe_variant_group(rows()[cursor_].id);if(group.empty())return result(false,"No native variants");
             auto& selected=wardrobe_variants_[verified_variant_group(*group.front())];selected=(selected+group.size()+(dir<0?-1:1))%group.size();
@@ -999,6 +1023,12 @@ public:
             if(!toggled("settings.experimental"))return result(false,"Enable experimental actions in Settings first");
             if(const auto why=blocked(*row);!why.empty())return result(false,why);
             return accept(studio_action_(id));
+        }
+        if(id.starts_with("hairstyle.")){
+            const auto it=hairstyles_.find(id);
+            if(!toggled("settings.experimental"))return result(false,"Enable experimental actions in Settings first");
+            if(!keep_hair_||it==hairstyles_.end()||it->second.body!=studio_body_)return result(false,"Choose a style for this character");
+            return accept(keep_hair_(it->second.choice()));
         }
         if(id=="wardrobe.live"){
             toggles_[id]=!toggled(id);return result(true,toggled(id)?"Preview on highlight. Enter keeps, Back undoes":"Select an item to wear it");
@@ -1087,6 +1117,21 @@ public:
         if(retained_recovery)current_user_request_.clear(); // No new intent/epoch or completion callback.
         if(user_appearance_&&!retained_recovery){if(const auto decision=user_appearance_(id))return result(decision->ok,decision->message);}
         auto why=blocked(*row);if(!why.empty())return result(false,why);
+        if(id=="player.story.switch"){
+            if(!request_story_||!port_.checked_calls_available())return result(false,"Story switch unavailable in this session");
+            if(story_destination_||appearance_busy_||wardrobe_.pending()||appearance_diagnostic_pending()||
+               travel_.active()||(player_model_pending_&&player_model_pending_()))
+                return result(false,"Finish the current player action first");
+            const auto busy=port_.checked_call("IS_PLAYER_SWITCH_IN_PROGRESS",{});
+            if(busy.state!=NativeCallState::Returned||(busy.values[0]&255))return result(false,"Story switch already active or unavailable");
+            const auto current=story_persona();
+            if(current!=lucia_story&&current!=jason_story)return result(false,"Switch requires Lucia or Jason");
+            const auto next=current==lucia_story?jason_story:lucia_story;
+            story_destination_=next;story_deadline_=clock_+3000;story_poll_=clock_+300;story_confirmations_=0;
+            story_queued_=true;
+            show(false);
+            return result(true,next==jason_story?"Switching to Jason":"Switching to Lucia");
+        }
         if(id.starts_with("world.weather.")||id=="world.wind.apply")timed_weather_.stop();
         if(const auto classic=classic_toggle(id)){const auto reply=classic_.set(*classic,!toggled(id),clock_);return result(reply.ok,reply.message);}
         if(id=="vehicle.refuel"||id=="vehicle.unlock"||id=="world.cleararea"){const auto reply=id=="vehicle.refuel"?classic_.refuel():id=="vehicle.unlock"?classic_.unlock():classic_.clear_area();return result(reply.ok,reply.message);}
@@ -1515,6 +1560,18 @@ public:
     void advance(std::uint64_t now) {
         clock_=now;
         sync_player_model_result(now);
+        if(story_destination_&&!story_queued_&&now>=story_poll_){
+            story_poll_=now+200;
+            const auto busy=port_.checked_call("IS_PLAYER_SWITCH_IN_PROGRESS",{});
+            const bool ready=busy.state==NativeCallState::Returned&&!(busy.values[0]&255)&&story_persona()==story_destination_;
+            story_confirmations_=ready?story_confirmations_+1:0;
+            if(story_confirmations_>=2){
+                last_=story_destination_==jason_story?"Playing as Jason":"Playing as Lucia";
+                story_destination_=0;wardrobe_changed();
+            }else if(now>=story_deadline_){
+                story_destination_=0;last_="Story switch not confirmed. No retry sent.";
+            }
+        }
         if(sandbox_){toggles_["sandbox.noclip"]=sandbox_->mode()==SandboxController::Mode::Noclip;toggles_["sandbox.free_camera"]=sandbox_->mode()==SandboxController::Mode::FreeCamera;}
         if(damage_restore_pending_&&damage_qualified_)restore_damage_prior();
         const bool weather_due=timed_weather_.needs_sample(now);
@@ -1637,6 +1694,24 @@ public:
     void configure_air_dash(std::function<bool()> enabled,std::function<ActionResult(bool)> set,std::function<std::string()> blocked){air_dash_enabled_=std::move(enabled);air_dash_set_=std::move(set);air_dash_blocked_=std::move(blocked);}
     void configure_air_steering(std::function<bool()> enabled,std::function<ActionResult(bool)> set,std::function<std::string()> blocked){air_steering_enabled_=std::move(enabled);air_steering_set_=std::move(set);air_steering_blocked_=std::move(blocked);}
     void configure_vehicle_controls(std::function<VehicleControlQualification()> profile){world_vehicle_.configure_vehicle(std::move(profile));}
+    void configure_story_switch(std::function<ActionResult(std::uint32_t)> fn){request_story_=std::move(fn);}
+    bool switching_story()const{return story_destination_!=0;}
+    bool story_queued()const{return story_queued_;}
+    void dispatch_story_switch(std::uint64_t now,bool released){
+        if(!story_queued_||now<story_poll_)return;
+        auto cancel=[&](const std::string& message){story_queued_=false;story_destination_=0;last_=message;};
+        if(now>=story_deadline_){cancel("Switch expired before the controls were released");return;}
+        if(!released||open_||wardrobe_.pending()||(player_model_pending_&&player_model_pending_()))return;
+        auto busy=port_.checked_call("IS_PLAYER_SWITCH_IN_PROGRESS",{});
+        const auto expected=story_destination_==jason_story?lucia_story:jason_story;
+        if(busy.state!=NativeCallState::Returned||(busy.values[0]&255)||story_persona()!=expected||!request_story_){
+            cancel("Story player changed before the switch");return;
+        }
+        story_queued_=false;
+        story_poll_=now+300;story_deadline_=now+15000;
+        auto reply=request_story_(story_destination_);
+        if(!reply.ok)cancel(reply.message);
+    }
     void configure_motion_guard(std::function<std::string(const std::string&)> guard){motion_guard_=std::move(guard);}
     bool vehicle_control_pending()const{return world_vehicle_.vehicle_pending();}
     const WorldVehicleResult& vehicle_control_result()const{return world_vehicle_.vehicle_result();}
@@ -1904,7 +1979,9 @@ private:
             auto& output=pages_[page];output.clear();presentation_titles_[page]=title;
             for(const auto* id:ids){bool found=false;for(const auto& [source,rows]:original){(void)source;for(const auto& row:rows)if(row.id==id){output.push_back(row);found=true;break;}if(found)break;}}
         };
-        pages_["character"]={{"character.models","Models & animals",Kind::Page},{"character.health","Health & stamina",Kind::Page},{"character.movement","Movement & powers",Kind::Page},{"story","Story stats",Kind::Page},{"character_lab","Advanced",Kind::Page}};
+        pages_["character"]={{"character.models","Models & animals",Kind::Page},{"character.health","Health & stamina",Kind::Page},{"character.movement","Movement & powers",Kind::Page},
+            {"player.story.switch","Switch Jason / Lucia",Kind::Action,{"GET_PLAYER_INDEX","VI_GET_PLAYER_CHARACTER_HASH","IS_PLAYER_SWITCH_IN_PROGRESS","PLAYER_PED_ID","DOES_ENTITY_EXIST"}},
+            {"story","Story stats",Kind::Page},{"character_lab","Advanced",Kind::Page}};
         story_.install(pages_,presentation_titles_);
         pages_["character.models"]={{"character.playas","Animals & NPCs",Kind::Page},{"replacement.models","Lucia appearance",Kind::Page},{"mandy.autoreapply","Keep selected look",Kind::Toggle,{},true},{"player.model.restore","Restore original model",Kind::Action,{},true}};
         pages_["character.models.full"]=pages_["character.models"];
@@ -2087,6 +2164,8 @@ private:
     }
     std::function<ActionResult(std::string)> studio_action_;
     std::array<std::string,studio::slots> slot_labels_{};
+    HairCatalog hairstyles_;
+    std::function<ActionResult(HairChoice)> keep_hair_;
     WardrobeBodyTag studio_body_{WardrobeBodyTag::Unknown};
     std::string clothing_query_;
     std::vector<Row> clothing_index_;
@@ -2178,6 +2257,15 @@ private:
         if(studio_action_){
             main.insert(main.begin(),{{"wardrobe.search","Search clothing  /",Kind::Page},{"wardrobe.live","Live preview",Kind::Toggle},
                 {"wardrobe.outfits","Outfits",Kind::Page}});
+            if(keep_hair_){
+                main.insert(main.begin()+2,Row{"wardrobe.hair","Hairstyles",Kind::Page});
+                wardrobe_titles_["wardrobe.hair"]="Hairstyles";
+                auto& styles=pages_["wardrobe.hair"];styles.clear();
+                for(const auto& [id,style]:hairstyles_)if(style.body==studio_body_)
+                    styles.push_back({id,style.name,Kind::Action,{},true});
+                std::sort(styles.begin(),styles.end(),[](const Row& a,const Row& b){return a.label<b.label;});
+                if(styles.empty())styles.push_back({"hair.empty",hairstyles_.empty()?"Hair catalog unavailable":"Choose Lucia or Jason",Kind::Info});
+            }
             wardrobe_titles_["wardrobe.outfits"]="Outfits";
             wardrobe_titles_["wardrobe.save"]="Save current outfit";
             auto& outfits=pages_["wardrobe.outfits"];outfits={{"wardrobe.save","Save current outfit",Kind::Page},{"wardrobe.costumes","Costumes",Kind::Page}};
@@ -2282,7 +2370,7 @@ private:
         if(page=="world.spawn.unavailable")return "world.spawn";
         if(page=="teleport.advanced")return "teleport";
         if(page=="wardrobe.save")return "wardrobe.outfits";
-        if(page=="wardrobe.search"||page=="wardrobe.outfits"||page.starts_with("wardrobe.range."))return "wardrobe";
+        if(page=="wardrobe.search"||page=="wardrobe.hair"||page=="wardrobe.outfits"||page.starts_with("wardrobe.range."))return "wardrobe";
         if(page=="wardrobe.transport")return "wardrobe_more";
         if(page=="wardrobe_more"||page=="wardrobe_report"||page=="wardrobe.details"||page=="wardrobe.clear.menu"||page.starts_with("wardrobe.open.")||page.starts_with("wardrobe.family.")||page.starts_with("wardrobe.style.")||page.starts_with("wardrobe.styles."))return "wardrobe";
         if(page=="armor.clothing"||page=="armor.more")return "armor";
@@ -2361,6 +2449,23 @@ private:
     std::function<ActionResult()> animal_attack_action_,animal_attack_cancel_,animal_reaction_action_,animal_charge_action_;
     std::function<ActionResult()> reticle_travel_action_;
     std::function<ActionResult()> sandbox_observe_,live_test_spawn_,player_model_continue_,player_model_attacks_,flight_toggle_;
+    static constexpr std::uint32_t lucia_story=0xd058819fu,jason_story=0x072b3ff4u;
+    std::function<ActionResult(std::uint32_t)> request_story_;
+    bool story_queued_{};
+    std::uint32_t story_destination_{},story_confirmations_{};
+    std::uint64_t story_deadline_{},story_poll_{};
+    std::uint32_t story_persona(){
+        auto index=port_.checked_call("GET_PLAYER_INDEX",{});
+        if(index.state!=NativeCallState::Returned)return 0;
+        auto id=port_.checked_call("VI_GET_PLAYER_CHARACTER_HASH",{index.values[0]});
+        auto ped=port_.checked_call("PLAYER_PED_ID",{});
+        if(id.state!=NativeCallState::Returned||ped.state!=NativeCallState::Returned)return 0;
+        auto actor=slot_value<Entity>(ped.values);
+        if(!actor)return 0;
+        auto exists=port_.checked_call("DOES_ENTITY_EXIST",{actor.lo,actor.hi});
+        if(exists.state!=NativeCallState::Returned||!(exists.values[0]&255))return 0;
+        return static_cast<std::uint32_t>(id.values[0]);
+    }
     std::uint64_t vehicle_resume_at_{};std::function<std::string(const std::string&)> motion_guard_;
     std::function<bool()> air_steering_enabled_;std::function<ActionResult(bool)> air_steering_set_;std::function<std::string()> air_steering_blocked_;
     std::function<bool()> nearby_doors_enabled_;std::function<ActionResult(bool)> nearby_doors_set_;std::function<std::string()> nearby_doors_blocked_;

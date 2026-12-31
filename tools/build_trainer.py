@@ -39,6 +39,8 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
         'src/trainer/ped_detach_preparation.hpp','tests/ped_detach_preparation_tests.cpp','tools/ped_detach_qualification.py','tests/test_ped_detach_qualification.py',
         'src/trainer/prop_activation.hpp','tests/prop_activation_tests.cpp','tools/prop_activation_qualification.py','tests/test_prop_activation_qualification.py',
         'src/trainer/physics_impulse.hpp','tests/physics_impulse_tests.cpp','tools/physics_impulse_qualification.py','tests/test_physics_impulse_qualification.py',
+        'src/trainer/menu_input.hpp','tests/trainer_input_tests.cpp','tests/trainer_body_shape_tests.cpp',
+        'src/trainer/bed_observation.hpp','src/trainer/live_game_test.hpp','tools/live_game.py','tests/trainer_actor_target_tests.cpp',
         'src/trainer/catalogue_features.hpp','src/trainer/trainer_model.hpp',
         'tests/trainer_navigation_tests.cpp','tests/trainer_sandbox_tests.cpp','tests/trainer_native_target_tests.cpp','src/trainer/camera_target_probe.hpp',
         'src/trainer/script_owner_lookup.hpp','tests/script_owner_lookup_tests.cpp',
@@ -59,12 +61,17 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
         raise ValueError('Full baseline receipt lacks source inputs')
     names = {'plugin.cpp','trainer_plugin_fixture.cpp','appearance_composition_tests.cpp','trainer_display_names_tests.cpp'}
     hud_delta=any(path in changes for path in ('src/trainer/gameplay_controls_hud.hpp','src/trainer/native_gameplay_prompts.hpp','tests/gameplay_controls_hud_tests.cpp'))
+    seat_delta=any(path in changes for path in ('src/trainer/bed_observation.hpp','src/trainer/live_game_test.hpp','tests/trainer_actor_target_tests.cpp'))
+    if seat_delta:names.add('trainer_actor_target_tests.cpp')
+    input_delta=any(p in changes for p in ('src/trainer/menu_input.hpp','tests/trainer_input_tests.cpp'))
+    if input_delta:names.update(('trainer_input_tests.cpp','trainer_native_input_tests.cpp','trainer_input_capture_tests.cpp'))
+    if 'tests/trainer_body_shape_tests.cpp' in changes:names.add('trainer_body_shape_tests.cpp')
     if hud_delta:names.add('gameplay_controls_hud_tests.cpp')
     animal_attack_delta=any(path in changes for path in ('src/trainer/animal_attack.hpp','tests/trainer_animal_attack_tests.cpp'))
     if animal_attack_delta:names.add('trainer_animal_attack_tests.cpp')
     owner_delta=any(path in changes for path in allowed if path.startswith(('src/trainer/player_transform','tests/player_transform','tools/player_transform_qualification','src/trainer/navigation','src/trainer/sandbox','src/trainer/super_jump','src/trainer/force_blast','src/trainer/physics_impulse','src/trainer/camera_target','src/trainer/feature_qualification','src/trainer/catalogue_features','src/trainer/trainer_model','tests/trainer_navigation','tests/trainer_sandbox','tests/trainer_super_jump','tests/trainer_force_blast','tests/trainer_native_target','tools/navigation_qualification','tools/sandbox_qualification','tools/qualify_features','src/trainer/script_owner_lookup','tests/script_owner_lookup')))
     owner_delta=owner_delta or any(path.startswith(('src/trainer/ped_detach','src/trainer/prop_activation','src/trainer/ped_physics_preparation','src/trainer/animal_loadout','tests/ped_detach','tests/prop_activation','tests/ped_physics_preparation','tests/trainer_animal_loadout','tests/trainer_dynamic_native','tests/test_ped_detach','tests/test_prop_activation','tools/ped_detach','tools/prop_activation','tools/ped_physics_preparation','tools/animal_loadout')) for path in changes)
-    if owner_delta:names|={'trainer_animal_combat_tests.cpp','gameplay_controls_hud_tests.cpp','trainer_sandbox_observation_tests.cpp','player_transform_tests.cpp','trainer_vehicle_service_model_tests.cpp','trainer_air_dash_tests.cpp','trainer_air_steering_tests.cpp','trainer_world_vehicle_tests.cpp','trainer_feature_job_gate_tests.cpp','trainer_navigation_tests.cpp','trainer_sandbox_tests.cpp','trainer_native_target_tests.cpp','trainer_super_jump_tests.cpp','trainer_force_blast_tests.cpp','physics_impulse_tests.cpp','ped_physics_preparation_tests.cpp','ped_detach_preparation_tests.cpp','prop_activation_tests.cpp','trainer_animal_loadout_tests.cpp','trainer_dynamic_native_tests.cpp','trainer_feature_tests.cpp','script_owner_lookup_tests.cpp'}
+    if owner_delta:names|={'trainer_animal_combat_tests.cpp','gameplay_controls_hud_tests.cpp','trainer_sandbox_observation_tests.cpp','player_transform_tests.cpp','trainer_vehicle_service_model_tests.cpp','trainer_air_dash_tests.cpp','trainer_air_steering_tests.cpp','trainer_world_vehicle_tests.cpp','trainer_feature_job_gate_tests.cpp','trainer_navigation_tests.cpp','trainer_sandbox_tests.cpp','trainer_native_target_tests.cpp','trainer_super_jump_tests.cpp','trainer_force_blast_tests.cpp','trainer_force_slam_tests.cpp','physics_impulse_tests.cpp','ped_physics_preparation_tests.cpp','ped_detach_preparation_tests.cpp','prop_activation_tests.cpp','trainer_animal_loadout_tests.cpp','trainer_dynamic_native_tests.cpp','trainer_feature_tests.cpp','script_owner_lookup_tests.cpp'}
     clothing_delta=any(path.startswith(('src/trainer/wardrobe','tests/trainer_wardrobe','src/trainer/trainer_model','src/trainer/clothing_leaf_controller','tests/appearance_clothing_leaf'))for path in changes)
     if clothing_delta:names|={'trainer_wardrobe_tests.cpp','trainer_model_tests.cpp'}
     leaf_delta=any(path in changes for path in ('src/trainer/clothing_leaf_controller.hpp','tests/appearance_clothing_leaf_tests.cpp'))
@@ -96,6 +103,9 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
     if passed:
         checks=[('composition',[str(out/'composition_tests.exe')]),('display-names',[str(out/'display_names_tests.exe')]),
             ('plugin-fixture',[str(out/'plugin_fixture.exe'),str(out/'project_mandy.asi'),str(out/'private-fixture')])]
+        if seat_delta:checks.append(('actor-target',[str(out/'actor_target_tests.exe')]))
+        if input_delta:checks += [(name,[str(out/(name+'.exe'))])for name in ('input_tests','trainer_native_input_tests','input_capture_tests')]
+        if 'tests/trainer_body_shape_tests.cpp' in changes:checks.append(('body-shape',[str(out/'trainer_body_shape_tests.exe')]))
         if owner_delta:checks += [('animal-combat',[str(out/'animal_combat_tests.exe')]),('gameplay-hud',[str(out/'gameplay_controls_hud_tests.exe')]),('navigation',[str(out/'navigation_tests.exe')]),('sandbox',[str(out/'trainer_sandbox_tests.exe')]),
             ('native-targets',[str(out/'trainer_native_target_tests.exe')]),('sandbox-observation',[str(out/'trainer_sandbox_observation_tests.exe')]),
             ('super-jump',[str(out/'trainer_super_jump_tests.exe')]),('player-transform',[str(out/'player_transform_tests.exe')]),
@@ -138,7 +148,7 @@ def focused_build(baseline_path, commands, out, env, jobs=3):
         inputs|={ROOT/'tools'/name for name in CONTRACT_FILES}|{ROOT/'tools/native_binding_preparation.py'}
     source_unchanged=check()==head;passed=passed and source_unchanged
     receipt=dict(utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),passed=passed,source_commit=head,source_unchanged=source_unchanged,
-        scope='Focused CPU-only observer/presentation'+(' and navigation/sandbox/feature regressions'if owner_delta else'')+(' and wardrobe/trainer regressions'if clothing_delta else'')+' + actual DLL fixture; unchanged full matrix referenced separately; no title or GPU',
+        scope='Focused CPU-only observer/presentation'+(' and story actor tests' if seat_delta else '')+(' and navigation/sandbox/feature regressions'if owner_delta else'')+(' and wardrobe/trainer regressions'if clothing_delta else'')+' + actual DLL fixture; unchanged full matrix referenced separately; no title or GPU',
         baseline_receipt=str(Path(baseline_path).resolve()),baseline_sha256=sha(Path(baseline_path)),covered_changes=changes,compile_jobs=jobs,
         commands=records,sources={str(p.relative_to(ROOT)):sha(p) for p in sorted(inputs)},
         plugin=dict(path=str(out/'project_mandy.asi'),sha256=sha(out/'project_mandy.asi')) if passed else None)

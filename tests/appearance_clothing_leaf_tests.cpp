@@ -139,4 +139,24 @@ void pending_child_is_not_idle_retryable(){
     check(!controller.active()&&!controller.held()&&!controller.recovery_pending()&&controller.stage()=="rolled-back"&&filtered.current.count==3,"only independent exact restoration lets the outer clothing job complete");
 }
 }
-int main(){try{stalled_glove();pending_child_is_not_idle_retryable();bridge_tests();batch_tests();cadence_tests();controller_tests();std::cout<<checks<<" original dynamic clothing leaf checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}
+void hair_tests(){
+    Fake f;f.current.persona=0xd058819f;
+    auto registry=f.registry;registry[0].category=0x864b03ae;registry[3]={40,2,0x864b03ae,1};
+    f.current.parts[0]=registry[0];f.sources();
+    auto api=f.backend();api.metadata=[&](auto key,auto state,l::Part& out){for(auto p:registry)if(p.key==key&&p.state==state){out=p;return true;}return false;};
+    l::Bridge bridge(api);l::Descriptor d{};
+    check(bridge.prepare(f.current.ped,40,2,d)==3,"ordinary clothing cannot change hair");
+    check(bridge.prepare(f.current.ped,30,1,d,true)==3,"hair cannot select clothing");
+    api.metadata_batch=[](auto,auto){return false;}; // donor face is owned but has streamed out
+    l::Bridge streamed(api);
+    check(streamed.prepare(f.current.ped,40,2,d,true)==0,"hair uses exact actor sources even when donor face is not globally registered");
+    check(streamed.release((2ull<<32)|40,d.flags)==0,"release the first hair fixture before testing another request");
+    check(bridge.prepare(f.current.ped,40,2,d,true)==0,"hair-only preparation accepted");
+    const auto original=f.current;
+    f.current.parts[0]=registry[3];
+    check(l::hair_only(original,f.current,registry[3]),"exact hair replacement");
+    ++f.current.parts[1].state;check(!l::hair_only(original,f.current,registry[3]),"protect body state");
+    f.current.parts[1]=registry[1];--f.current.count;
+    check(!l::hair_only(original,f.current,registry[3]),"protect clothes");
+}
+int main(){try{hair_tests();stalled_glove();pending_child_is_not_idle_retryable();bridge_tests();batch_tests();cadence_tests();controller_tests();std::cout<<checks<<" original dynamic clothing leaf checks passed\n";return 0;}catch(const std::exception& error){std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}}

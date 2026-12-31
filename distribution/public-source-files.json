@@ -2680,6 +2680,58 @@
       "path": "tools/test_pc_start.py"
     },
     {
+      "source": "docs/GTAMCP.md",
+      "path": "docs/GTAMCP.md"
+    },
+    {
+      "source": "docs/LIVE_CONSOLE.md",
+      "path": "docs/LIVE_CONSOLE.md"
+    },
+    {
+      "source": "src/features/body_slots.hpp",
+      "path": "src/features/body_slots.hpp"
+    },
+    {
+      "source": "src/trainer/bed_observation.hpp",
+      "path": "src/trainer/bed_observation.hpp"
+    },
+    {
+      "source": "src/trainer/hairstyles.hpp",
+      "path": "src/trainer/hairstyles.hpp"
+    },
+    {
+      "source": "src/trainer/live_game_test.hpp",
+      "path": "src/trainer/live_game_test.hpp"
+    },
+    {
+      "source": "tests/test_gtamcp.py",
+      "path": "tests/test_gtamcp.py"
+    },
+    {
+      "source": "tests/test_hairstyles.py",
+      "path": "tests/test_hairstyles.py"
+    },
+    {
+      "source": "tests/test_live_console.py",
+      "path": "tests/test_live_console.py"
+    },
+    {
+      "source": "tools/gtamcp.py",
+      "path": "tools/gtamcp.py"
+    },
+    {
+      "source": "tools/live_console.py",
+      "path": "tools/live_console.py"
+    },
+    {
+      "source": "tools/live_game.py",
+      "path": "tools/live_game.py"
+    },
+    {
+      "source": "tools/prepare_hairstyles.py",
+      "path": "tools/prepare_hairstyles.py"
+    },
+    {
       "source": "assets/screenshots/colossus-suit.png",
       "path": "assets/screenshots/colossus-suit.png"
     }

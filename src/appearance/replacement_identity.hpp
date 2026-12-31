@@ -28,6 +28,17 @@ bool retained_clothing(const Row& row,std::span<const Row> actual,Kind kind){
     return (row.extra&0xffff0000u)!=0&&(row.extra&0xffu)<=1&&((row.extra>>8)&0xffu)<=1&&
         kind(row.category)==2&&std::count(actual.begin(),actual.end(),row)==1;
 }
+// A native salon merge may leave opaque bytes on the actor's hair.
+// Only the measured outgoing row qualifies. Even an identical provider
+// copy must pass ordinary metadata checks before it can be installed.
+template<class Row,class Kind>
+bool outgoing_salon_hair(const Row& row,std::span<const Row> actual,Kind kind){
+    constexpr unsigned hair=0x864b03ae;
+    return row.category==hair&&kind(row.category)==1&&row.key&&row.state&&row.selected_state&&
+        (row.extra&0xffff0000u)!=0&&(row.extra&0xffu)<=1&&((row.extra>>8)&0xffu)<=1&&
+        std::any_of(actual.begin(),actual.end(),[&](const auto& item){return &item==&row;})&&
+        std::count_if(actual.begin(),actual.end(),[](const auto& item){return item.category==hair;})==1;
+}
 template<class Row,class Kind> bool core_matches(std::span<const Row> actual,std::span<const Row> provider,Kind kind){
     unsigned wanted=0;bool head=false,hair=false;
     for(const auto& row:provider)if(kind(row.category)!=2&&kind(row.category)!=3){
@@ -41,11 +52,32 @@ template<class Row,class Kind> bool core_matches(std::span<const Row> actual,std
     }
     return wanted>=3&&head&&hair;
 }
+// Only for explicit appearance snapshots. Provider construction and
+// replacement authorization still use the original, exact core.
+template<class Row,class Kind>
+bool styled_core_matches(std::span<const Row> actual,std::span<const Row> provider,Kind kind){
+    constexpr auto hair=[](const Row& r){return r.category==0x864b03ae;};
+    if(std::count_if(actual.begin(),actual.end(),hair)!=1||
+       std::count_if(provider.begin(),provider.end(),hair)!=1)return false;
+    const auto& worn=*std::find_if(actual.begin(),actual.end(),hair);
+    if(!worn.key||!worn.state||!worn.selected_state||kind(worn.category)!=1)return false;
+    std::vector<Row> styled(provider.begin(),provider.end());
+    *std::find_if(styled.begin(),styled.end(),hair)=worn;
+    return core_matches(actual,std::span<const Row>{styled},kind);
+}
 // A replacement can introduce decorations in otherwise unclassified slots.
 // Track only the exact rows added by that provider. Unrelated actor rows,
 // garments and body details never gain removal authority here.
 template<class Row> struct IntroducedDetails {
     std::vector<Row> core,added;
+    // Rebind the identity comparison only after a verified salon selection.
+    // The list of decorations owned by this provider is never extended here.
+    template<class Kind> bool confirm_hair(std::span<const Row> actual,Kind kind){
+        if(core.empty()||!styled_core_matches(actual,std::span<const Row>{core},kind))return false;
+        const auto hair=[](const Row& r){return r.category==0x864b03ae;};
+        *std::find_if(core.begin(),core.end(),hair)=*std::find_if(actual.begin(),actual.end(),hair);
+        return true;
+    }
     template<class Kind> bool matches(std::span<const Row> actual,Kind kind)const{
         if(added.empty())return false;
         for(const auto& row:core)if(std::count(actual.begin(),actual.end(),row)!=1)return false;

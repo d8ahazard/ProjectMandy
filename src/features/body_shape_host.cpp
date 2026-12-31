@@ -10,6 +10,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <array>
+#include "body_slots.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -82,16 +83,21 @@ Store store_of(std::uintptr_t ped,std::uintptr_t& store) noexcept {
     if(!a||!field(a,0x18,c)||!c||!field(c,0xc0+std::size_t(t2),index)||index==0xff||!field(c,0x10+std::size_t(index)*8,s)||s<0x10000)return Store::Missing;
     store=s;return Store::Found;
 }
-// The value slot of a body control in a store, or false.
+// Batch the costly cross-page reads, but always resolve again after a write.
+bool slots_of(std::uintptr_t store,const std::uint32_t* ids,std::uint32_t count,
+              std::uintptr_t& values,std::uint32_t* offsets) noexcept {
+    std::uintptr_t list{};std::uint32_t n{};
+    if(!field(store,0x20,list)||!field(store,0x50,n)||!field(store,0x68,values)||!list||!values||
+       list>(std::numeric_limits<std::uintptr_t>::max)()-50000*sizeof(SlotEntry)||
+       values>(std::numeric_limits<std::uintptr_t>::max)()-0x40000)return false;
+    return find_slots(n,kBodyType,ids,count,offsets,[list](auto first,SlotEntry* entries,auto length){
+        return read(list+first*sizeof(SlotEntry),entries,length*sizeof(SlotEntry));
+    });
+}
 bool slot_of(std::uintptr_t store,std::uint32_t id,std::uintptr_t& at) noexcept {
-    std::uintptr_t list{},values{};std::uint32_t n{};
-    if(!field(store,0x20,list)||!field(store,0x50,n)||!field(store,0x68,values)||!list||!values||!n||n>50000)return false;
-    for(std::uint32_t k=0;k<n;++k){
-        std::array<std::uint8_t,12> entry{};if(!read(list+std::size_t(k)*12,entry.data(),entry.size()))return false;
-        std::uint32_t key{},type{};std::uint16_t slot{};std::memcpy(&key,entry.data(),4);std::memcpy(&type,entry.data()+4,4);std::memcpy(&slot,entry.data()+10,2);
-        if(key==id&&type==kBodyType){at=values+std::size_t(slot)*4;return true;}
-    }
-    return false;
+    std::uint32_t offset{};std::uintptr_t base{};
+    if(!slots_of(store,&id,1,base,&offset)||offset==0xffffffffu)return false;
+    at=base+offset;return true;
 }
 // The four matrices that carry "size - 1" in their spare w slots; only the
 // ones that look like the ped's own (same place, a matching pair) count.
@@ -129,7 +135,12 @@ extern "C" __declspec(dllexport) int pm_body_shape_read(std::uint64_t ped,const 
     std::uintptr_t store{};const auto found=store_of(static_cast<std::uintptr_t>(ped),store);if(found==Store::Fault)return fault();if(found!=Store::Found)return Refused;
     std::array<std::uint32_t,256> want{};if(!guarded_copy(want.data(),ids,std::size_t(count)*4))return Refused;
     std::array<float,256> got{};std::array<std::uint8_t,256> has{};
-    for(std::uint32_t i=0;i<count;++i){std::uintptr_t at{};float value{};if(slot_of(store,want[i],at)&&field(at,0,value)&&std::isfinite(value)){got[i]=value;has[i]=1;}}
+    std::array<std::uint32_t,256> offsets{};std::uintptr_t base{};
+    if(!slots_of(store,want.data(),count,base,offsets.data()))return Refused;
+    for(std::uint32_t i=0;i<count;++i){
+        float value{};
+        if(offsets[i]!=0xffffffffu&&field(base,offsets[i],value)&&std::isfinite(value)){got[i]=value;has[i]=1;}
+    }
     return guarded_copy(values,got.data(),std::size_t(count)*4)&&guarded_copy(present,has.data(),count)?Applied:Refused;
 }
 extern "C" __declspec(dllexport) int pm_body_shape_write(std::uint64_t ped,std::uint32_t id,float expected,float value,float* readback) noexcept {

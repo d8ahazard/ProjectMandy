@@ -1,14 +1,16 @@
 # Known limitations
 
+## Hairstyles in 1.6.0
+
+Jason's home outfit can replace a preview or a confirmed cut with his original hair. In the same room, Zigzag Cornrows stayed on after a trip outside put Jason back in his regular clothes. The studio leaves clothing changes made by the game alone. Preview, keep and undo have been tested on a subset of styles. Check for clipping on your chosen model. Save reload persistence remains unverified.
+
+
 Read the [feature matrix](FEATURE_STATUS.md) before treating a menu entry as
 proof that a particular model, item or scene works.
 
-- **Preload with existing saves:** after the pipelines finish, the game waits at
-  its player-selection prompt until you press Enter (or A), and the screen can
-  stay black behind the progress panel. Catalog preparation needs the game past
-  that prompt; after about three minutes it fails with "Native catalog
-  installation is still pending". Close the game window and Preload again, then
-  press Enter when the pipelines finish.
+- **Startup in 1.5.0** checks bundled display catalogs. If an integrity check fails, extract the complete release into a fresh folder. Pressing Enter won't fix a missing catalog. First-time shader preparation is separate and may take several minutes.
+- **Character behavior** can request stars for nearby NPCs. It can't force dispatch to accept every crime, guarantee a successful transfer or prevent every arrest. Officers can ignore hostile peers. Restoring roles won't heal injuries or erase all incidents.
+
 - **Models:** generic animals/NPCs use actor creation and control handoff. Some
   registered bodies lack components needed by normal behavior and can crash
   when created. Known failures are blocked by local metadata before spawning
@@ -40,7 +42,7 @@ proof that a particular model, item or scene works.
 - **High jump:** during a jump the game's animation ignores upward speed, so real
   super jump height comes from moving the player up while the jump is held.
   The script host occasionally abandons one of those moves (logged as a faulted
-  `SET_ENTITY_COORDS_NO_OFFSET`); the climb then stops without retrying, and in
+  `SET_ENTITY_COORDS_NO_OFFSET`). The climb then stops without retrying, and in
   one test session the game crashed about 2.5 seconds after repeated abandoned
   moves. Turn **High jump** off in Movement & powers for a safe jump of about 2.5 m.
   Air dash speed and power arm gestures still need in-game confirmation.
@@ -51,7 +53,7 @@ proof that a particular model, item or scene works.
   and correlated cleanup remain in force after failures.
   Prepared preview catalogs contain individually checked streaming observations,
   not a complete simultaneous registry generation. Changed rows and their
-  dependent mappings remain unresolved; every application still needs fresh
+  dependent mappings remain unresolved. Every application still needs fresh
   session qualification.
 - **Travel:** a building may lack a usable interior. Collision, mission and actor
   state can refuse a move. Verify released freeze/focus and actual movement;
@@ -61,15 +63,14 @@ proof that a particular model, item or scene works.
 - **Saves:** import uses private copies, a local template, staging and backup.
   Container checks do not establish cross-build script/schema compatibility or
   arbitrary progression editing. Preserve the original export.
-- **Input:** F4 is the single standalone trainer; the native Settings experiment
+- **Input:** F4 is the single standalone trainer. The native Settings experiment
   is retired. Custom runtime bindings may conflict. Native animal-action glyphs
-  remain unqualified; fallback hints must not invent flight/attack controls.
-- **Setup:** public packages include reviewed name/hash display mappings, while excluding game assets, saves, process-bound catalogs and binding tables. First setup downloads pinned licensed NativeDB metadata, validates local handler identities and prepares local indexes. This covers metadata availability, not universal feature qualification. Unresolved catalog entries remain incomplete. Internet is required for the first metadata download; component notices and corresponding source are included with the release.
-- **Shaders:** the public build uses translation without the private replacement pack. Five observed compute translations currently reject descriptor-as-data reads; affected rendering effects may be missing. Rendering/performance parity with the private pack is unqualified. Initial compilation may be lengthy; preserve compatible cache entries. New content can add pipelines later.
-- **HUD minimap:** slow or incomplete native minimap tile loading is still under investigation. The integrated radar-layout fix applies to experimental ultrawide placement; it is not a verified normal-aspect loading fix. Generated-frame HUD smearing, radar placement and tile streaming are separate issues.
-- **Startup:** preparation retains one game process. Normal player selection/loading may be needed before item databases register. F4 and independent powers initialize separately from catalogs and still require their current-process capability checks. Pending or failed catalogs disable only their dependent browsing/actions; the game and base trainer stay available. No automatic restart is performed.
+  remain unqualified. Fallback hints must not invent flight/attack controls.
+- **Setup:** public packages include reviewed name/hash display mappings, while excluding game assets, saves, process-bound catalogs and binding tables. First setup downloads pinned licensed NativeDB metadata, checks local handlers and prepares indexes. Some features still depend on the current game build. Unresolved catalog entries remain incomplete. Internet is required for the first metadata download. Component notices and corresponding source are included with the release.
+- **Shaders:** the public build uses translation without the private replacement pack. Five observed compute translations currently reject descriptor-as-data reads. Affected rendering effects may be missing. Rendering/performance parity with the private pack is unqualified. Initial compilation may be lengthy. Preserve compatible cache entries. New content can add pipelines later.
+- **HUD minimap:** slow or incomplete native minimap tile loading is still under investigation. The integrated radar-layout fix applies to experimental ultrawide placement. It is not a verified normal-aspect loading fix. Generated-frame HUD smearing, radar placement and tile streaming are separate issues.
 - **Performance:** hardware, runtime, driver and workload determine FPS. Native
-  and measured generated output differ; an FG multiplier is not a measurement.
+  and actual output can differ. Check the F3 display for measured output.
   No FPS target is promised.
 
 Historical evidence applies to its recorded build. Release claims must match the

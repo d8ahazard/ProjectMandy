@@ -17,7 +17,7 @@ from package_source import SECRET_PATTERNS, PackageError,BUNDLED_MAPPING_FILES,B
 REVIEW = 'distribution/public-source-files.json'
 MARKER = 'source-publication.json'
 MAX_FILE = 1024 * 1024
-MAX_TOTAL = 26 * 1024 * 1024
+MAX_TOTAL = 28 * 1024 * 1024
 # Explicitly reviewed AI-generated branding, never arbitrary binary payloads.
 BRANDING_ASSETS = {'assets/launcher/launcher-icon.ico':'673bb7c389f2959b02404b3188e699005b53925e91cb9893c16ddd23e19c0bcc','assets/game/launcher-icon.ico':'dd131b2475cd3fcef30e1e42ead199a8aa021b52db3caf79bd9913d54d8b135e','assets/projectmandy-banner.png': '90c286773210177d3f0b3853058f5eb19083e470d214794fd8e54d2c55257d8b','assets/projectmandy-icon.png':'efd1faec343d23912b20c7e3dbf4569509337d3b56cdb1403291c9c2f64895ce'}
 # Approved README gallery captures; pinned so no other capture can be exported.
@@ -35,7 +35,7 @@ BRANDING_ASSETS.update(SCREENSHOT_ASSETS)
 ROOT_FILES = {'README.md','README.txt','CONTRIBUTING.md','LICENSE','NOTICE.txt','.gitignore','.gitattributes'}
 SITE_FILES = {'site/index.html','site/styles.css','site/app.js','site/build.py',
               'site/compose.yaml','site/nginx.conf','site/README.md'}
-DOCS = {'docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md','docs/PLAYER_MODEL_TRANSFORM.md','docs/PED_MODEL_CATALOG.md','docs/PORTABLE.md',
+DOCS = {'docs/GTAMCP.md','docs/LIVE_CONSOLE.md','docs/GETTING_STARTED.md','docs/KNOWN_ISSUES.md','docs/FEATURE_STATUS.md','docs/PLAYER_MODEL_TRANSFORM.md','docs/PED_MODEL_CATALOG.md','docs/PORTABLE.md',
         'docs/NATIVE_BINDING_PREPARATION.md','docs/TRANSLATED_SHADER_POLICY.md','docs/PUBLIC_PORTABLE_PACKAGE.md',
         'docs/NAMED_PLAYER_MODELS.md','docs/SANDBOX_OBSERVATION.md','docs/LIVE_TEST_TOOLS.md','docs/TELEKINESIS_TARGETING.md','docs/ANIMAL_BROWSER_REVIEW.md',
         'docs/LOCAL_MODEL_QUALIFICATION.md','docs/TRAINER_MENU_ORGANIZATION.md','docs/SAVE_CONTAINER_SIZE_CONTRACT.md','docs/SAVE_IMPORT.md',

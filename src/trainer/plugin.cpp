@@ -63,6 +63,8 @@
 #include "native_trainer_input.hpp"
 #include "prepared_wardrobe_input.hpp"
 #include "trainer_native_requests.hpp"
+#include "bed_observation.hpp"
+#include "live_game_test.hpp"
 #include "feature_job_gate.hpp"
 #include "menu_presentation.hpp"
 #include "composition_port.hpp"
@@ -119,6 +121,9 @@ WardrobePublicationGate wardrobe_publication;
 std::filesystem::path home;
 std::unique_ptr<HostPort> native;
 std::unique_ptr<Trainer> trainer;
+LiveGameTest live_game;
+std::uint64_t live_story_program{};
+BedInput bed_input;
 std::atomic<bool> trainer_input_ready{};
 bool launch_catalog_required{},launch_catalog_install_attempted{},launch_catalog_install_failed{},launch_catalog_release_refused{};
 bool launch_catalog_ack_written{},launch_catalog_released{};
@@ -257,12 +262,27 @@ std::unique_ptr<OriginalWardrobe> npc_original,player_original;
 bool npc_body_phase{};std::optional<CompositionSubject> npc_leaf_before;
 std::unique_ptr<CompositionController> composition_controller;
 std::unique_ptr<ClothingLeafController> clothing_leaf;
+struct HairRoom {
+    std::unique_ptr<ClothingLeafController> leaf;
+    std::shared_ptr<CompositionCatalogueAssets> source;
+    bool preparing_undo{};
+    std::uint64_t undo_started{};
+    studio::Highlight focus;
+    std::optional<CompositionSubject> before,last;
+    std::optional<HairChoice> original,pending,keep;
+    std::uint64_t epoch{},started{},keep_until{};
+    bool restoring{},cancelled{};
+    bool busy()const{return preparing_undo||(source&&source->held())||
+        (leaf&&(leaf->active()||leaf->held()||leaf->recovery_pending()));}
+    void forget(){before.reset();last.reset();original.reset();pending.reset();keep.reset();restoring=cancelled=false;}
+} hair_room;
 ClothingLeafFunctions leaf_api;bool wardrobe_leaf_job{};std::optional<CompositionSubject> leaf_before;
 std::shared_ptr<CompositionCatalogueAssets> composition_assets,outgoing_composition_assets,retained_assets;
 std::map<std::uint64_t,ReplacementProfile> verified_providers;
 std::unique_ptr<ReplacementSourceReacquisition> replacement_reacquisition;
 std::vector<CompositionPart> replacement_verified_source_parts;
 ReplacementDetails replacement_details;
+std::optional<CompositionRow> confirmed_salon_hair;
 std::optional<CompositionSubject> replacement_details_owner;
 const ReplacementDetails* outgoing_details(const CompositionSubject& current){
     return replacement_details_owner&&same_subject(current,*replacement_details_owner)?&replacement_details:nullptr;
@@ -270,6 +290,7 @@ const ReplacementDetails* outgoing_details(const CompositionSubject& current){
 bool mandy_outgoing_wait{};
 std::vector<CompositionPart> replacement_source_parts;
 std::optional<ReplacementProfile> pending_replacement_profile;
+std::optional<CompositionSubject> automatic_face_source;
 bool mandy_clothes_job{},mandy_clothes_verified{},mandy_preflight_active{},mandy_preflight_cancel{};std::optional<CompositionSubject> mandy_preflight_before;std::string mandy_clothes_message{"Mandy-with-clothes candidate not started"};
 CompositionSession composition_session;std::optional<CompositionPlan> wardrobe_plan;
 std::unique_ptr<ReplyOutbox> reply_outbox;std::array<bool,4> deferred_commit_logged{};bool request_claim_logged{};
@@ -352,7 +373,7 @@ AppearanceWatch appearance_watch;
 std::unique_ptr<SceneActorCensus> scene_census;bool scene_census_callback{},scene_census_enabled{};std::uint64_t scene_census_due{};
 std::unique_ptr<AppearancePersistence> persistence;AppearanceContextObservation persistence_context;std::uint64_t persistence_context_due{};
 std::uint64_t user_intent_epoch{},preview_intent_epoch{},keep_intent_epoch{},wardrobe_intent_epoch{},body_intent_epoch{},armor_intent_epoch{};
-bool record_appearance_intent(std::uint64_t epoch,bool enable);
+bool record_appearance_intent(std::uint64_t epoch,bool enable,const CompositionSubject* verified_hair=nullptr);
 json::Value status();
 json::Value control_hints_status();
 struct DeferredTravel {CompositionSubject subject;Vec3 target;bool ground{};int lower_mode{};};std::optional<DeferredTravel> deferred_travel;std::string deferred_travel_message;
@@ -506,6 +527,27 @@ void poll_feature_files(){
     trainer->live_money().qualify({});trainer->live_heat().qualify(false);
     if(!host||!host->game_build)return;const auto parsed=feature_process_receipt(receipt,GetCurrentProcessId(),process_creation_token(),host->game_build());if(!parsed.valid){log("Feature process qualification absent/refused; no thunk prepared");return;}
     feature_qualification=parsed.features;
+    live_story_program=parsed.program;
+    trainer->configure_story_switch([](std::uint32_t destination)->ActionResult{
+        if(!feature_qualification.native_profile_verified||!feature_qualification.player_observation_verified||
+           !feature_qualification.player_recreation_verified||!native||!host||!host->game_build||host->game_build()!=1794606036u||
+           !host->is_blocked||host->is_blocked())return {false,"Waiting for story gameplay"};
+        const auto module=GetModuleHandleW(L"ProjectMandyHost.dll");
+        const auto capable=module?reinterpret_cast<PlayerHandoffScheduleCapability>(GetProcAddress(module,"pm_player_handoff_schedule_capability")):nullptr;
+        const auto submit=module?reinterpret_cast<PlayerHandoffScheduleSubmit>(GetProcAddress(module,"pm_player_handoff_schedule")):nullptr;
+        if(!capable||!submit||capable()!=1)return {false,"Player handoff is unavailable"};
+        try{
+            const auto request=BedObservation(*native).handoff(destination,process_creation_token(),next_player_handoff_correlation(GetTickCount64()));
+            bool seated=false;
+            try{seated=BedObservation(*native).at_bed(request.expected_actor);}catch(...){}
+            PlayerHandoffScheduleReceipt receipt{};
+            if(!submit(&request,&receipt)||receipt.process_token!=request.process_token||receipt.correlation!=request.correlation||
+               receipt.state==PlayerHandoffScheduleState::Refused)return {false,"The game declined the story handoff"};
+            bed_input.submitted(request,seated,GetTickCount64());
+            log(seated?"Bed handoff scheduled. Checking movement after transfer":"Story handoff scheduled without changing the outgoing task");
+            return {true,"Switching characters"};
+        }catch(const std::exception& e){return {false,e.what()};}
+    });
     trainer->update_clock_qualification(parsed.features.native_profile_verified&&parsed.features.runtime_clock_verified);
     trainer->update_control_qualification(parsed.features.player_damage_verified,parsed.features.weather_verified);trainer->update_weather_type_qualification(parsed.features.weather_type_verified,parsed.features.weather_freeze_verified);feature_qualification.item_wrapper_verified=false;feature_qualification.vehicle_wrapper_verified=false;
     {const auto& f=parsed.features;const bool p=f.native_profile_verified;trainer->update_classic_qualification({p&&f.classic_body_verified,p&&f.classic_ignore_verified,p&&f.classic_wanted_verified,p&&f.classic_vehicle_verified,p&&f.classic_fuel_verified,p&&f.classic_nokey_verified,p&&f.classic_world_verified,p&&f.classic_clear_verified,p&&f.classic_precip_verified});}
@@ -734,7 +776,8 @@ BodySubjectKind current_body_kind(){
     const auto player=native->call("GET_PLAYER_INDEX",{})[0];const auto model=native->call("GET_ENTITY_MODEL",{ped.lo,ped.hi})[0];const auto canonical=body_subject_kind(static_cast<std::uint32_t>(native->call("VI_GET_PLAYER_CHARACTER_HASH",{player})[0]),model);
     if(model==default_vicki_profile().model){
         const auto selected=composition_port?composition_port->observe_selected():std::nullopt;
-        return selected_replacement.id=="vicki"&&persistence&&selected&&selected->persona==0xd058819f&&selected->model==model&&persistence->matches_selected_core(*selected)?BodySubjectKind::Female:BodySubjectKind::Unsupported;
+        return selected_replacement.id=="vicki"&&persistence&&selected&&selected->persona==0xd058819f&&selected->model==model&&
+            persistence->matches_selected_core(*selected,hair_room.original&&hair_room.before&&same_subject(*selected,*hair_room.before))?BodySubjectKind::Female:BodySubjectKind::Unsupported;
     }
     if(!trainer||!trainer->toggled("mandy.physicalmale")){physical_male_lane.capture(false,false,nullptr);return canonical;}
     if(model==0xfbf1dae41545b75dull)return physical_male_profile()?BodySubjectKind::Male:BodySubjectKind::Unsupported;
@@ -839,7 +882,7 @@ struct FittingRoom {
 } fitting;
 
 void refresh_slots(std::uint32_t persona);
-bool appearance_busy_without_persistence(bool include_npc_session=true) {return fitting.busy()||preset_outfit.active||(retained_assets&&retained_assets->held())||(replacement_reacquisition&&replacement_reacquisition->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held()))||(player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions())||(include_npc_session&&npc_wardrobe&&npc_wardrobe->session())||(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))||mandy_preflight_active||preview->active()||selective->active()||(garments&&garments->active())||(body_detail&&body_detail->active())||(wardrobe_flow&&wardrobe_flow->active())||(composition_controller&&(composition_controller->active()||composition_controller->lease_held()));}
+bool appearance_busy_without_persistence(bool include_npc_session=true) {return hair_room.busy()||fitting.busy()||preset_outfit.active||(retained_assets&&retained_assets->held())||(replacement_reacquisition&&replacement_reacquisition->held())||(wardrobe_provider&&(wardrobe_provider->active()||wardrobe_provider->held()))||(player_jason_wardrobe&&player_jason_wardrobe->blocks_other_actions())||(include_npc_session&&npc_wardrobe&&npc_wardrobe->session())||(clothing_leaf&&(clothing_leaf->active()||clothing_leaf->held()))||mandy_preflight_active||preview->active()||selective->active()||(garments&&garments->active())||(body_detail&&body_detail->active())||(wardrobe_flow&&wardrobe_flow->active())||(composition_controller&&(composition_controller->active()||composition_controller->lease_held()));}
 bool appearance_busy(){return (sandbox_controller&&sandbox_controller->active())||appearance_busy_without_persistence()||(persistence&&persistence->held());}
 // Telekinesis owns only its target, so the player's movement powers check the
 // sandbox mode separately instead of through appearance_busy().
@@ -902,10 +945,10 @@ json::Value persistence_status(){
         {"scene_actor_discovery",json::Value::Object{{"available",persistence_context.available},{"same_active_player",persistence_context.same_active_player},{"different_existing_actor",persistence_context.other_existing_actor},{"message",persistence_context.message},{"mutation_authorized",false}}},
         {"disk_resume_supported",false},{"visual_coverage_verified",false}};
 }
-bool record_appearance_intent(std::uint64_t epoch,bool enable){
+bool record_appearance_intent(std::uint64_t epoch,bool enable,const CompositionSubject* verified_hair){
     if((selected_replacement.id!="mandy"&&selected_replacement.id!="vicki")||!persistence||!epoch||(!enable&&!persistence->enabled()))return false;
     const auto current=composition_port?composition_port->observe_selected():std::nullopt;
-    const bool accepted=current&&persistence->selected(*current,epoch,enable,GetTickCount64());
+    const bool accepted=current&&persistence->selected(*current,epoch,enable,GetTickCount64(),verified_hair);
     trainer->set_auto_reapply(keep_selected_look);log(std::string("Desired appearance: ")+(accepted?"explicit selection captured; ":"not updated; ")+persistence->message());
     if(accepted){try{write_blob(home/L"appearance_intent.json",json::dump(persistence_status()));}catch(const std::exception& error){log(std::string("Intent metadata write failed; runtime authority retained: ")+error.what());}}
     return accepted;
@@ -957,17 +1000,25 @@ void advance_deferred_travel(){
     const auto request=*deferred_travel;deferred_travel.reset();sync_appearance_gate();
     const auto result=trainer->start_queued_travel(request.target,request.ground,request.lower_mode);deferred_travel_message=result.message;log("Queued travel: "+result.message);
 }
+ActionResult start_mandy_preserving_clothes(const ReplacementProfile&,const CompositionSubject*);
 void advance_persistence(std::uint64_t now){
     if(!persistence)return;
-    static std::uint64_t service_due{};
     if(!trainer->toggled("settings.experimental")&&persistence->enabled())persistence->disable();
     trainer->set_auto_reapply(keep_selected_look);
-    if(!persistence->due(now)||now<service_due)return;service_due=now+500;
+    if(!persistence->due(now))return;
     const auto before=persistence->stage()+persistence->message();
-    const bool busy=fitting.baseline.has_value()||appearance_busy_without_persistence()||wardrobe_gameplay_pending||trainer->appearance_diagnostic_pending()||trainer->travel().active()||
+    const bool busy=hair_room.original.has_value()||hair_room.keep.has_value()||
+        fitting.baseline.has_value()||appearance_busy_without_persistence()||wardrobe_gameplay_pending||trainer->appearance_diagnostic_pending()||trainer->travel().active()||
         (neo_flight&&neo_flight->flying())||(reticle_travel&&reticle_travel->active())||area_power_active()||
         feature_job_pending||reply_outbox->feature_pending()||queued_appearance_request()||(deferred_travel&&!persistence->held());
-    persistence->advance(now,busy);
+    persistence->advance(now,busy,[](const CompositionSubject& before){
+        if(!keep_selected_look||selected_replacement.id!="mandy")return false;
+        const auto result=start_mandy_preserving_clothes(selected_replacement,&before);
+        log("Automatic Mandy repair "+result.message);
+        return result.ok;
+    },[](Entity actor){
+        try{return native&&BedObservation(*native).at_bed(actor);}catch(...){return false;}
+    });
     if(scene_census_enabled&&scene_census&&persistence->enabled()&&!busy&&!persistence->held()&&now>=scene_census_due){scene_census_due=now+2000;scene_census_callback=true;
         try{scene_census->poll(now,process_creation_token());}catch(...){log("Passive scene census refused; no actor mutation");}scene_census_callback=false;}
     trainer->set_auto_reapply(keep_selected_look);sync_appearance_gate();
@@ -1076,13 +1127,17 @@ void advance_mandy_preflight(std::uint64_t now){
     }
     if(mandy_preflight_cancel){
         if(retained_assets->held()&&!retained_assets->release(now))return;
-        if(composition_assets->release(now)&&(!replacement_reacquisition||replacement_reacquisition->release(now))){mandy_outgoing_wait=false;mandy_preflight_active=false;mandy_preflight_cancel=false;mandy_clothes_job=false;mandy_clothes_verified=false;mandy_clothes_message+="; prepared provider released without appearance apply";pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}return;}
+        if(composition_assets->release(now)&&(!replacement_reacquisition||replacement_reacquisition->release(now))){mandy_outgoing_wait=false;mandy_preflight_active=false;mandy_preflight_cancel=false;mandy_clothes_job=false;mandy_clothes_verified=false;mandy_clothes_message+="; prepared provider released without appearance apply";pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence&&!automatic_face_source)persistence->user_failed(keep_intent_epoch,now);automatic_face_source.reset();}return;}
     if(mandy_outgoing_wait){
         if(keep_intent_epoch!=user_intent_epoch){mandy_preflight_cancel=true;mandy_clothes_message="Newer appearance request took priority";return;}
         const auto state=replacement_reacquisition->stage_switch(now);mandy_clothes_message=replacement_reacquisition->message();
         if(state==CompositionAssetState::Pending)return;
         if(state!=CompositionAssetState::Ready||!pending_replacement_profile||!replacement_reacquisition->staged_subject()){mandy_preflight_cancel=true;return;}
         const auto fresh=*replacement_reacquisition->staged_subject();mandy_outgoing_wait=false;
+        if(automatic_face_source&&(!same_subject(*automatic_face_source,fresh)||
+           !same_parts(automatic_face_source->parts,fresh.parts))){
+            mandy_preflight_cancel=true;mandy_clothes_message="Player or clothing changed during face repair";return;
+        }
         const auto started=start_registered_replacement_provider(fresh,*pending_replacement_profile);
         if(!started.ok){mandy_clothes_message=started.message;mandy_preflight_cancel=true;}return;
     }
@@ -1139,18 +1194,28 @@ void advance_mandy_preflight(std::uint64_t now){
     if(accepted||composition_controller->active()){mandy_preflight_active=false;mandy_clothes_job=true;mandy_clothes_message=composition_controller->message();}
     else{mandy_preflight_cancel=true;mandy_clothes_message=composition_controller->message();}
 }
-ActionResult start_mandy_preserving_clothes(const ReplacementProfile& profile=default_mandy_profile()){
+ActionResult start_mandy_preserving_clothes(const ReplacementProfile& profile=default_mandy_profile(),
+                                             const CompositionSubject* repair=nullptr){
     if(appearance_busy()||trainer->appearance_diagnostic_pending()||wardrobe_gameplay_pending)return {false,"Another appearance operation or retained lease is pending"};
     wchar_t consent[4]{};if(GetEnvironmentVariableW(L"PROJECT_MANDY_EXPERIMENTAL",consent,4)!=1||consent[0]!=L'1'||!wardrobe_candidate_current()||!composition_port||!composition_port->replacement_qualified()||!appearance_qualification_type_current(false))return {false,"Character replacement requires exact process, native and full-provider qualification"};
     const auto current=composition_port->capture();
-    if(body_shape){const auto release=body_shape->prepare_swap();if(!release.ok)return {false,release.message};}
-    if(current)return start_registered_replacement_provider(*current,profile);
+    if(repair){
+        const auto live=current?current:composition_port->observe_selected();
+        if(!live||!same_subject(*repair,*live)||!same_parts(repair->parts,live->parts))
+            return {false,"Mandy changed during automatic repair"};
+    }else if(body_shape){const auto release=body_shape->prepare_swap();if(!release.ok)return {false,release.message};}
+    if(current){
+        const auto result=start_registered_replacement_provider(*current,profile);
+        if(result.ok&&repair)automatic_face_source=*repair;
+        return result;
+    }
     // No registration is synthesized from an observed actor-owned row. Hold
     // the LAST VERIFIED outgoing provider separately, then require strict
     // recapture with BOTH sources held before planning or submitting any change.
     if(!replacement_reacquisition||replacement_verified_source_parts.empty()||
-       !replacement_reacquisition->begin(selected_replacement,replacement_verified_source_parts,GetTickCount64()))
+       !replacement_reacquisition->begin(selected_replacement,replacement_verified_source_parts,GetTickCount64(),confirmed_salon_hair))
         return {false,replacement_reacquisition?replacement_reacquisition->message():"Current actual player appearance cannot be captured"};
+    if(repair)automatic_face_source=*repair;
     keep_intent_epoch=user_intent_epoch;pending_replacement_profile=profile;mandy_preflight_active=mandy_outgoing_wait=mandy_clothes_job=true;mandy_preflight_cancel=false;
     mandy_clothes_message=replacement_reacquisition->message();trainer->set_appearance_busy(true);return {true,mandy_clothes_message};
 }
@@ -1785,7 +1850,7 @@ ActionResult fitting_start(FittingRoom::Job job,const CompositionSubject& curren
         }
         fitting_apply(now);
     }else if(needs_provider){
-        if(!f.source->begin(selected_replacement,replacement_verified_source_parts,now)){
+        if(!f.source->begin(selected_replacement,replacement_verified_source_parts,now,confirmed_salon_hair)){
             f.provider=f.source->held();fitting_stop(f.source->message(),now);return {false,f.notice};
         }
         f.provider=f.preparing=true;
@@ -1872,6 +1937,156 @@ ActionResult fitting_action(std::string action){
         }
     }else return {false,"Unknown outfit"};
     return fitting_start(FittingRoom::Job::Outfit,*current,std::move(wanted),action);
+}
+std::optional<HairChoice> selected_hair(const CompositionSubject& actor){
+    std::optional<HairChoice> result;
+    for(const auto& part:actor.parts)if(part.category==0x864b03ae){
+        if(result||part.kind!=CompositionKind::Identity||!part.key||!part.state)return {};
+        result=HairChoice{part.key,part.state};
+    }
+    return result;
+}
+ActionResult keep_hair(HairChoice choice){
+    auto& h=hair_room;
+    if(!h.leaf||h.leaf->recovery_pending()||(!h.pending&&appearance_busy())||fitting.baseline)
+        return {false,"Finish the current appearance change first"};
+    if(!h.pending&&!h.original)h.epoch=native_actor_epoch;
+    h.keep=choice;h.keep_until=GetTickCount64()+WardrobeWait::limit_ms;
+    return {true,"Checking selected hairstyle"};
+}
+void remember_salon_source(const CompositionSubject& verified){
+    if(verified.persona!=0xd058819f||!composition_port)return;
+    const auto owned=composition_port->capture_owned_sources();
+    if(!owned)return;
+    const auto hair=verified_salon_source(verified,*owned);
+    if(!hair)return;
+    confirmed_salon_hair=hair;
+    if(!outgoing_details(*owned))return;
+    std::vector<CompositionRow> current;
+    std::map<std::uint32_t,unsigned> kinds;
+    for(const auto& part:replacement_verified_source_parts)kinds[part.category]=static_cast<unsigned>(part.kind);
+    for(const auto& part:owned->parts){
+        current.push_back(composition_row(part));
+        kinds[part.category]=static_cast<unsigned>(part.kind);
+    }
+    replacement_details.confirm_hair(current,[&](auto category){return kinds.at(category);});
+}
+void commit_hair(CompositionSubject verified,std::uint64_t now){
+    // This is a completed, independently observed change, never a highlight.
+    // Keep Look must not replay the previous haircut over the new one.
+    hair_room.forget();
+    remember_salon_source(verified);
+    if(verified.persona==0xd058819f&&persistence&&persistence->enabled()&&keep_selected_look){
+        user_intent_epoch=persistence->user_requested();
+        persistence->user_result(user_intent_epoch,true,now);
+        if(!record_appearance_intent(user_intent_epoch,false,&verified)){
+            fitting_notice("Hair applied. Could not update Keep Look");return;
+        }
+    }
+    fitting_notice("Hairstyle kept");
+}
+void advance_hair(std::uint64_t now){
+    auto& h=hair_room;
+    if(!h.leaf)return;
+    auto focus=menu_search.active()?std::optional<HairChoice>{}:trainer->highlighted_hair();
+    h.focus.focus(focus?std::to_string(focus->key)+"."+std::to_string(focus->state):"",now);
+    if(h.keep&&now>h.keep_until){h.keep.reset();fitting_notice("Hair confirmation timed out");}
+    if(h.pending){
+        if(h.leaf->active()){
+            if(!h.cancelled&&(h.epoch!=native_actor_epoch||now-h.started>=WardrobeWait::limit_ms)){
+                h.cancelled=true;h.leaf->cancel();
+            }
+            h.leaf->advance(now);
+            if(h.leaf->active())return;
+        }
+        const auto desired=*h.pending;h.pending.reset();
+        if(!h.leaf->verified()){
+            if(h.keep==desired)h.keep.reset();
+            if(h.restoring||h.busy())h.forget();
+            fitting_notice("Hair change stopped. "+h.leaf->message());return;
+        }
+        auto actor=player_wardrobe_capture();
+        if(h.epoch!=native_actor_epoch||!actor||!h.before||!same_subject(*actor,*h.before)||selected_hair(*actor)!=desired){
+            h.forget();fitting_notice("Hair changed outside the preview");return;
+        }
+        h.last=std::move(actor);
+        log(std::string(h.restoring?"Hair restored ":"Hair verified ")+std::to_string(desired.key)+" "+std::to_string(desired.state));
+        if(h.restoring){remember_salon_source(*h.last);h.forget();return;}
+        if(h.keep==desired)commit_hair(*h.last,now);
+        return;
+    }
+    // A donor cut may stream out after the first preview. Hold its genuine
+    // provider through the undo only, then drain it before another operation.
+    bool undo_ready=false;
+    if(h.preparing_undo){
+        if(focus||h.keep||!h.original||h.epoch!=native_actor_epoch||now-h.undo_started>=WardrobeWait::limit_ms){
+            h.preparing_undo=false;
+            if(h.epoch!=native_actor_epoch||now-h.undo_started>=WardrobeWait::limit_ms){
+                h.forget();fitting_notice("Original hair preparation expired");
+            }
+            return;
+        }
+        const auto state=h.source->poll(now);
+        if(state==CompositionAssetState::Pending)return;
+        h.preparing_undo=false;
+        if(state!=CompositionAssetState::Ready){
+            h.forget();fitting_notice("Original hairstyle could not be loaded");return;
+        }
+        undo_ready=true;
+    }else if(h.source&&h.source->held()){
+        h.source->release(now);return;
+    }
+    if(!h.keep&&!h.focus.ready(now)&&(!h.original||focus))return;
+    if(h.keep&&h.epoch!=native_actor_epoch){h.keep.reset();fitting_notice("Character changed. Choose a hairstyle again");return;}
+    if((!undo_ready&&appearance_busy())||wardrobe_gameplay_pending||fitting.baseline||trainer->travel().active()||
+       !leaf_ready()||!host->entity_ptr||!composition_port||!composition_controller)return;
+    auto actor=player_wardrobe_capture();
+    if(!actor||!fitting_subject(*actor)||!selected_hair(*actor)||
+       (h.last&&(h.epoch!=native_actor_epoch||!same_subject(*actor,*h.last)||!same_parts(actor->parts,h.last->parts)))){
+        const std::string why=!actor?"Waiting for the active player outfit":
+            !fitting_subject(*actor)?"Hair requires an active story protagonist":
+            !selected_hair(*actor)?"No single hair slot on the current outfit":"Player or clothing changed during hair preview";
+        h.forget();h.focus.handled=true;fitting_notice(why);return;
+    }
+    const bool restore=!focus&&!h.keep;
+    const auto desired=h.keep?*h.keep:restore?*h.original:*focus;
+    if(focus==desired)h.focus.handled=true;
+    if(!restore&&!trainer->hair_for(desired,current_wardrobe_body())){
+        h.keep.reset();fitting_notice("Choose a hairstyle for the current character");return;
+    }
+    const auto current=*selected_hair(*actor);
+    if(current==desired){
+        if(restore){remember_salon_source(*actor);h.forget();}else if(h.keep)commit_hair(*actor,now);
+        return;
+    }
+    if(restore&&!undo_ready&&actor->persona==0xd058819f&&h.source&&
+       std::any_of(replacement_verified_source_parts.begin(),replacement_verified_source_parts.end(),[&](const auto& part){
+           return part.category==0x864b03ae&&part.key==desired.key&&part.state==desired.state&&
+                  part.source_basis==CompositionSource::ExactProvider&&part.source_provenance;
+       })&&!composition_port->lookup(desired.key,desired.state)){
+        CompositionPlan plan;plan.before=*actor;plan.replacement_model=selected_replacement.model;
+        plan.replacement_provider={selected_replacement.expected_descriptor(),0xff030404};
+        for(const auto& part:actor->parts)plan.rows.push_back(composition_row(part));
+        const auto state=h.source->begin(plan,now);
+        if(state!=CompositionAssetState::Ready&&state!=CompositionAssetState::Pending){
+            h.forget();fitting_notice("Could not prepare original hair");return;
+        }
+        log("Loading verified original hair provider for undo");
+        h.preparing_undo=true;h.undo_started=now;return;
+    }
+    auto ped=actor->ped;
+    auto pointer=reinterpret_cast<std::uintptr_t>(host->entity_ptr(&ped));
+    h.before=sourced_leaf_before(*actor,composition_port->capture_targeted());
+    const bool started=pointer&&h.before&&h.leaf->begin(pointer,desired.key,desired.state,now);
+    if(!started&&!h.leaf->active()&&!h.leaf->held()){
+        const auto reason=!pointer?"No player handle":!h.before?"Outfit changed before preview":h.leaf->message();
+        if(h.keep==desired)h.keep.reset();
+        if(restore)h.forget();
+        const auto why=std::string(restore?"Hair undo failed. ":"Hair preview failed. ")+reason;
+        log(why);fitting_notice(why);return;
+    }
+    if(!h.original)h.original=current;
+    h.pending=desired;h.epoch=native_actor_epoch;h.started=now;h.restoring=restore;h.cancelled=false;
 }
 void advance_fitting(std::uint64_t now){
     auto& f=fitting;
@@ -2099,7 +2314,7 @@ ActionResult start_preset_outfit(std::string_view id){
     // streamed out. Hold its exact provider across the whole leaf sequence.
     if(!preset->male&&!replacement_verified_source_parts.empty()&&replacement_reacquisition&&
        !composition_port->capture()){
-        if(!replacement_reacquisition->begin(selected_replacement,replacement_verified_source_parts,GetTickCount64())){
+        if(!replacement_reacquisition->begin(selected_replacement,replacement_verified_source_parts,GetTickCount64(),confirmed_salon_hair)){
             stop_preset_outfit(replacement_reacquisition->message());
             return {false,replacement_reacquisition->message()};
         }
@@ -2615,7 +2830,7 @@ void advance_clothing(std::uint64_t now){
         if(recipe_done&&retained_assets->held()&&!retained_assets->release(now))return;
         bool outgoing_done=!replacement_reacquisition||!replacement_reacquisition->held();
         if(recipe_done&&!outgoing_done){outgoing_done=replacement_reacquisition->release(now);if(!outgoing_done)mandy_clothes_message="Appearance recipe finished; draining the separately owned outgoing provider";}
-        if(recipe_done&&outgoing_done){mandy_clothes_verified=!wardrobe_wait.expired()&&composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){const bool had_previous=!replacement_verified_source_parts.empty();replacement_verified_source_parts=replacement_source_parts;if(pending_replacement_profile){
+        if(recipe_done&&outgoing_done){mandy_clothes_verified=!wardrobe_wait.expired()&&composition_controller->states_verified()&&!composition_controller->lease_held();mandy_clothes_job=false;if(mandy_clothes_verified){const bool had_previous=!replacement_verified_source_parts.empty();confirmed_salon_hair.reset();replacement_verified_source_parts=replacement_source_parts;if(pending_replacement_profile){
                 if(had_previous&&pending_replacement_profile->model!=selected_replacement.model)
                     costume_switch.previous=selected_replacement;
                 selected_replacement=*pending_replacement_profile;
@@ -2643,12 +2858,15 @@ void advance_clothing(std::uint64_t now){
             }
             trainer->set_restored_lucia(stock);
             if(persistence)persistence->replacement_profile(selected_replacement.model,selected_replacement.expected_descriptor(),replacement_source_parts);
-            if(!stock)record_appearance_intent(keep_intent_epoch,true);
+            // A bed interaction can also drop shoes. Never record that transient
+            // outfit as a successful user selection or reset the retry budget.
+            if(!stock&&!automatic_face_source)record_appearance_intent(keep_intent_epoch,true);
             const auto kept=keep_look_policy(!stock,false);
             if(stock&&kept.ok)mandy_clothes_message="Lucia restored with current clothes. Keep selected look is off";
             trainer->set_message(stock&&kept.ok?mandy_clothes_message:kept.message);
             log(kept.message);
-            replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence)persistence->user_failed(keep_intent_epoch,now);}
+            replacement_startup_redirect=false;}else{pending_replacement_profile.reset();trainer->set_number("replacement.model",selected_replacement.id=="vicki"?1:0);if(persistence&&!automatic_face_source)persistence->user_failed(keep_intent_epoch,now);}
+            automatic_face_source.reset();
             // Right after catalogue release the world is still settling and the
             // host can refuse before queueing anything; that one case is retried once.
             if(std::exchange(replacement_startup_watch,false)&&!mandy_clothes_verified&&!replacement_startup_retried&&now<replacement_startup_until&&composition_controller->message()=="Whole-recipe replacement refused before enqueue"){
@@ -2966,6 +3184,52 @@ void poll_ui() {
         if(!claimed)return;request_claim_logged=false;
         if(id==last_ui_id){publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",false},{"error","Duplicate request id; action was not repeated"}});return;}
         last_ui_id=id;
+        if(field(q,"action")=="activate"&&(field(q,"value")=="tests.bed.capture"||field(q,"value")=="tests.bed.sit")){
+            static BedObservation::Seat seat{};
+            const bool ready=native&&!launch_catalog_inputs.blocked()&&feature_qualification.native_profile_verified&&feature_qualification.player_observation_verified;
+            if(!ready)seat={};
+            json::Value data=ready?BedObservation(*native).test(seat,field(q,"value")=="tests.bed.capture",GetTickCount64()):json::Value(json::Value::Object{{"error","Waiting for qualified gameplay"}});
+            publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",!data.get("error")},{"pending",false},{"completed",true},{"message","One-shot story interaction test"},{"result",data}});
+            return;
+        }
+        constexpr std::string_view live_prefix="tests.live.";
+        if(field(q,"action")=="activate"&&field(q,"value").starts_with(live_prefix)){
+            json::Value data;
+            try{
+                if(!native||launch_catalog_inputs.blocked()||!feature_qualification.native_profile_verified||
+                   !feature_qualification.player_observation_verified)throw std::runtime_error("Waiting for qualified gameplay");
+                const auto config=json::parse(read_file(home/L"live-test.private.json",262144),262144);
+                if(field(config,"pid")!=std::to_string(GetCurrentProcessId())||field(config,"created")!=std::to_string(process_creation_token()))
+                    throw std::runtime_error("Live tests are disabled for this process");
+                auto spec=json::parse(field(q,"value").substr(live_prefix.size()),1024);
+                if(trainer->switching_story()&&field(spec,"op")!="stop"&&field(spec,"op")!="status")
+                    throw std::runtime_error("Wait for the character switch");
+                if(field(spec,"op")=="native"&&!std::filesystem::exists(home/L"gtamcp.active"))
+                    throw std::runtime_error("Enable GTAMCP in the launcher");
+                data=live_game.command(*native,spec,config,GetTickCount64());
+            }catch(const std::exception& e){data=json::Value::Object{{"error",e.what()}};}
+            publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",!data.get("error")},{"pending",false},{"completed",true},{"message","Live game test"},{"result",data}});
+            return;
+        }
+        constexpr std::string_view seat_prefix="tests.bed.position.";
+        if(field(q,"action")=="activate"&&field(q,"value").starts_with(seat_prefix)){
+            json::Value data=json::Value::Object{{"error","Seat test unavailable"}};
+            if(native&&!launch_catalog_inputs.blocked()&&feature_qualification.native_profile_verified&&
+               feature_qualification.player_observation_verified&&!trainer->switching_story()){
+                try{
+                    auto spec=json::parse(field(q,"value").substr(seat_prefix.size()),512);
+                    data=BedObservation(*native).position_test(spec);
+                }catch(const std::exception&){data=json::Value::Object{{"error","Malformed seat test"}};}
+            }
+            publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",!data.get("error")},{"pending",false},{"completed",true},{"message","Recorded seat test"},{"result",data}});
+            return;
+        }
+        if(field(q,"action")=="status"&&field(q,"value")=="bed.observe"){
+            const bool ready=native&&!launch_catalog_inputs.blocked()&&feature_qualification.native_profile_verified&&feature_qualification.player_observation_verified;
+            json::Value data=ready?BedObservation(*native).capture(true):json::Value(json::Value::Object{{"error","Waiting for qualified gameplay"}});
+            publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",!data.get("error")},{"pending",false},{"completed",true},{"message","Read-only story interaction sample"},{"result",data}});
+            return;
+        }
         if(launch_catalog_inputs.blocked()&&field(q,"action")!="status"){
             publish_ui(UiCommit::Reply,json::Value::Object{{"id",id},{"ok",false},{"pending",false},{"completed",true},{"message","Catalog preparation must finish before trainer actions; no action was submitted"},{"result",status()}});
             publish_ui(UiCommit::Status,status());return;
@@ -3655,6 +3919,7 @@ void script(void*) {
     composition_port=std::make_unique<CompositionPort>(host,*native,composition_functions(),process_creation_token(),composition_assets);
     outgoing_composition_assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
     retained_assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
+    hair_room.source=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
     replacement_reacquisition=std::make_unique<ReplacementSourceReacquisition>(*outgoing_composition_assets,[]{return composition_port->capture_owned_sources();},[]{return composition_port->capture();},[]{return ReplacementSourceProviderDiagnostic{outgoing_composition_assets->message(),outgoing_composition_assets->last_status(),outgoing_composition_assets->held(),outgoing_composition_assets->task_object()!=0};});
     fitting.assets=std::make_shared<CompositionCatalogueAssets>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},[]{return appearance_qualification_type_current(false);});
     fitting.source=std::make_unique<ReplacementSourceReacquisition>(*fitting.assets,[]{return composition_port->capture_owned_sources();},[]{return composition_port->capture();},[]{return ReplacementSourceProviderDiagnostic{fitting.assets->message(),fitting.assets->last_status(),fitting.assets->held(),fitting.assets->task_object()!=0};});
@@ -3664,6 +3929,11 @@ void script(void*) {
     leaf_api=clothing_leaf_functions();
     clothing_leaf=std::make_unique<ClothingLeafController>(clothing_leaf_backend(leaf_api,[]{return composition_ready();},
         []{if(!leaf_before)return false;return composition_controller->recovery_pending()?composition_controller->recover(GetTickCount64()):composition_controller->recover_external(*leaf_before,GetTickCount64());},
+        []{return composition_controller->active()?LeafRecoveryState::Pending:composition_controller->rollback_verified()?LeafRecoveryState::Restored:composition_controller->recovery_pending()?LeafRecoveryState::Refused:LeafRecoveryState::Uncertain;}));
+    auto hair_api=leaf_api;
+    hair_api.prepare=reinterpret_cast<decltype(hair_api.prepare)>(GetProcAddress(GetModuleHandleW(L"ProjectMandyHost.dll"),"pm_prepare_hairstyle_leaf"));
+    hair_room.leaf=std::make_unique<ClothingLeafController>(clothing_leaf_backend(hair_api,[]{return composition_ready();},
+        []{if(!hair_room.before)return false;return composition_controller->recovery_pending()?composition_controller->recover(GetTickCount64()):composition_controller->recover_external(*hair_room.before,GetTickCount64());},
         []{return composition_controller->active()?LeafRecoveryState::Pending:composition_controller->rollback_verified()?LeafRecoveryState::Restored:composition_controller->recovery_pending()?LeafRecoveryState::Refused:LeafRecoveryState::Uncertain;}));
     garments=std::make_unique<GarmentController>(host,*native,[](std::uint64_t address,void* data,std::size_t size){SIZE_T count{};return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),data,size,&count)!=0&&count==size;},
         GarmentBackend{clothing_ready,clothing_policy,[](Entity target,OutfitDescriptor descriptor){return clothing_submit(target,descriptor.low,descriptor.high,false);},[](Entity target,std::uint32_t key,std::uint32_t state){return clothing_submit(target,(static_cast<std::uint64_t>(state)<<32)|key,0xff030401,true);},[]{return current_profile(false);}});
@@ -3839,7 +4109,9 @@ void script(void*) {
     },[]{return air_steering_port?air_steering_port->blocked():std::string("Air steering is unavailable");});
     trainer->configure_vehicle_controls([]{return VehicleControlQualification{sandbox_process_token,feature_qualification.native_profile_verified&&feature_qualification.vehicle_hop_verified,host&&host->is_blocked&&!host->is_blocked(),feature_qualification.vehicle_repair_verified,feature_qualification.vehicle_upright_verified,feature_qualification.vehicle_boost_verified,feature_qualification.vehicle_clean_verified};});
     trainer->configure_motion_guard([](const std::string& id)->std::string{
-        const bool motion=id.starts_with("teleport.")||id=="benchmark.return"||id.starts_with("replacement.")||id.starts_with("mandy.")||id.starts_with("player.model.")||id.starts_with("vehicle.")||id=="sandbox.hold"||id=="sandbox.blast"||id=="sandbox.slam"||id=="sandbox.noclip"||id=="sandbox.free_camera"||id=="player.super_jump"||id=="player.air_dash";
+        if(id=="player.story.switch"&&((player_transform_controller&&player_transform_controller->active())||gameplay_busy()||
+            (sandbox_controller&&sandbox_controller->active())))return "Finish the current player action before switching";
+        const bool motion=id=="player.story.switch"||id.starts_with("teleport.")||id=="benchmark.return"||id.starts_with("replacement.")||id.starts_with("mandy.")||id.starts_with("player.model.")||id.starts_with("vehicle.")||id=="sandbox.hold"||id=="sandbox.blast"||id=="sandbox.slam"||id=="sandbox.noclip"||id=="sandbox.free_camera"||id=="player.super_jump"||id=="player.air_dash";
         if(motion&&reticle_travel&&reticle_travel->active()&&id!="teleport.cancel"&&id!="teleport.unfreeze"&&id!="teleport.read"&&id!="teleport.save")return "Finish or cancel the current reticle query before another movement action";
         if((id=="player.super_jump"||id=="player.air_dash"||id=="sandbox.noclip"||id=="sandbox.free_camera")&&trainer->toggled(id))return {};
         if((id=="weapons.give"||id=="weapons.giveall"||id=="weapons.equip"||id.starts_with("weapons.select.")||id.starts_with("weapons.set"))&&(animal_loadout_queued||(animal_loadout&&animal_loadout->status().submitted&&!animal_loadout->status().verified&&native&&sandbox_same(slot_value<Entity>(native->call("PLAYER_PED_ID",{})),animal_loadout->status().actor))))return "Wait for the bounded model attack-loadout inventory request; it will not be repeated";
@@ -4147,6 +4419,7 @@ void script(void*) {
     for(const auto& model:playable_models)if(suggested_model_favorite(model))favorite_keys.push_back(model.key);
     fitting.directory=favorite_path.parent_path()/L"outfits";
     trainer->configure_studio(fitting_action);
+    trainer->configure_hair(parse_hairstyles(read_file(favorite_path.parent_path()/L"hairstyles.private.txt",384u<<10)),keep_hair);
     const auto favorite_text=read_file(favorite_path,16384);
     if(!favorite_text.empty())try{
         const auto saved=json::parse(favorite_text,16384);const auto* values=saved.get("keys");
@@ -4308,6 +4581,11 @@ void script(void*) {
         if(now>=wardrobe_poll_at){wardrobe_poll_at=now+(trainer->wardrobe().browse_preparing()?25:250);poll_wardrobe();}
         if(prepared_wardrobe_installed)refresh_native_menu_context(now);
         menu_input.show(trainer->open(),now);
+        if(!native_trainer_enabled&&!trainer->open()){
+            DWORD foreground{};GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
+            if(foreground==GetCurrentProcessId())
+                menu_input.reconcile_closed(now,[](unsigned key){return (GetAsyncKeyState(static_cast<int>(key))&0x8000)!=0;});
+        }
         const auto& sq=feature_qualification;
         sandbox_qualification_cache={sq.native_profile_verified?sandbox_process_token:0,sq.native_profile_verified,sq.navigation_profile_verified&&sq.benchmark_native_verified,sq.sandbox_collision_verified,sq.sandbox_camera_verified,sq.sandbox_targeting_verified,sq.sandbox_velocity_verified,sq.native_profile_verified&&host_owner_tick_available(host),sq.sandbox_world_targets_verified,sq.freeze_owner_context_verified,sq.freeze_owner_lookup_verified,sq.sandbox_motion_verified,sq.sandbox_camera_ray_verified,sq.sandbox_physics_targets_verified,sq.sandbox_rendered_view_verified,sq.physics_impulse_verified,sq.ped_physics_preparation_verified,sq.ped_detach_verified,sq.prop_activation_verified};
         spawn_qualification_cache={sq.native_profile_verified,sq.spawn_ped_verified&&sq.spawn_object_verified,sq.spawn_cleanup_verified,sandbox_process_token,0,sq.spawn_ped_task_type,sq.spawn_object_task_type};
@@ -4876,6 +5154,7 @@ void script(void*) {
         if(selective_was_active&&!selective->active()&&selective->stage()=="states-confirmed")appearance_watch.applied(selective->target_player(),now);
         if(previous_selective!=selective->message()){trainer->set_message(selective->message());log(selective->message());publish_ui(UiCommit::Status,status());}
         advance_clothing(now);
+        advance_hair(now);
         advance_fitting(now);
         advance_body_detail(now);
         if(npc_wardrobe&&npc_wardrobe->session()){
@@ -4890,8 +5169,68 @@ void script(void*) {
         if(previous!=trainer->last()){log(trainer->last());publish_ui(UiCommit::Status,status());}
         if(now>=poll_at){poll_at=now+500;reply_outbox->flush();trainer->set_feature_transport_busy(reply_outbox->feature_pending());poll_launch_catalogs();poll_feature_files();poll_catalog_preparation();publish_trainer_stats();trainer->set_selective_capability(false);if(trainer->open()&&!wardrobe_gameplay_pending)trainer->update_wardrobe_caps(current_wardrobe_caps(trainer->wardrobe().source()));poll_research();poll_ui();}
         if(now>=hold_at){hold_at=now+250;trainer->held_tick();}
-        publish_native_menu_view(now);if(!native_trainer_enabled)draw();native_script_clock.store(GetTickCount64(),std::memory_order_release);host->script_wait(0);
+        publish_native_menu_view(now);if(!native_trainer_enabled)draw();native_script_clock.store(GetTickCount64(),std::memory_order_release);
+        // Do not continue this frame's player, wardrobe or input work on a changing protagonist.
+        if(native&&bed_input.pending()){
+            const bool ready=!trainer->switching_story()&&!trainer->open()&&!host_settings_open()&&
+                !menu_input.blocks_game(now)&&!native_menu_input.blocks_game(now)&&
+                feature_qualification.native_profile_verified&&feature_qualification.player_observation_verified&&
+                host&&host->game_build&&host->game_build()==1794606036u&&host->is_blocked&&!host->is_blocked();
+            const auto action=bed_input.advance(*native,now,ready,[](BedInput::Ticket& owned,bool undo,bool verifying){
+                return BedInput::change(feature_qualification.title_base,owned,undo,verifying,story_read,story_writable,story_exchange);
+            },[](){
+                constexpr auto name="_REMOVE_INTERACTION_PROMPT";
+                if(!native->available(name)){log("Bed handoff: native close unavailable");return;}
+                const bool closed=BedPrompt::close(feature_qualification.title_base,story_read,[&](std::uint32_t id){
+                    return native->checked_call(name,{id}).state==NativeCallState::Returned;
+                });
+                log(closed?"Bed handoff: native close returned":"Bed handoff: no confirmed bed menu close");
+            });
+            if(action==1)log("Bed handoff: movement and interaction inputs mapped, prompt visibility unverified");
+            else if(action==2)log("Bed handoff: original bed inputs active for occupant");
+            else if(action==-1)log("Bed handoff: bed context did not match or could not be updated");
+            else if(action==-3)log("Bed handoff: input refresh unconfirmed");
+            else if(action==-2)log("Bed handoff: timed out waiting for actor and menu readiness");
+        }
+        if(native&&live_game.busy()){
+            const bool ready=!trainer->switching_story()&&!trainer->open()&&!host_settings_open()&&!menu_input.blocks_game(now)&&
+                !launch_catalog_inputs.blocked()&&feature_qualification.native_profile_verified&&feature_qualification.player_observation_verified;
+            const auto stamp=GetTickCount64();
+            if(live_game.story())live_game.dispatch(*native,stamp,ready&&!gameplay_busy(),[](std::uint32_t target,bool standard){
+                const auto program=live_story_program;
+                if(!program||!host_script_call_available(host)||!host->game_build||host->game_build()!=1794606036u||
+                   !host->is_blocked||host->is_blocked())return false;
+                log(standard?"Live story test: standard":"Live story test: alternate");
+                // Fixed story switch wrapper in the verified native module. The returned task is opaque.
+                constexpr std::uint32_t module=0x48391b87,entry=0x29143;
+                std::uint64_t code{};std::uint32_t tag{},length{};std::array<unsigned char,24> prefix{};
+                if(!story_read(program+0x10,&tag,sizeof(tag))||tag!=module||
+                   !story_read(program+0xf8,&length,sizeof(length))||length<entry+prefix.size()||
+                   !story_read(program+0xe8,&code,sizeof(code))||!story_read(code+entry,prefix.data(),prefix.size()))
+                    return false;
+                std::uint64_t stamp=14695981039346656037ull;
+                for(auto byte:prefix)stamp=(stamp^byte)*1099511628211ull;
+                if(stamp!=0x48d2c5c4757f0898ull)return false;
+                const std::array<std::uint64_t,5> inputs{target,0,0,standard?1ull:0ull,0};
+                std::uint64_t task{};
+                if(native&&native->available("_IS_OTHER_PROTAGONIST_AVAILABLE")){
+                    auto available=native->checked_call("_IS_OTHER_PROTAGONIST_AVAILABLE",{});
+                    if(available.state==NativeCallState::Returned)
+                        log((available.values[0]&255)?"Story switch: other protagonist reported available":"Story switch: other protagonist reported unavailable");
+                }
+                const auto rc=host->script_function_call(module,entry,inputs.data(),5,&task,1);
+                return rc==0&&task!=0;
+            });
+            else live_game.tick(*native,stamp,ready);
+        }
+        if(trainer->story_queued()){
+            const auto before_switch=trainer->last();
+            trainer->dispatch_story_switch(now,!menu_input.blocks_game(now)&&!host_settings_open()&&!wardrobe_gameplay_pending&&!gameplay_busy());
+            if(before_switch!=trainer->last())log(trainer->last());
+        }
+        host->script_wait(0);
     }
+    if(native&&live_game.busy())live_game.stop(*native,"shutdown");
     sandbox_pad_deadline=0;sandbox_hotkeys_enabled=false;sandbox_hotkeys.clear();
     if(super_jump_controller)super_jump_controller->set_enabled(false);
     if(landing_protection)landing_protection->release(trainer&&trainer->toggled("player.god"));

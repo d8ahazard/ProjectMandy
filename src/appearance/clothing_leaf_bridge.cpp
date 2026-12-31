@@ -16,10 +16,11 @@ template<class Fn> int action(Fn&& fn)noexcept{PreserveError error;std::lock_gua
 template<class Fn> std::uint32_t inspect(Fn&& fn,std::uint32_t missing=UINT32_MAX)noexcept{PreserveError error;std::lock_guard lock(mutex);if(!bridge)return missing;try{return fn(*bridge);}catch(...){return missing;}}
 }
 bool configure_backend(Backend backend)noexcept{PreserveError error;std::lock_guard lock(mutex);if(bridge&&bridge->busy())return false;try{bridge=std::make_unique<Bridge>(std::move(backend));return bridge->capable();}catch(...){bridge.reset();return false;}}
-int prepare(std::uint64_t ped,std::uint32_t key,std::uint32_t state,void* out)noexcept{return action([&](Bridge& current){Descriptor desc{};if(!output(out,desc))return 3;const auto result=current.prepare(ped,key,state,desc);if(!result&&!output(out,desc)){current.poison();return 6;}return result;});}
+int prepare(std::uint64_t ped,std::uint32_t key,std::uint32_t state,void* out,bool hairstyle=false)noexcept{return action([&](Bridge& current){Descriptor desc{};if(!output(out,desc))return 3;const auto result=current.prepare(ped,key,state,desc,hairstyle);if(!result&&!output(out,desc)){current.poison();return 6;}return result;});}
 }
 extern "C" __declspec(dllexport) std::uint32_t pm_clothing_leaf_capability()noexcept{return pm::appearance::leaf::inspect([](auto& b){return b.capable()?1u:0u;},0);}
 extern "C" __declspec(dllexport) int pm_prepare_clothing_leaf(std::uint64_t ped,std::uint32_t key,std::uint32_t state,void* out)noexcept{return pm::appearance::leaf::prepare(ped,key,state,out);}
+extern "C" __declspec(dllexport) int pm_prepare_hairstyle_leaf(std::uint64_t ped,std::uint32_t key,std::uint32_t state,void* out)noexcept{return pm::appearance::leaf::prepare(ped,key,state,out,true);}
 extern "C" __declspec(dllexport) std::uint32_t pm_clothing_leaf_owned(std::uint64_t low,std::uint32_t high)noexcept{return pm::appearance::leaf::inspect([&](auto& b){return b.owned(low,high)?1u:0u;},0);}
 extern "C" __declspec(dllexport) std::uint32_t pm_clothing_leaf_definitions(std::uint64_t low,std::uint32_t high)noexcept{return pm::appearance::leaf::inspect([&](auto& b){return static_cast<std::uint32_t>(b.definitions(low,high));});}
 extern "C" __declspec(dllexport) int pm_merge_clothing_leaf(std::uint64_t ped,std::uint64_t low,std::uint32_t high)noexcept{return pm::appearance::leaf::action([&](auto& b){return b.merge(ped,low,high);});}

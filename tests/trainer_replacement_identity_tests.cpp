@@ -30,6 +30,20 @@ void source_policy(){
     for(auto& p:current.parts)p.source_basis=CompositionSource::ActualActor;
     const auto profile=default_vicki_profile();std::vector<CompositionPart> donor{part(20,0x378ad10c,CompositionKind::Identity),part(21,0x864b03ae,CompositionKind::Identity),part(22,300,CompositionKind::Unknown),part(23,400,CompositionKind::Clothing),part(24,500,CompositionKind::BodyDetail)};
     {
+        auto cut=composition_row(current.parts[1]);cut.extra=0x12340001;
+        const auto kind=[](auto){return 1;};
+        std::vector<CompositionRow> live{cut};
+        const auto outgoing=[&](const CompositionRow& row){
+            return pm::appearance::replacement_identity::outgoing_salon_hair(row,std::span<const CompositionRow>(live),kind);
+        };
+        check(outgoing(live.front()),"native salon tail accepted on outgoing actor");
+        check(!outgoing(cut),"identical provider copy is not outgoing");
+        live.front().category=0x378ad10c;check(!outgoing(live.front()),"cannot borrow exception for head");
+        live.front()=cut;live.front().extra|=2;check(!outgoing(live.front()),"invalid primary hair flag");
+        live.front()=cut;live.front().extra|=0x200;check(!outgoing(live.front()),"invalid secondary hair flag");
+        live.front()=cut;live.push_back(cut);check(!outgoing(live.front()),"ambiguous actor hair");
+    }
+    {
         auto garment=composition_row(current.parts[3]);garment.extra=0x12340001;
         const auto kind=[](auto category){return category==400?2:1;};
         std::vector<CompositionRow> live{garment};
