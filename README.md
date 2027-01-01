@@ -2,6 +2,19 @@
 
 # Project Mandy 1.6.0 Beta
 
+[**Watch the Ambrosia trailer (43 seconds)**](https://raw.githubusercontent.com/d8ahazard/ProjectMandy/main/assets/ambrosia.webp) · [Download the 720p MP4](https://github.com/d8ahazard/ProjectMandy/releases/download/v1.6.0/Project-Mandy-Ambrosia.mp4)
+
+I went to the Ambrosia PD to see how many cop cars I could get in the air with one Force Blast. Stick around for the lightning at the end.
+
+[![A police pickup and patrol car go airborne outside Ambrosia PD](assets/ambrosia/ambrosia.jpg)](https://raw.githubusercontent.com/d8ahazard/ProjectMandy/main/assets/ambrosia.webp)
+
+<details>
+<summary>Play the silent trailer here</summary>
+
+![Project Mandy gameplay in Ambrosia, from the police parking lot to the lightning strikes](assets/ambrosia.webp)
+
+</details>
+
 I started this because I wanted to play as Mandy. A few weeks later I'm standing in a bar with invincibility on, trying to figure out how to give one cop five stars and leave the guy standing next to him on duty.
 
 That one's under **F4 > Character behavior > Fun presets > Rogue responders**. Get a couple of cops out of their cars first.
@@ -26,6 +39,8 @@ Project Mandy is an open-source Windows launcher and single-player trainer. The 
 **New in 1.6.0** · Try [208 named hairstyles](#wardrobe-and-hair), [switch between Jason and Lucia](#characters-and-animals) with one still seated, or connect a local client through [GTAMCP](#gtamcp-and-the-creator-sdk). The body sliders now share reads while you browse. I also fixed the house outfit change that messed up Mandy's face and the switch that left you controlling the other person's Get Up prompt.
 
 ## Cops and NPCs
+
+![Two NPCs fighting on the sidewalk outside a shop](assets/ambrosia/brawl.jpg)
 
 **F4 > Character behavior** lets you decide who starts the fight and who gets the stars. Those are two separate decisions. That's where this gets fun.
 
@@ -59,6 +74,10 @@ For crowd fights, get within **35 metres** of people on foot. Players, mission c
 | **Body shape** | Adjust muscle or fat across the whole body, or work on chest, belly and waist, hips, legs, arms and shoulders, back and neck. Shape controls go up to **400%** and overall size to **125%**. Each lead has separate settings and a reset to their original build. |
 
 ## Flight and telekinesis
+
+| ![Lightning striking the parking lot](assets/ambrosia/strike.jpg) | ![Flying over the water](assets/ambrosia/takeoff.jpg) |
+| --- | --- |
+| Lightning Strike | Flight |
 
 Hold jump to climb, let go to coast, tap in midair to dash. Double tap to fly. Steer with the camera, climb, dive and boost. Stop moving to hover. Double tap again to land. You can grab, throw, blast, slam, call down lightning and teleport while airborne.
 
@@ -110,6 +129,10 @@ With powers holstered, use the animal attack and charge controls. Cancel an atta
 
 ## Wardrobe and hair
 
+| ![Patriot Beer racing jacket](assets/ambrosia/patriot.jpg) | ![Pink faux hawk](assets/ambrosia/faux.jpg) | ![Jason wearing the Costume Party suit](assets/ambrosia/hero.jpg) |
+| --- | --- | --- |
+| Patriot Beer racing jacket | Hairstyle preview | Costume Party |
+
 | Mandy | Vicki | Colossus |
 | --- | --- | --- |
 | ![Mandy portrait](assets/screenshots/mandy-portrait.png) | ![Vicki on a rooftop](assets/screenshots/vicki-rooftop.png) | ![Lucia in the Colossus suit](assets/screenshots/colossus-suit.png) |
@@ -141,6 +164,8 @@ Search **319 named vehicles** by name or class. Spawn one ahead of you, get into
 | Customization | Browse the car's mod shop, wheels, tires, liveries and available versions such as police or taxi. Fit, refill or remove nitrous on supported vehicles. |
 
 ## World and travel
+
+![Hurricane weather outside Ambrosia PD](assets/ambrosia/hurricane.jpg)
 
 | Late night over the coast | A good spot to come back to |
 | --- | --- |
